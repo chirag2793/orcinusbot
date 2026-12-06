@@ -1,7 +1,9 @@
 //! Sandbox driver traits, host-guest CBOR protocol, container driver, egress proxy, and telemetry scrubber.
 
+pub mod cdp;
 #[cfg(feature = "driver")]
 pub mod container;
+pub mod derived_creds;
 #[cfg(feature = "driver")]
 pub mod driver;
 #[cfg(feature = "driver")]

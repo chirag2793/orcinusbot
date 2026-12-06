@@ -15,7 +15,6 @@ driver = [
     "dep:bollard",
     "dep:bytes",
     "dep:chrono",
-    "dep:hex",
     "dep:hickory-resolver",
     "dep:regex",
     "dep:rustls",
@@ -29,7 +28,7 @@ bollard = { workspace = true, optional = true }
 bytes = { workspace = true, optional = true }
 chrono = { workspace = true, optional = true }
 ciborium.workspace = true
-hex = { workspace = true, optional = true }
+hex.workspace = true
 hickory-resolver = { workspace = true, optional = true }
 hmac.workspace = true
 orcinus-core.workspace = true
@@ -37,6 +36,7 @@ portable-pty.workspace = true
 regex = { workspace = true, optional = true }
 rustls = { workspace = true, optional = true }
 serde.workspace = true
+serde_json.workspace = true
 sha2.workspace = true
 subtle.workspace = true
 thiserror.workspace = true

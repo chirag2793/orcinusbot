@@ -18,5 +18,8 @@ pub use checkpoint::{RecoveryAction, StepIntent, StepKind, StepResult, classify_
 pub use context::{AgentEvent, build_completion_request};
 pub use error::AgentError;
 pub use lease::ControlLeaseService;
-pub use scheduler_hooks::{IdleAction, IdleCheckInput, evaluate_idle_policy};
+pub use scheduler_hooks::{
+    AdmissionDecision, HostUsage, IdleAction, IdleCheckInput, LayeredIdleController, ResourceCaps,
+    admit_workload, evaluate_idle_policy,
+};
 pub use ws::{WsClientFrame, WsHub, WsServerFrame, parse_ws_client_frame};

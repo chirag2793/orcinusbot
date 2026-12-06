@@ -128,6 +128,19 @@ pub enum Message {
     PtyClose {
         session_id: uuid::Uuid,
     },
+    CdpSnapshot {
+        page_id: String,
+        raw_cdp_ax_json: Vec<u8>,
+    },
+    CdpSnapshotResult(crate::cdp::AxSnapshot),
+    CdpAct {
+        element_ref: crate::cdp::ElementRef,
+        action: crate::cdp::CdpActionKind,
+    },
+    CdpActResult {
+        ok: bool,
+        message: String,
+    },
     Health,
     HealthResult(HealthResult),
     Telemetry {

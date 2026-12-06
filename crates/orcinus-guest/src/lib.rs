@@ -12,6 +12,7 @@ use std::time::{Duration, Instant};
 
 use chrono::Utc;
 use orcinus_core::SandboxId;
+use orcinus_sandbox::cdp::{CdpBridge, extract_frame_ids};
 use orcinus_sandbox::protocol::{
     ExecResult, Frame, HealthResult, MAX_EXEC_OUTPUT_BYTES, Message, PROTO_VERSION,
     ProtocolErrorCode, TelemetrySpan, compute_hello_mac, read_frame, write_frame,
@@ -101,6 +102,7 @@ where
     }
 
     let mut ptys = PtyManager::new();
+    let mut cdp = CdpBridge::new();
 
     loop {
         let req = match read_frame(&mut stream).await {
@@ -114,7 +116,8 @@ where
         };
 
         let req_id = req.id;
-        let (response, maybe_span) = handle_message(&cfg, started, &mut ptys, req.message).await;
+        let (response, maybe_span) =
+            handle_message(&cfg, started, &mut ptys, &mut cdp, req.message).await;
 
         if let Some(span) = maybe_span {
             write_frame(
@@ -144,6 +147,7 @@ async fn handle_message(
     cfg: &GuestConfig,
     started: Instant,
     ptys: &mut PtyManager,
+    cdp: &mut CdpBridge,
     msg: Message,
 ) -> (Message, Option<TelemetrySpan>) {
     match msg {
@@ -276,6 +280,41 @@ async fn handle_message(
                 None,
             ),
             Err(e) => (pty_err_msg(e), None),
+        },
+        Message::CdpSnapshot {
+            page_id,
+            raw_cdp_ax_json,
+        } => {
+            let frames = extract_frame_ids(&raw_cdp_ax_json);
+            match cdp.ingest_snapshot(&page_id, &frames, &raw_cdp_ax_json) {
+                Ok(snap) => (Message::CdpSnapshotResult(snap), None),
+                Err(e) => (
+                    Message::Error {
+                        code: ProtocolErrorCode::ProtocolMismatch,
+                        message: e.to_string(),
+                    },
+                    None,
+                ),
+            }
+        }
+        Message::CdpAct {
+            element_ref,
+            action,
+        } => match cdp.act(&element_ref, &action) {
+            Ok(msg) => (
+                Message::CdpActResult {
+                    ok: true,
+                    message: msg,
+                },
+                None,
+            ),
+            Err(e) => (
+                Message::CdpActResult {
+                    ok: false,
+                    message: e.to_string(),
+                },
+                None,
+            ),
         },
         other => (
             Message::Error {

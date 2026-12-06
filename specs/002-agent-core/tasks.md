@@ -41,10 +41,10 @@
 - **Gate E**: SC-003 met; human takes control and hands back in integration test.
 
 ## Phase F — Page understanding & resources (US5, US6)
-- [ ] T024 Tests: stale/foreign ref rejection corpus
-- [ ] T025 CDP bridge in guest; AX snapshot; ref validation `(frame, node, version)`
-- [ ] T026 [P] Idle-suspend timers; browser caps; host admission control; tests with fake clock
-- [ ] T027 [P] Derived credentials for platform services (scoped tokens, expiry)
+- [X] T024 Tests: stale/foreign ref rejection corpus
+- [X] T025 CDP bridge in guest; AX snapshot; ref validation `(frame, node, version)`
+- [X] T026 [P] Idle-suspend timers; browser caps; host admission control; tests with fake clock
+- [X] T027 [P] Derived credentials for platform services (scoped tokens, expiry)
 - **Gate F**: SC-006 met.
 
 ## Phase G — Exit & hardening
