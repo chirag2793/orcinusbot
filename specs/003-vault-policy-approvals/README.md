@@ -19,7 +19,7 @@ The items below remain open and must be resolved to close `003-vault-policy-appr
   - `AuditRow.chain_key_version`, `org_audit_keys(org_id, version)`, `ChainKeyRotationPolicy` (365-day default), monotonic `rotate_chain_key()`, and `verify_chain_multi_epoch` are implemented across `orcinus-store`, `orcinus-store-pg`, and `orcinus-store-sqlite`, retaining historical wrapped verification keys read-only while preserving continuous `prev_hash` linkage across epochs (`crates/orcinus-store/tests/audit_props.rs`, `tests/contract/migrations_003.rs`).
 - **Action needed to close**:
   1. Owner sign-off (`@chirag2793`, target review date `2027-01-15`) confirming the proposed R3 annual rotation cadence and old-key retention/re-wrap policy.
-  2. Update `specs/003-vault-policy-approvals/plan.md` (`R3` / `RR-003-01`), tick `T027` in `specs/003-vault-policy-approvals/tasks.md`, and tick `CHK009` in `specs/003-vault-policy-approvals/checklists/security.md`.
+  2. Update `specs/003-vault-policy-approvals/plan.md` (`R3` / `RR-003-01`), tick `T027` in `specs/003-vault-policy-approvals/tasks.md`, tick `CHK009` in `specs/003-vault-policy-approvals/checklists/security.md`, and tick `CHK008` in `specs/001-core-platform-foundation/checklists/security.md`.
 
 ## 3. `T033` — Nightly CI 3-Consecutive-Clean-Nights Gate
 
