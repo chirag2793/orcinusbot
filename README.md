@@ -686,3 +686,7 @@ All code, CI, IaC, and test files below are **`Create`** (greenfield repository)
 * **Unit & Contract Tests:** `cargo test --workspace` covering `tests/security/` and `tests/gdpr/`.
 * **Static Analysis & Continuous Security:** `cargo clippy -- -D warnings`, `semgrep` SAST, staging API DAST, and CI adversarial prompt-injection/SSRF suite.
 * **DR & External Pentest (S5):** Automated staging restore drill verifying **RTO <= 4h** and **RPO <= 15m** with all `shredded_key_tombstones` DEKs remaining unrecoverable, plus external microVM/crypto/GDPR pentest with all critical and high findings remediated.
+
+## License
+
+OrcinusBot is licensed under the [Apache License 2.0](LICENSE). See [NOTICE](NOTICE) and [CONTRIBUTING.md](CONTRIBUTING.md). The OrcinusBot name and logo are not covered by the licence.
