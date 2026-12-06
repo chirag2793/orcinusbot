@@ -1,0 +1,583 @@
+use std::collections::{BTreeMap, HashMap};
+use std::sync::LazyLock;
+
+use async_trait::async_trait;
+use chrono::Utc;
+use futures_util::StreamExt;
+use hmac::{Hmac, Mac};
+use orcinus_core::{ActorId, SandboxId};
+use orcinus_llm::{
+    ChatMessage, Delta, FinishReason, LlmError, LlmProvider, PriceTable, ProviderCallContext, Role,
+    TokenUsage, ToolCall, ToolDefinition, stream_with_guard, usage_from_response,
+};
+use orcinus_store::{MessageRole, NewAudit, OrgScope, RunState, RunStepRecord, UsageRecord};
+use regex::Regex;
+use serde::{Deserialize, Serialize};
+use sha2::Sha256;
+use tokio::sync::mpsc;
+use tokio_util::sync::CancellationToken;
+use uuid::Uuid;
+
+use crate::checkpoint::{
+    RecoveryAction, StepIntent, StepKind, StepResult, classify_step_on_resume,
+};
+use crate::context::{AgentEvent, build_completion_request};
+use crate::error::AgentError;
+use crate::lease::ControlLeaseService;
+
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub struct ToolOutput {
+    pub summary: String,
+    pub raw_json: serde_json::Value,
+    pub idempotent: bool,
+    pub tainted: bool,
+}
+
+#[async_trait]
+pub trait ToolExecutor: Send + Sync {
+    fn definitions(&self) -> Vec<ToolDefinition>;
+    fn is_idempotent(&self, tool_name: &str) -> bool;
+    async fn execute(
+        &self,
+        call: &ToolCall,
+        idempotency_key: &str,
+    ) -> Result<ToolOutput, AgentError>;
+}
+
+#[derive(Debug, Clone)]
+pub struct RunConfig {
+    pub worker_id: String,
+    pub provider_ctx: ProviderCallContext,
+    pub model: String,
+    pub system_prompt: Option<String>,
+    pub max_steps: u32,
+    pub sandbox_id: Option<SandboxId>,
+}
+
+static SECRET_RE: LazyLock<Vec<Regex>> = LazyLock::new(|| {
+    vec![
+        Regex::new(
+            r#"(?i)("(?:api_?key|secret|token|password|authorization|credential)"\s*:\s*)"[^"]*""#,
+        )
+        .unwrap(),
+        Regex::new(r"\b(?:sk|rk|pk)-[A-Za-z0-9_\-]{6,}\b").unwrap(),
+        Regex::new(r"(?i)bearer\s+[A-Za-z0-9_\-.=]{6,}").unwrap(),
+    ]
+});
+
+/// Masks secrets/tokens before emitting trace events or storing summaries in event logs.
+#[must_use]
+pub fn redact_tool_args(raw_json: &str) -> String {
+    let mut out = SECRET_RE[0]
+        .replace_all(raw_json, "$1\"[REDACTED]\"")
+        .to_string();
+    out = SECRET_RE[1].replace_all(&out, "[REDACTED]").to_string();
+    out = SECRET_RE[2]
+        .replace_all(&out, "Bearer [REDACTED]")
+        .to_string();
+    out
+}
+
+fn emit(tx: &Option<mpsc::UnboundedSender<AgentEvent>>, ev: AgentEvent) {
+    if let Some(sender) = tx {
+        let _ = sender.send(ev);
+    }
+}
+
+fn run_audit_hmac(run_id: Uuid, label: &str) -> [u8; 32] {
+    let mut mac = <Hmac<Sha256> as Mac>::new_from_slice(b"orcinus-run-audit-salt-v1")
+        .expect("static salt valid");
+    mac.update(run_id.as_bytes());
+    mac.update(label.as_bytes());
+    mac.finalize().into_bytes().into()
+}
+
+fn append_replay_result(replay: &mut Vec<ChatMessage>, res: &StepResult) {
+    if !res.assistant_text.is_empty() || !res.tool_calls.is_empty() {
+        replay.push(ChatMessage {
+            role: Role::Assistant,
+            content: res.assistant_text.clone(),
+            tool_call_id: None,
+            tool_calls: res.tool_calls.clone(),
+        });
+    }
+    if let Some(out) = &res.tool_output {
+        replay.push(ChatMessage {
+            role: Role::Tool,
+            content: out.summary.clone(),
+            tool_call_id: res.tool_calls.first().map(|c| c.id.clone()),
+            tool_calls: vec![],
+        });
+    }
+}
+
+async fn check_cancel_or_lease(
+    scope: &dyn OrgScope,
+    run_id: Uuid,
+    tainted: bool,
+    sandbox_id: Option<SandboxId>,
+    cancel: &CancellationToken,
+    events: &Option<mpsc::UnboundedSender<AgentEvent>>,
+) -> Result<Option<RunState>, AgentError> {
+    if cancel.is_cancelled() {
+        scope
+            .runs()
+            .update_state(run_id, RunState::Cancelled, tainted, Some(Utc::now()))
+            .await?;
+        emit(
+            events,
+            AgentEvent::RunState {
+                run_id,
+                state: RunState::Cancelled,
+                reason: Some("cancelled".into()),
+            },
+        );
+        return Ok(Some(RunState::Cancelled));
+    }
+
+    if let Some(sbx) = sandbox_id
+        && ControlLeaseService::is_active(scope, sbx, Utc::now()).await?
+    {
+        scope
+            .runs()
+            .update_state(run_id, RunState::PausedLease, tainted, None)
+            .await?;
+        emit(
+            events,
+            AgentEvent::RunState {
+                run_id,
+                state: RunState::PausedLease,
+                reason: Some("human holds control lease".into()),
+            },
+        );
+        return Ok(Some(RunState::PausedLease));
+    }
+
+    Ok(None)
+}
+
+#[allow(clippy::too_many_arguments)]
+pub async fn execute_or_resume_run(
+    scope: &dyn OrgScope,
+    provider: &dyn LlmProvider,
+    tools: &dyn ToolExecutor,
+    run_id: Uuid,
+    cfg: &RunConfig,
+    price_table: &PriceTable,
+    events: Option<mpsc::UnboundedSender<AgentEvent>>,
+    cancel: CancellationToken,
+) -> Result<RunState, AgentError> {
+    let run = scope
+        .runs()
+        .get(run_id)
+        .await?
+        .ok_or(AgentError::RunNotFound(run_id))?;
+
+    let mut run_tainted = run.tainted;
+    scope
+        .runs()
+        .update_state(run_id, RunState::Running, run_tainted, None)
+        .await?;
+    emit(
+        &events,
+        AgentEvent::RunState {
+            run_id,
+            state: RunState::Running,
+            reason: None,
+        },
+    );
+
+    // Phase 1: Replay prior completed checkpoints and detect any in-flight step
+    let existing = scope.steps().list_steps(run_id).await?;
+    let mut replay_msgs: Vec<ChatMessage> = Vec::new();
+    let mut pending_calls: Vec<ToolCall> = Vec::new();
+    let mut pending_idem: Option<(RunStepRecord, StepIntent)> = None;
+    let mut next_step_no: u32 = 1;
+
+    for step in existing {
+        next_step_no = next_step_no.max(step.step_no + 1);
+        match classify_step_on_resume(&step, scope)? {
+            RecoveryAction::SkipCompleted(res) => {
+                run_tainted |= res.tainted;
+                append_replay_result(&mut replay_msgs, &res);
+                if let Some(out) = &res.tool_output {
+                    if let Some(tc) = res.tool_calls.first() {
+                        pending_calls.retain(|c| c.id != tc.id);
+                    }
+                    let _ = out;
+                } else {
+                    pending_calls = res.tool_calls;
+                }
+            }
+            RecoveryAction::PauseNeedsAttention(_, intent) => {
+                let reason = format!(
+                    "non-idempotent step {} ({:?}) interrupted before commit",
+                    step.step_no, intent.kind
+                );
+                scope
+                    .runs()
+                    .update_state(run_id, RunState::NeedsAttention, run_tainted, None)
+                    .await?;
+                let _ = scope
+                    .audit()
+                    .append(NewAudit {
+                        id: None,
+                        actor_uuid: ActorId::from_uuid(run.bot_id),
+                        action_class: "run.needs_attention".into(),
+                        payload_hmac: run_audit_hmac(run_id, &reason),
+                        created_at: None,
+                    })
+                    .await;
+                emit(
+                    &events,
+                    AgentEvent::RunState {
+                        run_id,
+                        state: RunState::NeedsAttention,
+                        reason: Some(reason),
+                    },
+                );
+                return Ok(RunState::NeedsAttention);
+            }
+            RecoveryAction::RetryIdempotent(rec, intent) => {
+                pending_idem = Some((rec, intent));
+                break;
+            }
+        }
+    }
+
+    // Phase 2: Complete any in-flight idempotent step WITHOUT writing a duplicate step row
+    if let Some((rec, intent)) = pending_idem {
+        if let Some(stopped) =
+            check_cancel_or_lease(scope, run_id, run_tainted, cfg.sandbox_id, &cancel, &events)
+                .await?
+        {
+            return Ok(stopped);
+        }
+        if intent.kind == StepKind::ToolCall
+            && let Some(tc) = intent.tool_call
+        {
+            let out = tools.execute(&tc, &rec.idempotency_key).await?;
+            run_tainted |= out.tainted;
+            emit(
+                &events,
+                AgentEvent::ToolResult {
+                    run_id,
+                    call_id: tc.id.clone(),
+                    tool: tc.name.clone(),
+                    summary_redacted: redact_tool_args(&out.summary),
+                    tainted: out.tainted,
+                },
+            );
+            let res = StepResult {
+                assistant_text: String::new(),
+                tool_calls: vec![tc],
+                tool_output: Some(out),
+                tainted: run_tainted,
+            };
+            let res_enc = scope.seal_interim(&serde_json::to_vec(&res).unwrap())?;
+            scope
+                .steps()
+                .record_result(run_id, rec.step_no, res_enc, Utc::now())
+                .await?;
+            append_replay_result(&mut replay_msgs, &res);
+        }
+    }
+
+    // Phase 3: Checkpointed agent loop
+    let tool_defs = tools.definitions();
+    let max_steps = cfg.max_steps.max(1);
+    while next_step_no <= max_steps {
+        if let Some(stopped) =
+            check_cancel_or_lease(scope, run_id, run_tainted, cfg.sandbox_id, &cancel, &events)
+                .await?
+        {
+            return Ok(stopped);
+        }
+
+        // Execute queued tool calls sequentially with step intent/result checkpoints
+        if let Some(tc) = pending_calls.first().cloned() {
+            pending_calls.remove(0);
+            let step_no = next_step_no;
+            next_step_no += 1;
+            let idem_key = format!("{run_id}:{step_no}");
+            let is_idem = tools.is_idempotent(&tc.name);
+
+            let intent = StepIntent {
+                kind: StepKind::ToolCall,
+                model: cfg.model.clone(),
+                tool_call: Some(tc.clone()),
+            };
+            let intent_enc = scope.seal_interim(&serde_json::to_vec(&intent).unwrap())?;
+            scope
+                .steps()
+                .record_intent(RunStepRecord {
+                    run_id,
+                    org_id: scope.org_id(),
+                    step_no,
+                    kind: "tool_call".into(),
+                    idempotency_key: idem_key.clone(),
+                    idempotent: is_idem,
+                    intent_enc,
+                    result_enc: None,
+                    started_at: Utc::now(),
+                    finished_at: None,
+                })
+                .await?;
+
+            emit(
+                &events,
+                AgentEvent::ToolCall {
+                    run_id,
+                    call_id: tc.id.clone(),
+                    tool: tc.name.clone(),
+                    args_redacted: redact_tool_args(&tc.arguments_json),
+                },
+            );
+
+            let out = tools.execute(&tc, &idem_key).await?;
+            run_tainted |= out.tainted;
+            let summary_redacted = redact_tool_args(&out.summary);
+            emit(
+                &events,
+                AgentEvent::ToolResult {
+                    run_id,
+                    call_id: tc.id.clone(),
+                    tool: tc.name.clone(),
+                    summary_redacted: summary_redacted.clone(),
+                    tainted: out.tainted,
+                },
+            );
+
+            let msg_enc = scope.seal_interim(summary_redacted.as_bytes())?;
+            let _ = scope
+                .messages()
+                .append(
+                    run.session_id,
+                    orcinus_core::SubjectId::from_uuid(run.bot_id),
+                    MessageRole::Tool,
+                    msg_enc,
+                    "org_interim_kek_v1",
+                    true,
+                )
+                .await?;
+
+            let res = StepResult {
+                assistant_text: String::new(),
+                tool_calls: vec![tc],
+                tool_output: Some(out),
+                tainted: run_tainted,
+            };
+            let res_enc = scope.seal_interim(&serde_json::to_vec(&res).unwrap())?;
+            scope
+                .steps()
+                .record_result(run_id, step_no, res_enc, Utc::now())
+                .await?;
+            append_replay_result(&mut replay_msgs, &res);
+            continue;
+        }
+
+        // Otherwise execute next LLM completion step
+        let step_no = next_step_no;
+        next_step_no += 1;
+        let idem_key = format!("{run_id}:{step_no}");
+        let intent = StepIntent {
+            kind: StepKind::LlmCall,
+            model: cfg.model.clone(),
+            tool_call: None,
+        };
+        let intent_enc = scope.seal_interim(&serde_json::to_vec(&intent).unwrap())?;
+        scope
+            .steps()
+            .record_intent(RunStepRecord {
+                run_id,
+                org_id: scope.org_id(),
+                step_no,
+                kind: "llm_call".into(),
+                idempotency_key: idem_key,
+                idempotent: true,
+                intent_enc,
+                result_enc: None,
+                started_at: Utc::now(),
+                finished_at: None,
+            })
+            .await?;
+
+        let req = build_completion_request(
+            scope,
+            run.session_id,
+            cfg.model.clone(),
+            cfg.system_prompt.clone(),
+            tool_defs.clone(),
+            &replay_msgs,
+        )
+        .await?;
+
+        let mut delta_stream =
+            match stream_with_guard(provider, &cfg.provider_ctx, req, cancel.clone()).await {
+                Ok(s) => s,
+                Err(LlmError::Cancelled) => {
+                    scope
+                        .runs()
+                        .update_state(run_id, RunState::Cancelled, run_tainted, Some(Utc::now()))
+                        .await?;
+                    return Ok(RunState::Cancelled);
+                }
+                Err(e) => return Err(AgentError::Llm(e)),
+            };
+
+        let mut assistant_text = String::new();
+        let mut tool_builders: BTreeMap<usize, (String, String, String)> = BTreeMap::new();
+        let mut usage_tokens = TokenUsage::default();
+        let mut finish_reason = FinishReason::Stop;
+
+        while let Some(item) = delta_stream.next().await {
+            match item {
+                Ok(Delta::Text(chunk)) => {
+                    assistant_text.push_str(&chunk);
+                    emit(
+                        &events,
+                        AgentEvent::Delta {
+                            run_id,
+                            text: chunk,
+                        },
+                    );
+                }
+                Ok(Delta::ToolCallStart { index, id, name }) => {
+                    tool_builders
+                        .entry(index)
+                        .or_insert_with(|| (id, name, String::new()));
+                }
+                Ok(Delta::ToolCallArgsDelta {
+                    index,
+                    json_fragment,
+                }) => {
+                    tool_builders
+                        .entry(index)
+                        .or_default()
+                        .2
+                        .push_str(&json_fragment);
+                }
+                Ok(Delta::Usage(u)) => {
+                    usage_tokens = u;
+                }
+                Ok(Delta::Done(reason)) => {
+                    finish_reason = reason;
+                }
+                Err(LlmError::Cancelled) => {
+                    scope
+                        .runs()
+                        .update_state(run_id, RunState::Cancelled, run_tainted, Some(Utc::now()))
+                        .await?;
+                    return Ok(RunState::Cancelled);
+                }
+                Err(e) => {
+                    scope
+                        .runs()
+                        .update_state(run_id, RunState::Failed, run_tainted, Some(Utc::now()))
+                        .await?;
+                    emit(
+                        &events,
+                        AgentEvent::Error {
+                            run_id,
+                            message: e.to_string(),
+                        },
+                    );
+                    return Err(AgentError::Llm(e));
+                }
+            }
+        }
+
+        // Persist labelled usage figures cleanly (`computed` + `estimated`)
+        let summary =
+            usage_from_response(provider.kind(), &cfg.model, None, usage_tokens, price_table);
+        scope
+            .usage()
+            .record(UsageRecord {
+                id: Uuid::new_v4(),
+                org_id: scope.org_id(),
+                run_id: Some(run_id),
+                provider: serde_json::to_string(&provider.kind())
+                    .unwrap_or_default()
+                    .trim_matches('"')
+                    .to_string(),
+                model: cfg.model.clone(),
+                input_tokens: Some(usage_tokens.input_tokens as i64),
+                output_tokens: Some(usage_tokens.output_tokens as i64),
+                figure_kind: if summary.cost_micro_eur.is_some() {
+                    "estimated".into()
+                } else {
+                    "computed".into()
+                },
+                cost_micro_eur: summary.cost_micro_eur,
+                price_table_version: summary.price_table_version.clone(),
+                created_at: Utc::now(),
+            })
+            .await?;
+        emit(&events, AgentEvent::Usage { run_id, summary });
+
+        let calls: Vec<ToolCall> = tool_builders
+            .into_values()
+            .map(|(id, name, arguments_json)| ToolCall {
+                id,
+                name,
+                arguments_json,
+            })
+            .collect();
+
+        let step_res = StepResult {
+            assistant_text: assistant_text.clone(),
+            tool_calls: calls.clone(),
+            tool_output: None,
+            tainted: run_tainted,
+        };
+        let res_enc = scope.seal_interim(&serde_json::to_vec(&step_res).unwrap())?;
+        scope
+            .steps()
+            .record_result(run_id, step_no, res_enc, Utc::now())
+            .await?;
+        append_replay_result(&mut replay_msgs, &step_res);
+
+        if calls.is_empty() && finish_reason != FinishReason::ToolUse {
+            if !assistant_text.is_empty() {
+                let enc = scope.seal_interim(assistant_text.as_bytes())?;
+                let sess = scope.sessions().get(run.session_id).await?;
+                let subj = sess
+                    .map(|s| s.subject_id)
+                    .unwrap_or_else(|| orcinus_core::SubjectId::from_uuid(run.bot_id));
+                let _ = scope
+                    .messages()
+                    .append(
+                        run.session_id,
+                        subj,
+                        MessageRole::Assistant,
+                        enc,
+                        "org_interim_kek_v1",
+                        run_tainted,
+                    )
+                    .await?;
+            }
+            scope
+                .runs()
+                .update_state(run_id, RunState::Completed, run_tainted, Some(Utc::now()))
+                .await?;
+            emit(
+                &events,
+                AgentEvent::RunState {
+                    run_id,
+                    state: RunState::Completed,
+                    reason: None,
+                },
+            );
+            return Ok(RunState::Completed);
+        }
+
+        pending_calls = calls;
+    }
+
+    let _ = HashMap::<String, ()>::new();
+    scope
+        .runs()
+        .update_state(run_id, RunState::Failed, run_tainted, Some(Utc::now()))
+        .await?;
+    Ok(RunState::Failed)
+}

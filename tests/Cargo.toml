@@ -24,6 +24,10 @@ path = "integration/mod.rs"
 name = "supplychain"
 path = "supplychain/mod.rs"
 
+[[test]]
+name = "chaos_worker"
+path = "chaos/worker_kill.rs"
+
 [dependencies]
 orcinus-core.workspace = true
 orcinus-store = { workspace = true, features = ["contract"] }
@@ -37,14 +41,18 @@ tokio.workspace = true
 async-trait.workspace = true
 chrono.workspace = true
 hex.workspace = true
+orcinus-agent.workspace = true
 orcinus-guest.workspace = true
+orcinus-llm.workspace = true
 orcinus-sandbox.workspace = true
 orcinus-store-sqlite.workspace = true
 rand.workspace = true
 rustls.workspace = true
 secrecy.workspace = true
+serde_json.workspace = true
 tempfile.workspace = true
 tokio-rustls.workspace = true
+tokio-util.workspace = true
 tracing.workspace = true
 tracing-subscriber.workspace = true
 trybuild.workspace = true

@@ -19,11 +19,11 @@
 - **Gate B**: contract suite identical on both stores; RLS tests green.
 
 ## Phase C — Agent loop & durability (US1, US2)
-- [ ] T011 Tests: checkpoint replay equivalence (property), duplicate-effect detection harness
-- [ ] T012 `orcinus-agent`: context builder, loop, step intent/result transactions, idempotency keys
-- [ ] T013 Worker run claiming (reuse 001 claim pattern) and cancellation
-- [ ] T014 `needs_attention` path for non-idempotent in-flight steps
-- [ ] T015 Chaos test: kill worker at random points over 1,000 runs; assert ≥ 99% resume, 0 duplicate effects
+- [X] T011 Tests: checkpoint replay equivalence (property), duplicate-effect detection harness
+- [X] T012 `orcinus-agent`: context builder, loop, step intent/result transactions, idempotency keys
+- [X] T013 Worker run claiming (reuse 001 claim pattern) and cancellation
+- [X] T014 `needs_attention` path for non-idempotent in-flight steps
+- [X] T015 Chaos test: kill worker at random points over 1,000 runs; assert ≥ 99% resume, 0 duplicate effects
 - **Gate C**: SC-002 met.
 
 ## Phase D — API & chat (US1)

@@ -3,6 +3,7 @@ resolver = "3"
 members = [
     "crates/orcinus-core",
     "crates/orcinus-llm",
+    "crates/orcinus-agent",
     "crates/orcinus-store",
     "crates/orcinus-store-pg",
     "crates/orcinus-store-sqlite",
@@ -74,6 +75,7 @@ uuid = { version = "1", features = ["v4", "v7", "serde"] }
 webpki-roots = "1"
 zeroize = { version = "1", features = ["derive"] }
 
+orcinus-agent = { version = "0.1.0", path = "crates/orcinus-agent" }
 orcinus-core = { version = "0.1.0", path = "crates/orcinus-core" }
 orcinus-llm = { version = "0.1.0", path = "crates/orcinus-llm" }
 orcinus-store = { version = "0.1.0", path = "crates/orcinus-store" }

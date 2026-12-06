@@ -2020,6 +2020,32 @@ dependencies = [
 ]
 
 [[package]]
+name = "orcinus-agent"
+version = "0.1.0"
+dependencies = [
+ "async-trait",
+ "chrono",
+ "futures-util",
+ "hmac",
+ "orcinus-core",
+ "orcinus-llm",
+ "orcinus-store",
+ "orcinus-store-sqlite",
+ "proptest",
+ "regex",
+ "serde",
+ "serde_json",
+ "sha2",
+ "tempfile",
+ "thiserror",
+ "tokio",
+ "tokio-util",
+ "tracing",
+ "uuid",
+ "zeroize",
+]
+
+[[package]]
 name = "orcinus-core"
 version = "0.1.0"
 dependencies = [
@@ -2172,8 +2198,10 @@ dependencies = [
  "async-trait",
  "chrono",
  "hex",
+ "orcinus-agent",
  "orcinus-core",
  "orcinus-guest",
+ "orcinus-llm",
  "orcinus-sandbox",
  "orcinus-store",
  "orcinus-store-pg",
@@ -2182,11 +2210,13 @@ dependencies = [
  "rcgen",
  "rustls",
  "secrecy",
+ "serde_json",
  "sqlx",
  "tempfile",
  "testcontainers",
  "tokio",
  "tokio-rustls",
+ "tokio-util",
  "tracing",
  "tracing-subscriber",
  "trybuild",
@@ -4587,10 +4617,17 @@ checksum = "1ebf944e87a7c253233ad6766e082e3cd714b5d03812acc24c318f549614536e"
 name = "worker"
 version = "0.1.0"
 dependencies = [
+ "chrono",
+ "orcinus-agent",
  "orcinus-core",
+ "orcinus-llm",
  "orcinus-sandbox",
  "orcinus-store",
  "orcinus-store-pg",
+ "tokio",
+ "tokio-util",
+ "tracing",
+ "tracing-subscriber",
 ]
 
 [[package]]

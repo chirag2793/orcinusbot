@@ -11,7 +11,7 @@ Read by `scripts/check-traceability.sh` (001 T069 pattern). Every FR/SC must lis
 | FR-003 | An `LlmProvider` trait MUST support streaming, tool calls, usage extraction and cancellation for Anthropic, Op | T001–T003 | `crates/orcinus-llm/tests/provider_contract.rs`, `crates/orcinus-llm/tests/adapter_fixtures.rs` |
 | FR-004 | Provider selection MUST apply 001 `decide_provider` before any request; blocked providers MUST fail closed wit | T006 | `crates/orcinus-llm/tests/residency_guard.rs` |
 | FR-005 | Every usage figure MUST carry a label: provider-reported, computed or estimated; price tables MUST be versione | T005 | `crates/orcinus-llm/tests/pricing_usage.rs` |
-| FR-006 | The agent loop MUST checkpoint after every step and resume from the last checkpoint on another worker; complet | T011–T015 | `tests/002/…` (name when written) |
+| FR-006 | The agent loop MUST checkpoint after every step and resume from the last checkpoint on another worker; complet | T011–T015 | `crates/orcinus-agent/tests/checkpoint_props.rs`, `tests/chaos/worker_kill.rs` |
 | FR-007 | Chat MUST be available over REST and WebSocket with streaming, cancellation and reconnect-with-replay. | T016–T018 | `tests/002/…` (name when written) |
 | FR-008 | A `ControlLease` MUST ensure at most one controller per sandbox; taking it pauses the agent; all grants, relea | T020, T021 | `tests/002/…` (name when written) |
 | FR-009 | Live view MUST be available in view-only and control modes through an authenticated stream proxy; control requ | T022 | `tests/002/…` (name when written) |
@@ -29,7 +29,7 @@ Read by `scripts/check-traceability.sh` (001 T069 pattern). Every FR/SC must lis
 | Req | Summary | Tasks | Planned test location |
 | --- | --- | --- | --- |
 | SC-001 | S1 exit scenario passes on hosted and local models: bot opens a site and returns a summary. | T028, T015, T020, T005, T004/T016, T024, T029 | `tests/002/…` (name when written) |
-| SC-002 | Killing a worker at any step (property/chaos test over 1,000 runs) never duplicates a completed side effect an | see tasks.md Traceability | `tests/002/…` (name when written) |
+| SC-002 | Killing a worker at any step (property/chaos test over 1,000 runs) never duplicates a completed side effect an | T011–T015 | `tests/chaos/worker_kill.rs`, `crates/orcinus-agent/tests/checkpoint_props.rs` |
 | SC-003 | Lease exclusivity holds under 100 concurrent contenders with zero double grants. | see tasks.md Traceability | `tests/002/…` (name when written) |
 | SC-004 | 100% of usage figures in API responses carry a label. | T005 | `crates/orcinus-llm/tests/pricing_usage.rs` |
 | SC-005 | Streaming first token reaches the client ≤ 500 ms after provider first token (p95, excluding provider latency) | see tasks.md Traceability | `tests/002/…` (name when written) |
