@@ -22,6 +22,8 @@ pub enum VaultError {
     PolicyDenied(String),
     #[error("invalid vault input: {0}")]
     InvalidInput(String),
+    #[error("erasure failure at step: {0}")]
+    ErasureFault(String),
     #[error("store error: {0}")]
     Store(#[from] StoreError),
 }

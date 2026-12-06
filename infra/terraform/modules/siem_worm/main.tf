@@ -204,6 +204,30 @@ data "aws_iam_policy_document" "worm_policy" {
   }
 
   dynamic "statement" {
+    for_each = each.key == "shredded_key_tombstones" && length(var.app_role_arns) > 0 ? [1] : []
+    content {
+      sid    = "DenyAppReadOrDeleteTombstones"
+      effect = "Deny"
+      principals {
+        type        = "AWS"
+        identifiers = var.app_role_arns
+      }
+      actions = [
+        "s3:GetObject",
+        "s3:ListBucket",
+        "s3:DeleteObject",
+        "s3:DeleteObjectVersion",
+        "s3:PutObjectRetention",
+        "s3:BypassGovernanceRetention",
+      ]
+      resources = [
+        aws_s3_bucket.worm[each.key].arn,
+        "${aws_s3_bucket.worm[each.key].arn}/*",
+      ]
+    }
+  }
+
+  dynamic "statement" {
     for_each = each.key == "shredded_key_tombstones" && length(var.restore_role_arns) > 0 ? [1] : []
     content {
       sid    = "AllowRestoreReadTombstones"

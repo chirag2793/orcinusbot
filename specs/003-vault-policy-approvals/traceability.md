@@ -17,8 +17,8 @@ Read by `scripts/check-traceability.sh` (001 T069 pattern). Every FR/SC must lis
 | FR-009 | Fail-closed ZDR/residency routing MUST consume `provider_zdr_policies` with signed waivers. | T018 | `crates/orcinus-llm/tests/zdr_policy_store.rs` |
 | FR-010 | Budget caps MUST reserve-then-settle and never be exceeded by concurrent runs by more than one in-flight reser | T019 | `tests/integration/budget_concurrency.rs`, `tests/integration/budget_and_limits.rs` |
 | FR-011 | Every decision (policy, approval, grant, fill, erasure) MUST be appended to the 001 audit chain (zero PII). | T006, T010, T014 | `crates/orcinus-store/src/contract/mod.rs`, `crates/orcinus-store/tests/audit_props.rs` |
-| FR-012 | Erasure MUST implement synchronous O(1) shredding, out-of-band tombstones, async idempotent compaction, and DR | T021–T025 | `tests/003/…` (name when written) |
-| FR-013 | Media retention TTL purge (default 7 days) MUST run via the reaper and respect per-org `retention_policies`. | T023 | `tests/003/…` (name when written) |
+| FR-012 | Erasure MUST implement synchronous O(1) shredding, out-of-band tombstones, async idempotent compaction, and DR | T021–T025 | `crates/orcinus-vault/tests/gdpr_erasure.rs`, `tests/integration/gdpr.rs` |
+| FR-013 | Media retention TTL purge (default 7 days) MUST run via the reaper and respect per-org `retention_policies`. | T023 | `crates/orcinus-scheduler/tests/reaper_ttl.rs` |
 | FR-014 | A usage/limits API MUST expose labelled figures and fallback-chain configuration for the UI. | T020 | `tests/integration/budget_and_limits.rs` |
 | FR-015 | Chain-key rotation policy MUST be decided and implemented [NEEDS CLARIFICATION: rotation cadence and re-wrap p | T006, T027 | `crates/orcinus-store/tests/audit_props.rs`, `crates/orcinus-store/src/contract/mod.rs`, `tests/contract/migrations_003.rs` |
 | FR-016 | Constitution X: tests first, traceability matrix, fuzz tokenization and policy inputs. | T007, T012, T016, T028 | `tests/003/…` (name when written) |
@@ -29,8 +29,8 @@ Read by `scripts/check-traceability.sh` (001 T069 pattern). Every FR/SC must lis
 | --- | --- | --- | --- |
 | SC-001 | Seeded canary secrets never appear in any model prompt, log, trace, notification or error (automated scan, 0 h | T015 | `tests/security/secret_fill_canaries.rs` |
 | SC-002 | 100% of tainted-run outward writes/fills require approval in the adversarial suite. | T007–T010 | `crates/orcinus-approvals/tests/policy_props.rs`, `crates/orcinus-agent/tests/approvals_suspend_resume.rs` |
-| SC-003 | After erasure, 0 recoverable subject bytes in DB, indexes, object storage and restored backups; audit chain ve | T025 | `tests/003/…` (name when written) |
-| SC-004 | Sync erasure completes in O(1) (< 1 s regardless of data volume); reaper completes within the configured windo | T022 | `tests/003/…` (name when written) |
+| SC-003 | After erasure, 0 recoverable subject bytes in DB, indexes, object storage and restored backups; audit chain ve | T025 | `crates/orcinus-vault/tests/gdpr_erasure.rs`, `tests/integration/gdpr.rs` |
+| SC-004 | Sync erasure completes in O(1) (< 1 s regardless of data volume); reaper completes within the configured windo | T022 | `crates/orcinus-vault/tests/gdpr_erasure.rs`, `tests/integration/gdpr.rs` |
 | SC-005 | Fill never succeeds on a non-bound origin across 10,000 fuzzed origin variants (homograph, subdomain, redirect | T012 | `crates/orcinus-vault/tests/origin_fuzz_10k.rs` |
 | SC-006 | Budget overrun ≤ one in-flight reservation under 100 concurrent runs. | T019 | `tests/integration/budget_concurrency.rs` |
 | SC-007 | Approval decision to run resume ≤ 2 s p95. | T011 | `crates/orcinus-agent/tests/approvals_suspend_resume.rs` |

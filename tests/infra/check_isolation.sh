@@ -40,10 +40,17 @@ for env in dev staging prod; do
   fi
 done
 
-echo "==> Checking WORM Object Lock and RDS encryption definitions"
+echo "==> Checking WORM Object Lock, Tombstone put-only/read-only separation, and RDS encryption"
 grep -q 'object_lock_enabled = true' "$TF_DIR/modules/siem_worm/main.tf"
+grep -q 'AllowAppWriteOnlyTombstones' "$TF_DIR/modules/siem_worm/main.tf"
+grep -q 'DenyAppReadOrDeleteTombstones' "$TF_DIR/modules/siem_worm/main.tf"
+grep -q 'AllowRestoreReadTombstones' "$TF_DIR/modules/siem_worm/main.tf"
 grep -q 'storage_encrypted                   = true' "$TF_DIR/modules/rds/main.tf"
 grep -q 'enable_key_rotation     = true' "$TF_DIR/modules/kms/main.tf"
+
+if command -v conftest >/dev/null 2>&1; then
+  conftest verify -p "$ROOT_DIR/infra/opa"
+fi
 
 # If rendered plan JSON path is passed via TF_PLAN_JSON, assert attributes in plan JSON too.
 if [[ -n "${TF_PLAN_JSON:-}" && -f "${TF_PLAN_JSON}" ]]; then

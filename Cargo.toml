@@ -12,6 +12,7 @@ members = [
     "crates/orcinus-vault",
     "crates/orcinus-approvals",
     "crates/orcinus-tools",
+    "crates/orcinus-scheduler",
     "bins/server-hosted",
     "bins/server-local",
     "bins/worker",
@@ -36,6 +37,7 @@ async-trait = "0.1"
 argon2 = "0.5"
 aws-credential-types = "1.2"
 aws-sdk-kms = { version = "1.134", default-features = false, features = ["rt-tokio"] }
+aws-sdk-s3 = { version = "1.130", default-features = false, features = ["rt-tokio"] }
 aws-smithy-async = "1.3"
 aws-smithy-runtime-api = { version = "1.22", features = ["client", "http-1x"] }
 aws-smithy-types = "1.4"
@@ -97,3 +99,4 @@ orcinus-guest = { version = "0.1.0", path = "crates/orcinus-guest" }
 orcinus-vault = { version = "0.1.0", path = "crates/orcinus-vault" }
 orcinus-approvals = { version = "0.1.0", path = "crates/orcinus-approvals" }
 orcinus-tools = { version = "0.1.0", path = "crates/orcinus-tools" }
+orcinus-scheduler = { version = "0.1.0", path = "crates/orcinus-scheduler" }

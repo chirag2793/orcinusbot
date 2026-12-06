@@ -30,6 +30,16 @@ variable "is_organization_trail" {
   default = false
 }
 
+variable "tombstones_bucket_arn" {
+  type    = string
+  default = ""
+}
+
+variable "app_kek_kms_key_arn" {
+  type    = string
+  default = ""
+}
+
 # Zero standing IAM users: all operator access uses AWS IAM Identity Center JIT permission sets (<= 1h).
 resource "aws_ssoadmin_permission_set" "operator_jit" {
   count            = var.sso_instance_arn != "" ? 1 : 0
@@ -92,4 +102,39 @@ resource "aws_cloudtrail" "audit" {
 
 output "trail_arn" {
   value = aws_cloudtrail.audit.arn
+}
+
+# Put-only IAM policy for runtime erasure path (cannot Get/List/Delete tombstones)
+resource "aws_iam_policy" "erasure_tombstone_put_only" {
+  count = var.tombstones_bucket_arn != "" ? 1 : 0
+  name  = "orcinus-${var.environment}-erasure-tombstone-put"
+  policy = jsonencode({
+    Version = "2012-10-17"
+    Statement = concat(
+      [{
+        Effect   = "Allow"
+        Action   = ["s3:PutObject"]
+        Resource = "${var.tombstones_bucket_arn}/*"
+      }],
+      var.app_kek_kms_key_arn != "" ? [{
+        Effect   = "Allow"
+        Action   = ["kms:Encrypt", "kms:Decrypt", "kms:GenerateDataKey*", "kms:DescribeKey"]
+        Resource = var.app_kek_kms_key_arn
+      }] : []
+    )
+  })
+}
+
+# Read-only IAM policy for DR restore drill tombstone replay
+resource "aws_iam_policy" "restore_tombstone_readonly" {
+  count = var.tombstones_bucket_arn != "" ? 1 : 0
+  name  = "orcinus-${var.environment}-restore-tombstone-read"
+  policy = jsonencode({
+    Version = "2012-10-17"
+    Statement = [{
+      Effect   = "Allow"
+      Action   = ["s3:GetObject", "s3:ListBucket"]
+      Resource = [var.tombstones_bucket_arn, "${var.tombstones_bucket_arn}/*"]
+    }]
+  })
 }

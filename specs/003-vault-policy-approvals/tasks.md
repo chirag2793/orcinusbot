@@ -44,10 +44,10 @@ Tests first (Constitution X). Depends on 001 (store, audit, infra) and 002 (runs
 - **Gate F**: SC-006.
 
 ## Phase G — Erasure & reaper (US3)
-- [ ] T021 Tests: crash at each of 4 erasure steps, idempotency, mid-run shredding, audit chain verifies after
-- [ ] T022 Erasure service (R2 order), S3 tombstone writer (put-only role), tombstone replay tool
-- [ ] T023 Reaper: compaction (pgvector/FTS/S3 prefixes), media TTL purge (default 7 d), retention policies
-- [ ] T024 Terraform: tombstone bucket policy (app put-only, restore read), erasure IAM, KMS key policies; policy-as-code tests
+- [X] T021 Tests: crash at each of 4 erasure steps, idempotency, mid-run shredding, audit chain verifies after
+- [X] T022 Erasure service (R2 order), S3 tombstone writer (put-only role), tombstone replay tool
+- [X] T023 Reaper: compaction (pgvector/FTS/S3 prefixes), media TTL purge (default 7 d), retention policies
+- [X] T024 Terraform: tombstone bucket policy (app put-only, restore read), erasure IAM, KMS key policies; policy-as-code tests
 - [ ] T025 Staging DR drill: PITR restore + replay; assert shredded DEKs unrecoverable (SC-003)
 - **Gate G**: SC-003, SC-004.
 

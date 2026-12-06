@@ -51,6 +51,7 @@ orcinus-agent.workspace = true
 orcinus-guest.workspace = true
 orcinus-llm.workspace = true
 orcinus-sandbox.workspace = true
+orcinus-scheduler.workspace = true
 orcinus-store-sqlite.workspace = true
 orcinus-vault.workspace = true
 proptest.workspace = true

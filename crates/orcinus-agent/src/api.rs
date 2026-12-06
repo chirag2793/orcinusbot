@@ -32,7 +32,8 @@ use orcinus_store::{
     StoreError, UsageRecord,
 };
 use orcinus_vault::{
-    DekScope, LocalKeySource, LocalKeychainBackend, SecretBytes, VaultError, VaultService,
+    DekScope, ErasureReceipt, ErasureService, InMemoryTombstoneStore, LocalKeySource,
+    LocalKeychainBackend, SecretBytes, TombstoneStore, VaultError, VaultService,
 };
 use rand::RngCore;
 use serde::{Deserialize, Serialize};
@@ -105,6 +106,7 @@ pub struct GovernanceHandles {
     pub active_run_workers: Arc<AtomicUsize>,
     pub run_models: Arc<Mutex<HashMap<Uuid, String>>>,
     pub fallback_chains: Arc<Mutex<HashMap<OrgId, StoredFallbackChain>>>,
+    pub tombstone_store: Option<Arc<dyn TombstoneStore>>,
 }
 
 impl GovernanceHandles {
@@ -123,12 +125,19 @@ impl GovernanceHandles {
             active_run_workers: Arc::new(AtomicUsize::new(0)),
             run_models: Arc::new(Mutex::new(HashMap::new())),
             fallback_chains: Arc::new(Mutex::new(HashMap::new())),
+            tombstone_store: None,
         }
     }
 
     #[must_use]
     pub fn with_vault(mut self, vault: Arc<VaultService>) -> Self {
         self.vault = vault;
+        self
+    }
+
+    #[must_use]
+    pub fn with_tombstone_store(mut self, store: Arc<dyn TombstoneStore>) -> Self {
+        self.tombstone_store = Some(store);
         self
     }
 
@@ -405,6 +414,9 @@ pub fn openapi_spec() -> serde_json::Value {
             "/v1/usage/limits/fallback": {
                 "put": {"summary": "Configure user-approved provider fallback chain"}
             },
+            "/v1/erasure": {
+                "post": {"summary": "Execute synchronous O(1) GDPR Art. 17 shredding + tombstone write"}
+            },
             "/v1/sandboxes/{id}/lease": {
                 "post": {"summary": "Acquire exclusive ControlLease"},
                 "delete": {"summary": "Release held ControlLease"}
@@ -450,6 +462,7 @@ fn build_api_router_with_gov(state: ApiState, gov: Arc<GovernanceHandles>) -> Ro
         .route("/v1/budgets", get(list_budgets).post(upsert_budget))
         .route("/v1/usage/limits", get(get_usage_limits))
         .route("/v1/usage/limits/fallback", put(set_usage_fallback))
+        .route("/v1/erasure", post(request_erasure))
         .route("/v1/approvals", get(list_approvals))
         .route("/v1/approvals/{id}", get(get_approval))
         .route("/v1/approvals/{id}/decide", post(decide_approval))
@@ -1239,6 +1252,52 @@ async fn get_usage_limits(
         },
         "fallback_chain": fallback_chain,
     })))
+}
+
+#[derive(Debug, Deserialize)]
+struct RequestErasureBody {
+    subject_id: Option<Uuid>,
+}
+
+async fn request_erasure(
+    State(state): State<ApiState>,
+    Extension(gov): Extension<Arc<GovernanceHandles>>,
+    headers: HeaderMap,
+    Json(req): Json<RequestErasureBody>,
+) -> Result<(StatusCode, Json<ErasureReceipt>), ApiError> {
+    let (principal, scope) = authenticate(&state, &headers).await?;
+    let target_subject = req
+        .subject_id
+        .map(SubjectId::from_uuid)
+        .unwrap_or(principal.subject_id);
+
+    let fallback_local;
+    let tombstones: &dyn TombstoneStore = if let Some(ts) = gov.tombstone_store.as_deref() {
+        ts
+    } else if state.edition == Edition::Local {
+        fallback_local = InMemoryTombstoneStore::new(principal.org_id);
+        &fallback_local
+    } else {
+        return Err(ApiError::new(
+            StatusCode::SERVICE_UNAVAILABLE,
+            "tombstone store unavailable for GDPR erasure in hosted edition",
+        ));
+    };
+
+    let receipt = ErasureService::erase_subject(
+        &*scope,
+        tombstones,
+        gov.vault.backend(),
+        target_subject,
+        ActorId(principal.subject_id.0),
+        Utc::now(),
+    )
+    .await
+    .map_err(|e| match e {
+        VaultError::BackendUnavailable(msg) => ApiError::new(StatusCode::SERVICE_UNAVAILABLE, msg),
+        other => ApiError::internal(other.to_string()),
+    })?;
+    Ok((StatusCode::ACCEPTED, Json(receipt)))
 }
 
 async fn list_approvals(
