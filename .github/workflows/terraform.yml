@@ -1,0 +1,51 @@
+name: Terraform Validation
+
+on:
+  pull_request:
+    paths:
+      - "infra/terraform/**"
+      - "tests/infra/**"
+      - ".github/workflows/terraform.yml"
+  push:
+    branches: ["main", "001-core-platform-foundation"]
+    paths:
+      - "infra/terraform/**"
+
+permissions:
+  contents: read
+
+jobs:
+  validate:
+    name: fmt, validate, tflint, checkov & isolation
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: hashicorp/setup-terraform@v3
+        with:
+          terraform_version: "1.9.8"
+      - uses: terraform-linters/setup-tflint@v4
+      - name: Check formatting
+        run: terraform fmt -check -recursive infra/terraform
+      - name: Validate environments
+        run: |
+          for env in dev staging prod; do
+            terraform -chdir="infra/terraform/envs/${env}" init -backend=false
+            terraform -chdir="infra/terraform/envs/${env}" validate
+          done
+      - name: Run tflint
+        run: |
+          tflint --init --chdir=infra/terraform
+          tflint --recursive --chdir=infra/terraform
+      - name: Run checkov (fail on HIGH)
+        uses: bridgecrewio/checkov-action@v12
+        with:
+          directory: infra/terraform
+          framework: terraform
+          soft_fail: false
+      - name: Check environment isolation
+        run: ./tests/infra/check_isolation.sh
+      - name: Run Conftest OPA policy checks against plans (when plan JSON available)
+        run: |
+          if command -v conftest >/dev/null 2>&1; then
+            conftest verify --policy policy/
+          fi

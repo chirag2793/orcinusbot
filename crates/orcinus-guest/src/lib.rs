@@ -1,0 +1,753 @@
+//! Guest sandbox daemon (`sandboxd`) library surface.
+//!
+//! Connects strictly outward to the host over a Unix domain socket (container driver)
+//! or vsock (microVM drivers), authenticates via HMAC-bound `Hello`, and executes
+//! host commands without opening any listening network ports.
+
+use std::collections::BTreeMap;
+use std::fs;
+use std::path::{Component, Path, PathBuf};
+use std::process::Stdio;
+use std::time::{Duration, Instant};
+
+use chrono::Utc;
+use orcinus_core::SandboxId;
+use orcinus_sandbox::protocol::{
+    ExecResult, Frame, HealthResult, MAX_EXEC_OUTPUT_BYTES, Message, PROTO_VERSION,
+    ProtocolErrorCode, TelemetrySpan, compute_hello_mac, read_frame, write_frame,
+};
+use rand::RngCore;
+use thiserror::Error;
+use tokio::io::{AsyncRead, AsyncSeekExt, AsyncWrite, AsyncWriteExt};
+use tokio::net::UnixStream;
+
+/// Minimal valid 1x1 transparent PNG used as the S1 virtual-display screenshot stub.
+const STUB_PNG_1X1: &[u8] = &[
+    0x89, 0x50, 0x4E, 0x47, 0x0D, 0x0A, 0x1A, 0x0A, 0x00, 0x00, 0x00, 0x0D, 0x49, 0x48, 0x44, 0x52,
+    0x00, 0x00, 0x00, 0x01, 0x00, 0x00, 0x00, 0x01, 0x08, 0x06, 0x00, 0x00, 0x00, 0x1F, 0x15, 0xC4,
+    0x89, 0x00, 0x00, 0x00, 0x0A, 0x49, 0x44, 0x41, 0x54, 0x78, 0x9C, 0x63, 0x00, 0x01, 0x00, 0x00,
+    0x05, 0x00, 0x01, 0x0D, 0x0A, 0x2D, 0xB4, 0x00, 0x00, 0x00, 0x00, 0x49, 0x45, 0x4E, 0x44, 0xAE,
+    0x42, 0x60, 0x82,
+];
+
+#[derive(Clone)]
+pub struct GuestConfig {
+    pub sandbox_id: SandboxId,
+    pub start_token: [u8; 32],
+    pub channel_socket: PathBuf,
+    pub workspace_root: PathBuf,
+}
+
+impl std::fmt::Debug for GuestConfig {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        f.debug_struct("GuestConfig")
+            .field("sandbox_id", &self.sandbox_id)
+            .field("start_token", &"[REDACTED]")
+            .field("channel_socket", &self.channel_socket)
+            .field("workspace_root", &self.workspace_root)
+            .finish()
+    }
+}
+
+#[derive(Debug, Error)]
+pub enum GuestError {
+    #[error("channel i/o error: {0}")]
+    Io(#[from] std::io::Error),
+    #[error("protocol error: {0}")]
+    Protocol(String),
+}
+
+pub async fn run_guest(cfg: GuestConfig) -> Result<(), GuestError> {
+    fs::create_dir_all(&cfg.workspace_root)?;
+    let stream = UnixStream::connect(&cfg.channel_socket).await?;
+    serve_channel(stream, cfg).await
+}
+
+pub async fn serve_channel<S>(mut stream: S, cfg: GuestConfig) -> Result<(), GuestError>
+where
+    S: AsyncRead + AsyncWrite + Unpin,
+{
+    let started = Instant::now();
+    let mut nonce = [0u8; 16];
+    rand::thread_rng().fill_bytes(&mut nonce);
+    let mac = compute_hello_mac(&cfg.start_token, cfg.sandbox_id, &nonce);
+
+    write_frame(
+        &mut stream,
+        &Frame {
+            id: 0,
+            message: Message::Hello {
+                proto_version: PROTO_VERSION,
+                sandbox_id: cfg.sandbox_id,
+                nonce,
+                mac,
+            },
+        },
+    )
+    .await
+    .map_err(|e| GuestError::Protocol(e.to_string()))?;
+
+    let ack = read_frame(&mut stream)
+        .await
+        .map_err(|e| GuestError::Protocol(e.to_string()))?;
+    match ack.message {
+        Message::HelloAck { proto_version } if proto_version == PROTO_VERSION => {}
+        other => {
+            return Err(GuestError::Protocol(format!(
+                "unexpected handshake response: {other:?}"
+            )));
+        }
+    }
+
+    loop {
+        let req = match read_frame(&mut stream).await {
+            Ok(f) => f,
+            Err(orcinus_sandbox::protocol::ProtocolError::Io(e))
+                if e.kind() == std::io::ErrorKind::UnexpectedEof =>
+            {
+                return Ok(());
+            }
+            Err(e) => return Err(GuestError::Protocol(e.to_string())),
+        };
+
+        let req_id = req.id;
+        let (response, maybe_span) = handle_message(&cfg, started, req.message).await;
+
+        if let Some(span) = maybe_span {
+            write_frame(
+                &mut stream,
+                &Frame {
+                    id: 0,
+                    message: Message::Telemetry { spans: vec![span] },
+                },
+            )
+            .await
+            .map_err(|e| GuestError::Protocol(e.to_string()))?;
+        }
+
+        write_frame(
+            &mut stream,
+            &Frame {
+                id: req_id,
+                message: response,
+            },
+        )
+        .await
+        .map_err(|e| GuestError::Protocol(e.to_string()))?;
+    }
+}
+
+async fn handle_message(
+    cfg: &GuestConfig,
+    started: Instant,
+    msg: Message,
+) -> (Message, Option<TelemetrySpan>) {
+    match msg {
+        Message::Exec {
+            cmd,
+            args,
+            env,
+            cwd,
+            timeout_ms,
+            stdin,
+        } => {
+            let t0 = Utc::now();
+            let res = run_exec(
+                &cfg.workspace_root,
+                &cmd,
+                &args,
+                &env,
+                cwd.as_deref(),
+                timeout_ms,
+                stdin,
+            )
+            .await;
+            let t1 = Utc::now();
+            let mut attrs = BTreeMap::new();
+            attrs.insert("sandbox.op".into(), "exec".into());
+            let resp = match res {
+                Ok(er) => {
+                    attrs.insert("exec.exit_code".into(), er.exit_code.to_string());
+                    Message::ExecResult(er)
+                }
+                Err((code, message)) => {
+                    attrs.insert("error.kind".into(), format!("{code:?}"));
+                    Message::Error { code, message }
+                }
+            };
+            let span = TelemetrySpan {
+                name: "sandbox.exec".into(),
+                start_unix_ms: t0.timestamp_millis(),
+                end_unix_ms: t1.timestamp_millis().max(t0.timestamp_millis()),
+                attrs,
+            };
+            (resp, Some(span))
+        }
+        Message::PutFile {
+            path, offset, data, ..
+        } => match put_file_confined(&cfg.workspace_root, &path, offset, &data).await {
+            Ok(()) => (Message::PutFileAck, None),
+            Err((code, message)) => (Message::Error { code, message }, None),
+        },
+        Message::GetFile {
+            path,
+            offset,
+            max_bytes,
+        } => match get_file_confined(&cfg.workspace_root, &path, offset, max_bytes).await {
+            Ok((data, eof)) => (Message::FileChunk { offset, data, eof }, None),
+            Err((code, message)) => (Message::Error { code, message }, None),
+        },
+        Message::Screenshot => (
+            Message::ScreenshotResult {
+                png: STUB_PNG_1X1.to_vec(),
+            },
+            None,
+        ),
+        Message::Health => (
+            Message::HealthResult(HealthResult {
+                uptime_secs: started.elapsed().as_secs(),
+                load_avg_1m: read_loadavg(),
+                disk_free_bytes: 1024 * 1024 * 1024,
+            }),
+            None,
+        ),
+        other => (
+            Message::Error {
+                code: ProtocolErrorCode::ProtocolMismatch,
+                message: format!("unexpected guest request: {other:?}"),
+            },
+            None,
+        ),
+    }
+}
+
+async fn run_exec(
+    workspace_root: &Path,
+    cmd: &str,
+    args: &[String],
+    env: &BTreeMap<String, String>,
+    cwd: Option<&str>,
+    timeout_ms: u64,
+    stdin_bytes: Option<Vec<u8>>,
+) -> Result<ExecResult, (ProtocolErrorCode, String)> {
+    let work_dir = match cwd {
+        Some(rel) => confine_path(workspace_root, rel)?,
+        None => workspace_root.to_path_buf(),
+    };
+
+    let mut command = tokio::process::Command::new(cmd);
+    command
+        .args(args)
+        .current_dir(&work_dir)
+        .envs(env)
+        .stdout(Stdio::piped())
+        .stderr(Stdio::piped())
+        .stdin(if stdin_bytes.is_some() {
+            Stdio::piped()
+        } else {
+            Stdio::null()
+        })
+        .kill_on_drop(true);
+
+    let mut child = command
+        .spawn()
+        .map_err(|e| (ProtocolErrorCode::Io, format!("spawn {cmd}: {e}")))?;
+
+    if let Some(input) = stdin_bytes
+        && let Some(mut stdin_pipe) = child.stdin.take()
+    {
+        let _ = stdin_pipe.write_all(&input).await;
+    }
+
+    let timeout = Duration::from_millis(timeout_ms.max(1));
+    let output = tokio::time::timeout(timeout, child.wait_with_output())
+        .await
+        .map_err(|_| {
+            (
+                ProtocolErrorCode::Timeout,
+                format!("exec `{cmd}` timed out"),
+            )
+        })?
+        .map_err(|e| (ProtocolErrorCode::Io, format!("wait {cmd}: {e}")))?;
+
+    let mut stdout = output.stdout;
+    let mut stderr = output.stderr;
+    let mut truncated = false;
+    if stdout.len() > MAX_EXEC_OUTPUT_BYTES {
+        stdout.truncate(MAX_EXEC_OUTPUT_BYTES);
+        truncated = true;
+    }
+    if stderr.len() > MAX_EXEC_OUTPUT_BYTES {
+        stderr.truncate(MAX_EXEC_OUTPUT_BYTES);
+        truncated = true;
+    }
+
+    Ok(ExecResult {
+        exit_code: output.status.code().unwrap_or(-1),
+        stdout,
+        stderr,
+        truncated,
+    })
+}
+
+async fn put_file_confined(
+    workspace_root: &Path,
+    rel: &str,
+    offset: u64,
+    data: &[u8],
+) -> Result<(), (ProtocolErrorCode, String)> {
+    let target = confine_path(workspace_root, rel)?;
+    if let Some(parent) = target.parent() {
+        tokio::fs::create_dir_all(parent)
+            .await
+            .map_err(|e| (ProtocolErrorCode::Io, e.to_string()))?;
+        let canon_root =
+            fs::canonicalize(workspace_root).map_err(|e| (ProtocolErrorCode::Io, e.to_string()))?;
+        let canon_parent =
+            fs::canonicalize(parent).map_err(|e| (ProtocolErrorCode::Io, e.to_string()))?;
+        if !canon_parent.starts_with(&canon_root) {
+            return Err((
+                ProtocolErrorCode::PathEscape,
+                "parent symlink escapes workspace root".into(),
+            ));
+        }
+    }
+
+    let mut file = tokio::fs::OpenOptions::new()
+        .create(true)
+        .write(true)
+        .truncate(offset == 0)
+        .open(&target)
+        .await
+        .map_err(|e| (ProtocolErrorCode::Io, e.to_string()))?;
+    file.seek(std::io::SeekFrom::Start(offset))
+        .await
+        .map_err(|e| (ProtocolErrorCode::Io, e.to_string()))?;
+    file.write_all(data)
+        .await
+        .map_err(|e| (ProtocolErrorCode::Io, e.to_string()))?;
+    file.flush()
+        .await
+        .map_err(|e| (ProtocolErrorCode::Io, e.to_string()))?;
+    Ok(())
+}
+
+async fn get_file_confined(
+    workspace_root: &Path,
+    rel: &str,
+    offset: u64,
+    max_bytes: u32,
+) -> Result<(Vec<u8>, bool), (ProtocolErrorCode, String)> {
+    let target = confine_path(workspace_root, rel)?;
+    let canon_root =
+        fs::canonicalize(workspace_root).map_err(|e| (ProtocolErrorCode::Io, e.to_string()))?;
+    let canon_target =
+        fs::canonicalize(&target).map_err(|e| (ProtocolErrorCode::Io, e.to_string()))?;
+    if !canon_target.starts_with(&canon_root) {
+        return Err((
+            ProtocolErrorCode::PathEscape,
+            "target escapes workspace root".into(),
+        ));
+    }
+
+    let bytes = tokio::fs::read(&canon_target)
+        .await
+        .map_err(|e| (ProtocolErrorCode::Io, e.to_string()))?;
+    let start = (offset as usize).min(bytes.len());
+    let limit = (max_bytes as usize).min(orcinus_sandbox::protocol::FILE_CHUNK_SIZE);
+    let end = (start + limit).min(bytes.len());
+    let eof = end >= bytes.len();
+    Ok((bytes[start..end].to_vec(), eof))
+}
+
+pub fn confine_path(
+    workspace_root: &Path,
+    rel: &str,
+) -> Result<PathBuf, (ProtocolErrorCode, String)> {
+    if rel.is_empty() {
+        return Err((ProtocolErrorCode::PathEscape, "empty path".into()));
+    }
+    let p = Path::new(rel);
+    if p.is_absolute() {
+        return Err((
+            ProtocolErrorCode::PathEscape,
+            "absolute paths are forbidden".into(),
+        ));
+    }
+    let mut joined = workspace_root.to_path_buf();
+    for comp in p.components() {
+        match comp {
+            Component::Normal(seg) => joined.push(seg),
+            Component::CurDir => {}
+            Component::ParentDir | Component::RootDir | Component::Prefix(_) => {
+                return Err((
+                    ProtocolErrorCode::PathEscape,
+                    format!("path `{rel}` escapes workspace root"),
+                ));
+            }
+        }
+    }
+    Ok(joined)
+}
+
+fn read_loadavg() -> f64 {
+    fs::read_to_string("/proc/loadavg")
+        .ok()
+        .and_then(|s| s.split_whitespace().next()?.parse::<f64>().ok())
+        .unwrap_or(0.0)
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use tokio::net::UnixListener;
+
+    #[test]
+    fn guest_config_debug_redacts_token_and_confine_path_guards() {
+        let dir = tempfile::TempDir::new().unwrap();
+        let dir_path = dir.path().to_path_buf();
+        let cfg = GuestConfig {
+            sandbox_id: SandboxId::new(),
+            start_token: [0xAB; 32],
+            channel_socket: dir_path.join("host.sock"),
+            workspace_root: dir_path.clone(),
+        };
+        assert!(format!("{cfg:?}").contains("[REDACTED]"));
+
+        assert_eq!(
+            confine_path(&dir_path, "").unwrap_err().0,
+            ProtocolErrorCode::PathEscape
+        );
+        assert_eq!(
+            confine_path(&dir_path, "/etc/passwd").unwrap_err().0,
+            ProtocolErrorCode::PathEscape
+        );
+        assert_eq!(
+            confine_path(&dir_path, "../escape").unwrap_err().0,
+            ProtocolErrorCode::PathEscape
+        );
+        assert!(confine_path(&dir_path, "./sub/file.txt").is_ok());
+        let _ = std::fs::remove_dir_all(&dir_path);
+    }
+
+    #[tokio::test]
+    async fn serve_channel_and_run_guest_cover_commands_and_error_paths() {
+        let dir = tempfile::TempDir::new().unwrap();
+        let dir_path = dir.path().to_path_buf();
+        let sock = dir_path.join("guest.sock");
+        let ws = dir_path.join("ws");
+        let listener = UnixListener::bind(&sock).unwrap();
+
+        let sbx = SandboxId::new();
+        let token = [0x33u8; 32];
+        let cfg = GuestConfig {
+            sandbox_id: sbx,
+            start_token: token,
+            channel_socket: sock.clone(),
+            workspace_root: ws.clone(),
+        };
+
+        let guest_task = tokio::spawn(async move { run_guest(cfg).await });
+
+        let (mut host, _) = listener.accept().await.unwrap();
+        let hello = read_frame(&mut host).await.unwrap();
+        assert!(matches!(hello.message, Message::Hello { .. }));
+        write_frame(
+            &mut host,
+            &Frame {
+                id: hello.id,
+                message: Message::HelloAck {
+                    proto_version: PROTO_VERSION,
+                },
+            },
+        )
+        .await
+        .unwrap();
+
+        // Health
+        write_frame(
+            &mut host,
+            &Frame {
+                id: 1,
+                message: Message::Health,
+            },
+        )
+        .await
+        .unwrap();
+        let r1 = read_frame(&mut host).await.unwrap();
+        assert!(matches!(r1.message, Message::HealthResult(_)));
+
+        // Screenshot
+        write_frame(
+            &mut host,
+            &Frame {
+                id: 2,
+                message: Message::Screenshot,
+            },
+        )
+        .await
+        .unwrap();
+        let r2 = read_frame(&mut host).await.unwrap();
+        assert!(matches!(r2.message, Message::ScreenshotResult { .. }));
+
+        // PutFile + GetFile chunking
+        write_frame(
+            &mut host,
+            &Frame {
+                id: 3,
+                message: Message::PutFile {
+                    path: "nested/a.txt".into(),
+                    offset: 0,
+                    data: b"hello-world".to_vec(),
+                    eof: true,
+                },
+            },
+        )
+        .await
+        .unwrap();
+        assert!(matches!(
+            read_frame(&mut host).await.unwrap().message,
+            Message::PutFileAck
+        ));
+
+        write_frame(
+            &mut host,
+            &Frame {
+                id: 4,
+                message: Message::GetFile {
+                    path: "nested/a.txt".into(),
+                    offset: 6,
+                    max_bytes: 2,
+                },
+            },
+        )
+        .await
+        .unwrap();
+        let r4 = read_frame(&mut host).await.unwrap();
+        assert!(matches!(r4.message, Message::FileChunk { data, eof: false, .. } if data == b"wo"));
+
+        // Exec with cwd & stdin
+        write_frame(
+            &mut host,
+            &Frame {
+                id: 5,
+                message: Message::Exec {
+                    cmd: "cat".into(),
+                    args: vec![],
+                    env: BTreeMap::new(),
+                    cwd: Some("nested".into()),
+                    timeout_ms: 2000,
+                    stdin: Some(b"from-stdin".to_vec()),
+                },
+            },
+        )
+        .await
+        .unwrap();
+        let telem = read_frame(&mut host).await.unwrap();
+        assert!(matches!(telem.message, Message::Telemetry { .. }));
+        let r5 = read_frame(&mut host).await.unwrap();
+        assert!(matches!(r5.message, Message::ExecResult(er) if er.stdout == b"from-stdin"));
+
+        // Exec spawn error + Exec timeout
+        write_frame(
+            &mut host,
+            &Frame {
+                id: 6,
+                message: Message::Exec {
+                    cmd: "/nonexistent/orcinus/binary".into(),
+                    args: vec![],
+                    env: BTreeMap::new(),
+                    cwd: None,
+                    timeout_ms: 500,
+                    stdin: None,
+                },
+            },
+        )
+        .await
+        .unwrap();
+        let _ = read_frame(&mut host).await.unwrap(); // telemetry
+        let r6 = read_frame(&mut host).await.unwrap();
+        assert!(matches!(
+            r6.message,
+            Message::Error {
+                code: ProtocolErrorCode::Io,
+                ..
+            }
+        ));
+
+        write_frame(
+            &mut host,
+            &Frame {
+                id: 7,
+                message: Message::Exec {
+                    cmd: "sleep".into(),
+                    args: vec!["1".into()],
+                    env: BTreeMap::new(),
+                    cwd: None,
+                    timeout_ms: 20,
+                    stdin: None,
+                },
+            },
+        )
+        .await
+        .unwrap();
+        let _ = read_frame(&mut host).await.unwrap(); // telemetry
+        let r7 = read_frame(&mut host).await.unwrap();
+        assert!(matches!(
+            r7.message,
+            Message::Error {
+                code: ProtocolErrorCode::Timeout,
+                ..
+            }
+        ));
+
+        // Unexpected message -> ProtocolMismatch
+        write_frame(
+            &mut host,
+            &Frame {
+                id: 8,
+                message: Message::HelloAck { proto_version: 1 },
+            },
+        )
+        .await
+        .unwrap();
+        let r8 = read_frame(&mut host).await.unwrap();
+        assert!(matches!(
+            r8.message,
+            Message::Error {
+                code: ProtocolErrorCode::ProtocolMismatch,
+                ..
+            }
+        ));
+
+        // Put/Get error paths
+        write_frame(
+            &mut host,
+            &Frame {
+                id: 9,
+                message: Message::GetFile {
+                    path: "missing.txt".into(),
+                    offset: 0,
+                    max_bytes: 10,
+                },
+            },
+        )
+        .await
+        .unwrap();
+        assert!(matches!(
+            read_frame(&mut host).await.unwrap().message,
+            Message::Error {
+                code: ProtocolErrorCode::Io,
+                ..
+            }
+        ));
+
+        // PutFile bad path error + symlink escape check
+        write_frame(
+            &mut host,
+            &Frame {
+                id: 10,
+                message: Message::PutFile {
+                    path: "../escape.txt".into(),
+                    offset: 0,
+                    data: b"x".to_vec(),
+                    eof: true,
+                },
+            },
+        )
+        .await
+        .unwrap();
+        assert!(matches!(
+            read_frame(&mut host).await.unwrap().message,
+            Message::Error {
+                code: ProtocolErrorCode::PathEscape,
+                ..
+            }
+        ));
+
+        #[cfg(unix)]
+        {
+            let outside = dir_path.join("outside");
+            std::fs::create_dir_all(&outside).unwrap();
+            let link_in_ws = ws.join("escape_dir");
+            std::os::unix::fs::symlink(&outside, &link_in_ws).unwrap();
+            write_frame(
+                &mut host,
+                &Frame {
+                    id: 11,
+                    message: Message::PutFile {
+                        path: "escape_dir/pwn.txt".into(),
+                        offset: 0,
+                        data: b"x".to_vec(),
+                        eof: true,
+                    },
+                },
+            )
+            .await
+            .unwrap();
+            assert!(matches!(
+                read_frame(&mut host).await.unwrap().message,
+                Message::Error {
+                    code: ProtocolErrorCode::PathEscape,
+                    ..
+                }
+            ));
+        }
+
+        // Stdout & stderr truncation (> MAX_EXEC_OUTPUT_BYTES = 1 MiB)
+        write_frame(
+            &mut host,
+            &Frame {
+                id: 12,
+                message: Message::Exec {
+                    cmd: "sh".into(),
+                    args: vec![
+                        "-c".into(),
+                        "head -c 1048600 /dev/zero; head -c 1048600 /dev/zero >&2".into(),
+                    ],
+                    env: BTreeMap::new(),
+                    cwd: None,
+                    timeout_ms: 5000,
+                    stdin: None,
+                },
+            },
+        )
+        .await
+        .unwrap();
+        let _ = read_frame(&mut host).await.unwrap(); // telemetry
+        let r12 = read_frame(&mut host).await.unwrap();
+        assert!(matches!(
+            r12.message,
+            Message::ExecResult(ref er)
+                if er.truncated
+                    && er.stdout.len() == MAX_EXEC_OUTPUT_BYTES
+                    && er.stderr.len() == MAX_EXEC_OUTPUT_BYTES
+        ));
+
+        // Clean EOF closes guest cleanly
+        drop(host);
+        guest_task.await.unwrap().unwrap();
+
+        // Bad HelloAck version rejected
+        let (g_side, mut h_side) = tokio::io::duplex(4096);
+        let cfg2 = GuestConfig {
+            sandbox_id: SandboxId::new(),
+            start_token: [0x11; 32],
+            channel_socket: dir_path.join("unused"),
+            workspace_root: ws,
+        };
+        let t = tokio::spawn(async move { serve_channel(g_side, cfg2).await });
+        let h2 = read_frame(&mut h_side).await.unwrap();
+        write_frame(
+            &mut h_side,
+            &Frame {
+                id: h2.id,
+                message: Message::HelloAck { proto_version: 99 },
+            },
+        )
+        .await
+        .unwrap();
+        assert!(matches!(t.await.unwrap(), Err(GuestError::Protocol(_))));
+        let _ = std::fs::remove_dir_all(&dir_path);
+    }
+}

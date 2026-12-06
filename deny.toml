@@ -1,0 +1,55 @@
+# cargo-deny configuration (Constitution IX: Supply Chain Integrity)
+[graph]
+targets = [
+    "x86_64-unknown-linux-gnu",
+    "x86_64-unknown-linux-musl",
+    "aarch64-apple-darwin",
+    "x86_64-pc-windows-msvc",
+]
+all-features = false
+
+[advisories]
+version = 2
+db-path = "~/.cargo/advisory-db-deny"
+db-urls = ["https://github.com/rustsec/advisory-db"]
+yanked = "deny"
+ignore = [
+    # sqlx-sqlite 0.8.6 pins libsqlite3-sys ^0.30.1; local DB + -wal are private to the host user (never untrusted -wal).
+    { id = "RUSTSEC-2026-0459", reason = "Pinned by sqlx-sqlite 0.8.6; local DB and -wal are private host files, never untrusted inputs" },
+    # sqlx-core 0.8.6 depends transitively on chrono; migrate to jiff/time when upstream sqlx drops chrono.
+    { id = "RUSTSEC-2026-0543", reason = "Unmaintained notice on chrono; required transitively by sqlx 0.8.6 (no safe upgrade yet)" },
+    # Dev-only testcontainers 0.28 uses astral-tokio-tar; not shipped in production binaries.
+    { id = "RUSTSEC-2026-0440", reason = "Dev/test-only transitive via testcontainers 0.28; not included in production binaries" },
+    # Transitive via sqlx-mysql/sqlx-core optional or dev deps (no RSA PKCS#1 v1.5 decryption used).
+    { id = "RUSTSEC-2023-0071", reason = "No patched >=0.10 rsa crate in sqlx 0.8.6 graph; RSA decryption is unused" },
+]
+
+[licenses]
+version = 2
+confidence-threshold = 0.8
+allow = [
+    "MIT",
+    "Apache-2.0",
+    "Apache-2.0 WITH LLVM-exception",
+    "BSD-2-Clause",
+    "BSD-3-Clause",
+    "ISC",
+    "Unicode-3.0",
+    "Zlib",
+    "BSL-1.0",
+    "CDLA-Permissive-2.0",
+]
+exceptions = []
+
+[bans]
+multiple-versions = "warn"
+wildcards = "deny"
+highlight = "all"
+deny = []
+skip = []
+
+[sources]
+unknown-registry = "deny"
+unknown-git = "deny"
+allow-registry = ["https://github.com/rust-lang/crates.io-index"]
+allow-git = []

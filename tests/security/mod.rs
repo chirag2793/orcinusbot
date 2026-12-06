@@ -1,0 +1,13 @@
+mod edition_features;
+mod failure_injection;
+mod log_leaks;
+mod prompt_injection_ssrf;
+mod sandbox_channel;
+mod sandbox_egress;
+mod sandbox_faults;
+mod sandbox_hardening;
+mod sandbox_listeners;
+mod sandbox_no_keys;
+mod sandbox_telemetry;
+mod store_security;
+mod zeroize_probe;

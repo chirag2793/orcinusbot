@@ -1,0 +1,129 @@
+name: Release Provenance & SBOM
+
+on:
+  push:
+    tags:
+      - "v*"
+  workflow_dispatch:
+    inputs:
+      dry_run:
+        description: "Dry-run release (attest + SBOM without publishing)"
+        required: false
+        default: "true"
+        type: boolean
+
+permissions:
+  contents: read
+  id-token: write
+  attestations: write
+  packages: write
+
+jobs:
+  verify-gates:
+    name: Supply Chain & Quality Gates
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
+      - uses: dtolnay/rust-toolchain@master
+        with:
+          toolchain: "1.100.1"
+          components: clippy, rustfmt
+          targets: x86_64-unknown-linux-musl
+      - uses: Swatinem/rust-cache@v2
+      - name: Verify signed tag/commit
+        run: |
+          SHA=$(git rev-parse HEAD)
+          git verify-commit "$SHA" 2>/dev/null || \
+            test "$(gh api "repos/${{ github.repository }}/commits/${SHA}" --jq '.commit.verification.verified')" = "true"
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+      - name: Edition-cfg lint
+        run: ./scripts/check-no-edition-cfg.sh
+      - name: Formatting & clippy
+        run: |
+          cargo fmt --all -- --check
+          cargo clippy --workspace --all-targets -- -D warnings
+      - name: Workspace tests
+        run: cargo test --workspace
+      - uses: EmbarkStudios/cargo-deny-action@v2
+        with:
+          command: check
+      - uses: rustsec/audit-check@v2
+        with:
+          token: ${{ secrets.GITHUB_TOKEN }}
+      - uses: aquasecurity/trivy-action@0.28.0
+        with:
+          scan-type: fs
+          scan-ref: .
+          severity: CRITICAL,HIGH
+          exit-code: "1"
+
+  build-and-attest:
+    name: Build Artifacts, SBOMs & Provenance
+    needs: [verify-gates]
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: dtolnay/rust-toolchain@master
+        with:
+          toolchain: "1.100.1"
+          targets: x86_64-unknown-linux-musl
+      - uses: Swatinem/rust-cache@v2
+      - name: Build release binaries
+        run: |
+          mkdir -p dist
+          cargo build --release --no-default-features --features edition-hosted -p server-hosted
+          cargo build --release --no-default-features --features edition-hosted -p worker
+          cargo build --release --no-default-features --features edition-local  -p server-local
+          cargo build --release -p sandboxd-host
+          cargo build --release -p orcinus-guest --target x86_64-unknown-linux-musl
+          cp target/release/server-hosted dist/
+          cp target/release/worker dist/
+          cp target/release/server-local dist/
+          cp target/release/sandboxd-host dist/
+          cp target/x86_64-unknown-linux-musl/release/sandboxd dist/sandboxd-linux-x86_64-musl
+      - name: Generate CycloneDX SBOM (cargo-sbom)
+        run: |
+          cargo install --locked cargo-sbom
+          cargo sbom --output-format cyclone_dx_json_1_4 > dist/sbom.cdx.json
+      - name: Generate SPDX SBOM (Syft)
+        uses: anchore/sbom-action@v0
+        with:
+          path: .
+          format: spdx-json
+          output-file: dist/sbom.spdx.json
+      - name: Attest build provenance
+        uses: actions/attest-build-provenance@v2
+        with:
+          subject-path: "dist/*"
+      - name: Sign guest OCI image digest (Cosign keyless placeholder)
+        if: env.ORCINUS_GUEST_IMAGE_DIGEST != ''
+        uses: sigstore/cosign-installer@v3
+      - name: Cosign sign guest image
+        if: env.ORCINUS_GUEST_IMAGE_DIGEST != ''
+        run: cosign sign --yes "${{ env.ORCINUS_GUEST_IMAGE_DIGEST }}"
+      - name: Upload release bundle artifact
+        uses: actions/upload-artifact@v4
+        with:
+          name: orcinusbot-release-bundle
+          path: dist/
+
+  publish:
+    name: Publish Release
+    needs: [verify-gates, build-and-attest]
+    if: startsWith(github.ref, 'refs/tags/v') && github.event.inputs.dry_run != 'true'
+    runs-on: ubuntu-latest
+    permissions:
+      contents: write
+    steps:
+      - uses: actions/download-artifact@v4
+        with:
+          name: orcinusbot-release-bundle
+          path: dist
+      - name: Create GitHub Release
+        uses: softprops/action-gh-release@v2
+        with:
+          files: dist/*
+          generate_release_notes: true

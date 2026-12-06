@@ -1,0 +1,27 @@
+[package]
+name = "server-local"
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+license.workspace = true
+
+[lints]
+workspace = true
+
+[features]
+default = ["edition-local"]
+edition-hosted = []
+edition-local = ["dep:orcinus-store-sqlite"]
+
+[dependencies]
+axum.workspace = true
+orcinus-core.workspace = true
+orcinus-sandbox.workspace = true
+orcinus-store.workspace = true
+orcinus-store-sqlite = { workspace = true, optional = true }
+secrecy.workspace = true
+serde_json.workspace = true
+tokio.workspace = true
+tower-http.workspace = true
+tracing.workspace = true
+tracing-subscriber.workspace = true

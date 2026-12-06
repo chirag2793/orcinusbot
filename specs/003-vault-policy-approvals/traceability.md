@@ -1,0 +1,39 @@
+# Traceability Matrix: Vault, Policy & Approvals
+
+Read by `scripts/check-traceability.sh` (001 T069 pattern). Every FR/SC must list at least one task and, once written, a concrete test file. Update in the same PR as the test. Rows with "see tasks.md" need their task IDs filled in during planning review.
+
+## Functional requirements
+
+| Req | Summary | Tasks | Planned test location |
+| --- | --- | --- | --- |
+| FR-001 | Vault MUST envelope-encrypt (XChaCha20-Poly1305) with per-org and per-subject DEKs wrapped by KMS (hosted) or | T001–T003 | `tests/003/…` (name when written) |
+| FR-002 | Models MUST only see handles; values MUST be released only to sandboxd for a single fill after origin check, g | T013–T015 | `tests/003/…` (name when written) |
+| FR-003 | Grants MUST be per bot, per origin, revocable, and audited; no secret value MAY appear in logs, traces, notifi | T013, T015 | `tests/003/…` (name when written) |
+| FR-004 | The policy engine MUST be deny-first and fail-closed with a dry-run mode; inputs are tool, risk class, bot, or | T007, T008 | `tests/003/…` (name when written) |
+| FR-005 | Risk classes MUST default: reads allow; external writes, sends, spend, secret use, irreversible actions ask; c | T008 | `tests/003/…` (name when written) |
+| FR-006 | Taint MUST be tracked structurally from any untrusted source; tainted runs need approval for outward writes an | T009 | `tests/003/…` (name when written) |
+| FR-007 | Approvals MUST support once/this run/always, expiry, signed decisions, notifications, and suspended runs MUST | T010, T011 | `tests/003/…` (name when written) |
+| FR-008 | Reversible tokenization MUST apply to all non-local LLM egress; re-hydration only at policy-approved execution | T016, T017 | `tests/003/…` (name when written) |
+| FR-009 | Fail-closed ZDR/residency routing MUST consume `provider_zdr_policies` with signed waivers. | T018 | `tests/003/…` (name when written) |
+| FR-010 | Budget caps MUST reserve-then-settle and never be exceeded by concurrent runs by more than one in-flight reser | T019 | `tests/003/…` (name when written) |
+| FR-011 | Every decision (policy, approval, grant, fill, erasure) MUST be appended to the 001 audit chain (zero PII). | T006, T010, T014 | `tests/003/…` (name when written) |
+| FR-012 | Erasure MUST implement synchronous O(1) shredding, out-of-band tombstones, async idempotent compaction, and DR | T021–T025 | `tests/003/…` (name when written) |
+| FR-013 | Media retention TTL purge (default 7 days) MUST run via the reaper and respect per-org `retention_policies`. | T023 | `tests/003/…` (name when written) |
+| FR-014 | A usage/limits API MUST expose labelled figures and fallback-chain configuration for the UI. | T020 | `tests/003/…` (name when written) |
+| FR-015 | Chain-key rotation policy MUST be decided and implemented [NEEDS CLARIFICATION: rotation cadence and re-wrap p | T006, T027 | `tests/003/…` (name when written) |
+| FR-016 | Constitution X: tests first, traceability matrix, fuzz tokenization and policy inputs. | T007, T012, T016, T028 | `tests/003/…` (name when written) |
+
+## Success criteria
+
+| Req | Summary | Tasks | Planned test location |
+| --- | --- | --- | --- |
+| SC-001 | Seeded canary secrets never appear in any model prompt, log, trace, notification or error (automated scan, 0 h | T015 | `tests/003/…` (name when written) |
+| SC-002 | 100% of tainted-run outward writes/fills require approval in the adversarial suite. | T007–T010 | `tests/003/…` (name when written) |
+| SC-003 | After erasure, 0 recoverable subject bytes in DB, indexes, object storage and restored backups; audit chain ve | T025 | `tests/003/…` (name when written) |
+| SC-004 | Sync erasure completes in O(1) (< 1 s regardless of data volume); reaper completes within the configured windo | T022 | `tests/003/…` (name when written) |
+| SC-005 | Fill never succeeds on a non-bound origin across 10,000 fuzzed origin variants (homograph, subdomain, redirect | T012 | `tests/003/…` (name when written) |
+| SC-006 | Budget overrun ≤ one in-flight reservation under 100 concurrent runs. | T019 | `tests/003/…` (name when written) |
+| SC-007 | Approval decision to run resume ≤ 2 s p95. | T011 | `tests/003/…` (name when written) |
+
+## Added by Phase Z (test hardening)
+Tasks T029–T039 apply cross-cutting to all rows: fuzz/property (T029), migrations (T030), performance (T031), failure injection (T032), nightly (T033), cross-platform (T034), leak canaries (T035), supply chain (T036), quality gates (T037), traceability (T038), deferred tracks (T039).

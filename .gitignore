@@ -1,0 +1,50 @@
+# Rust / Cargo
+/target/
+debug/
+release/
+**/*.rs.bk
+*.rlib
+*.profraw
+*.profdata
+/mutants.out/
+/mutants.out.old/
+
+# Environment & secrets
+.env
+.env.*
+*.pem
+*.key
+*.crt
+*.p12
+*.pfx
+secrets/
+
+# Terraform
+**/.terraform/
+*.tfstate
+*.tfstate.*
+*.tfvars
+*.tfvars.json
+.terraform.lock.hcl
+crash.log
+override.tf
+override.tf.json
+*_override.tf
+*_override.tf.json
+
+# Databases & local runtime artifacts
+*.db
+*.db-wal
+*.db-shm
+*.sqlite
+*.sqlite3
+*.sock
+
+# Logs, temp, OS & IDE
+*.log
+*.tmp
+*.swp
+.DS_Store
+Thumbs.db
+.vscode/
+.idea/

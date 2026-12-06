@@ -1,0 +1,20 @@
+[package]
+name = "worker"
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+license.workspace = true
+
+[lints]
+workspace = true
+
+[features]
+default = ["edition-hosted"]
+edition-hosted = ["dep:orcinus-store-pg"]
+edition-local = []
+
+[dependencies]
+orcinus-core.workspace = true
+orcinus-sandbox.workspace = true
+orcinus-store.workspace = true
+orcinus-store-pg = { workspace = true, optional = true }

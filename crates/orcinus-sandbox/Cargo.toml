@@ -1,0 +1,48 @@
+[package]
+name = "orcinus-sandbox"
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+license.workspace = true
+
+[lints]
+workspace = true
+
+[features]
+default = ["driver"]
+driver = [
+    "dep:async-trait",
+    "dep:bollard",
+    "dep:bytes",
+    "dep:chrono",
+    "dep:hex",
+    "dep:hickory-resolver",
+    "dep:regex",
+    "dep:rustls",
+    "dep:uuid",
+    "tokio/full",
+]
+
+[dependencies]
+async-trait = { workspace = true, optional = true }
+bollard = { workspace = true, optional = true }
+bytes = { workspace = true, optional = true }
+chrono = { workspace = true, optional = true }
+ciborium.workspace = true
+hex = { workspace = true, optional = true }
+hickory-resolver = { workspace = true, optional = true }
+hmac.workspace = true
+orcinus-core.workspace = true
+regex = { workspace = true, optional = true }
+rustls = { workspace = true, optional = true }
+serde.workspace = true
+sha2.workspace = true
+subtle.workspace = true
+thiserror.workspace = true
+tokio = { version = "1", default-features = false, features = ["io-util"] }
+tracing.workspace = true
+uuid = { workspace = true, optional = true }
+
+[dev-dependencies]
+proptest.workspace = true
+tempfile.workspace = true

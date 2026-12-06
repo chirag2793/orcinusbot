@@ -1,0 +1,7 @@
+error: Features `edition-hosted` and `edition-local` are mutually exclusive; enable only one.
+ --> security/ui/both_editions.rs:1:1
+  |
+1 | orcinus_tests::forbid_dual_edition!(hosted = true, local = true);
+  | ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+  |
+  = note: this error originates in the macro `orcinus_tests::forbid_dual_edition` (in Nightly builds, run with -Z macro-backtrace for more info)

@@ -1,0 +1,71 @@
+[workspace]
+resolver = "3"
+members = [
+    "crates/orcinus-core",
+    "crates/orcinus-store",
+    "crates/orcinus-store-pg",
+    "crates/orcinus-store-sqlite",
+    "crates/orcinus-sandbox",
+    "crates/orcinus-guest",
+    "bins/server-hosted",
+    "bins/server-local",
+    "bins/worker",
+    "bins/sandboxd-host",
+    "tests",
+]
+
+[workspace.package]
+version = "0.1.0"
+edition = "2024"
+rust-version = "1.100"
+license = "Apache-2.0"
+
+[workspace.lints.rust]
+unsafe_code = "forbid"
+
+[workspace.lints.clippy]
+all = { level = "warn", priority = -1 }
+
+[workspace.dependencies]
+async-trait = "0.1"
+argon2 = "0.5"
+axum = "0.8"
+bollard = "0.21"
+bytes = "1"
+chacha20poly1305 = "0.10"
+chrono = { version = "0.4", features = ["serde", "clock"] }
+ciborium = "0.2"
+hex = "0.4"
+hickory-resolver = "0.26"
+hmac = "0.12"
+keyring = "3"
+libsqlite3-sys = { version = "0.30", features = ["bundled-sqlcipher-vendored-openssl"] }
+proptest = "1"
+rand = "0.8"
+rcgen = "0.13"
+regex = "1"
+rustls = { version = "0.23", default-features = false, features = ["ring", "std"] }
+secrecy = "0.10"
+serde = { version = "1", features = ["derive"] }
+serde_json = "1"
+sha2 = "0.10"
+sqlx = { version = "0.8", default-features = false, features = ["runtime-tokio", "tls-rustls-ring", "uuid", "chrono"] }
+subtle = "2.6"
+tempfile = "3"
+testcontainers = "0.28"
+thiserror = "2"
+tokio = { version = "1", features = ["full"] }
+tokio-rustls = { version = "0.26", default-features = false, features = ["ring"] }
+tower-http = { version = "0.6", features = ["trace"] }
+tracing = "0.1"
+tracing-subscriber = { version = "0.3", features = ["env-filter", "json"] }
+trybuild = "1"
+uuid = { version = "1", features = ["v4", "v7", "serde"] }
+zeroize = { version = "1", features = ["derive"] }
+
+orcinus-core = { version = "0.1.0", path = "crates/orcinus-core" }
+orcinus-store = { version = "0.1.0", path = "crates/orcinus-store" }
+orcinus-store-pg = { version = "0.1.0", path = "crates/orcinus-store-pg" }
+orcinus-store-sqlite = { version = "0.1.0", path = "crates/orcinus-store-sqlite" }
+orcinus-sandbox = { version = "0.1.0", path = "crates/orcinus-sandbox" }
+orcinus-guest = { version = "0.1.0", path = "crates/orcinus-guest" }

@@ -1,0 +1,180 @@
+use std::collections::BTreeMap;
+use std::net::SocketAddr;
+use std::path::PathBuf;
+
+use async_trait::async_trait;
+use orcinus_core::SandboxId;
+use thiserror::Error;
+use uuid::Uuid;
+
+use crate::egress::EgressPolicyConfig;
+use crate::protocol::{ExecResult, HealthResult, ProtocolErrorCode};
+
+#[derive(Debug, Clone, PartialEq)]
+pub struct SandboxQuota {
+    pub cpu_cores: f64,
+    pub memory_bytes: u64,
+    pub pids_limit: i64,
+    pub disk_bytes: u64,
+}
+
+impl Default for SandboxQuota {
+    fn default() -> Self {
+        Self {
+            cpu_cores: 1.0,
+            memory_bytes: 512 * 1024 * 1024,
+            pids_limit: 128,
+            disk_bytes: 2 * 1024 * 1024 * 1024,
+        }
+    }
+}
+
+/// Tenant trust tier checked before admitting a sandbox onto `ContainerDriver`.
+///
+/// Constitution Principle III / security checklist CHK004: hosted untrusted public
+/// tenants MUST NOT run on container isolation; only staff dogfood (or self-host local)
+/// is admitted onto `ContainerDriver` until microVM drivers land in S5.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum TenantTrustTier {
+    SelfHostLocal,
+    StaffDogfood,
+    UntrustedPublic,
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum IsolationKind {
+    Container,
+    MicroVm,
+}
+
+/// Enforces S1 hosted admission rules for sandbox drivers.
+pub const fn check_driver_admission(
+    tier: TenantTrustTier,
+    driver: IsolationKind,
+) -> Result<(), &'static str> {
+    match (tier, driver) {
+        (TenantTrustTier::UntrustedPublic, IsolationKind::Container) => Err(
+            "untrusted public tenants require microVM isolation (ContainerDriver is dogfood-only)",
+        ),
+        _ => Ok(()),
+    }
+}
+
+#[derive(Clone)]
+pub struct SandboxSpec {
+    pub sandbox_id: SandboxId,
+    pub bot_id: Uuid,
+    pub image: String,
+    pub workspace_dir: PathBuf,
+    pub channel_dir: PathBuf,
+    pub egress_proxy_addr: SocketAddr,
+    pub egress_policy: EgressPolicyConfig,
+    pub start_token: [u8; 32],
+    pub quotas: SandboxQuota,
+}
+
+impl std::fmt::Debug for SandboxSpec {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        f.debug_struct("SandboxSpec")
+            .field("sandbox_id", &self.sandbox_id)
+            .field("bot_id", &self.bot_id)
+            .field("image", &self.image)
+            .field("workspace_dir", &self.workspace_dir)
+            .field("channel_dir", &self.channel_dir)
+            .field("egress_proxy_addr", &self.egress_proxy_addr)
+            .field("start_token", &"[REDACTED]")
+            .field("quotas", &self.quotas)
+            .finish()
+    }
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum SandboxStatus {
+    Created,
+    Running,
+    Stopped,
+}
+
+#[derive(Debug, Error)]
+pub enum DriverError {
+    #[error("sandbox {0} not found")]
+    NotFound(SandboxId),
+    #[error("channel protocol error ({code:?}): {message}")]
+    Protocol {
+        code: ProtocolErrorCode,
+        message: String,
+    },
+    #[error("secret environment variable `{0}` is forbidden in sandbox spec")]
+    SecretEnvRejected(String),
+    #[error("channel disconnected")]
+    Disconnected,
+    #[error("container runtime error: {0}")]
+    Runtime(String),
+}
+
+impl DriverError {
+    #[must_use]
+    pub const fn code(&self) -> Option<ProtocolErrorCode> {
+        match self {
+            Self::Protocol { code, .. } => Some(*code),
+            _ => None,
+        }
+    }
+}
+
+#[async_trait]
+pub trait SandboxDriver: Send + Sync {
+    async fn create(&self, spec: SandboxSpec) -> Result<(), DriverError>;
+    async fn start(&self, sandbox_id: SandboxId) -> Result<(), DriverError>;
+    async fn stop(&self, sandbox_id: SandboxId) -> Result<(), DriverError>;
+    async fn destroy(&self, sandbox_id: SandboxId) -> Result<(), DriverError>;
+
+    async fn exec(
+        &self,
+        sandbox_id: SandboxId,
+        cmd: &str,
+        args: &[String],
+        env: BTreeMap<String, String>,
+        cwd: Option<String>,
+        timeout_ms: u64,
+        stdin: Option<Vec<u8>>,
+    ) -> Result<ExecResult, DriverError>;
+
+    async fn put_file(
+        &self,
+        sandbox_id: SandboxId,
+        rel_path: &str,
+        data: &[u8],
+    ) -> Result<(), DriverError>;
+
+    async fn get_file(&self, sandbox_id: SandboxId, rel_path: &str)
+    -> Result<Vec<u8>, DriverError>;
+
+    async fn screenshot(&self, sandbox_id: SandboxId) -> Result<Vec<u8>, DriverError>;
+    async fn health(&self, sandbox_id: SandboxId) -> Result<HealthResult, DriverError>;
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn driver_error_code_and_admission_work() {
+        assert_eq!(DriverError::Disconnected.code(), None);
+        assert_eq!(
+            DriverError::Protocol {
+                code: ProtocolErrorCode::Timeout,
+                message: "t".into(),
+            }
+            .code(),
+            Some(ProtocolErrorCode::Timeout)
+        );
+        assert!(
+            check_driver_admission(TenantTrustTier::StaffDogfood, IsolationKind::Container).is_ok()
+        );
+        assert!(
+            check_driver_admission(TenantTrustTier::UntrustedPublic, IsolationKind::Container)
+                .is_err()
+        );
+    }
+}

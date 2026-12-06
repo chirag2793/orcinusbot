@@ -1,0 +1,20 @@
+[package]
+name = "orcinus-core-fuzz"
+version = "0.0.0"
+edition = "2024"
+publish = false
+
+[package.metadata]
+cargo-fuzz = true
+
+[dependencies]
+chrono = "0.4"
+libfuzzer-sys = "0.4"
+orcinus-core = { path = ".." }
+
+[[bin]]
+name = "region_parse"
+path = "fuzz_targets/region_parse.rs"
+test = false
+doc = false
+bench = false

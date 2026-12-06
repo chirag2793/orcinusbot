@@ -1,0 +1,37 @@
+[package]
+name = "orcinus-sandbox-fuzz"
+version = "0.0.0"
+edition = "2024"
+publish = false
+
+[package.metadata]
+cargo-fuzz = true
+
+[dependencies]
+chrono = "0.4"
+ciborium = "0.2"
+libfuzzer-sys = "0.4"
+orcinus-core = { path = "../../orcinus-core" }
+orcinus-guest = { path = "../../orcinus-guest" }
+orcinus-sandbox = { path = ".." }
+
+[[bin]]
+name = "frame_decoder"
+path = "fuzz_targets/frame_decoder.rs"
+test = false
+doc = false
+bench = false
+
+[[bin]]
+name = "path_confine"
+path = "fuzz_targets/path_confine.rs"
+test = false
+doc = false
+bench = false
+
+[[bin]]
+name = "telemetry_ingest"
+path = "fuzz_targets/telemetry_ingest.rs"
+test = false
+doc = false
+bench = false

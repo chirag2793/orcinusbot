@@ -1,0 +1,11 @@
+title = "OrcinusBot gitleaks config"
+
+[extend]
+useDefault = true
+
+[allowlist]
+description = "Ignore build artifacts in target/"
+paths = [
+  '''^target/''',
+  '''/target/''',
+]
