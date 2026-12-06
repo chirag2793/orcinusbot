@@ -17,10 +17,13 @@ use zeroize::Zeroizing;
 
 pub use error::StoreError;
 pub use models::{
-    AuditRow, BotRecord, BotState, ChainReport, ChainStatus, ControlLeaseRecord, MessageRecord,
-    MessageRole, NewAudit, OrganizationRecord, ProviderConnectionRecord, ProviderZdrPolicyRecord,
-    RetentionPolicyRecord, RunRecord, RunState, RunStepRecord, SandboxRecord, SessionRecord,
-    SubjectKeyRecord, UsageRecord,
+    ApprovalRecord, AuditRow, BotRecord, BotState, BudgetRecord, BudgetReservationRecord,
+    ChainKeyRotationPolicy, ChainReport, ChainStatus, ControlLeaseRecord, DekEnvelopeRecord,
+    ErasureRequestRecord, MediaArtifactRecord, MessageRecord, MessageRole, NewAudit,
+    NewSecretRecord, OrganizationRecord, PolicyRuleRecord, ProviderConnectionRecord,
+    ProviderZdrPolicyRecord, RetentionPolicyRecord, RunRecord, RunState, RunStepRecord,
+    SandboxRecord, SecretGrantRecord, SecretMetadataRecord, SessionRecord, SubjectKeyRecord,
+    TokenMapRecord, UsageRecord,
 };
 
 pub const CORE_CRATE: &str = orcinus_core::CRATE_NAME;
@@ -55,6 +58,15 @@ pub trait OrgScope: Send + Sync {
     fn provider_connections(&self) -> &dyn ProviderConnectionRepo;
     fn usage(&self) -> &dyn UsageRepo;
     fn leases(&self) -> &dyn LeaseRepo;
+    fn dek_envelopes(&self) -> &dyn DekEnvelopeRepo;
+    fn secrets(&self) -> &dyn SecretRepo;
+    fn secret_grants(&self) -> &dyn SecretGrantRepo;
+    fn policy_rules(&self) -> &dyn PolicyRuleRepo;
+    fn approvals(&self) -> &dyn ApprovalRepo;
+    fn token_maps(&self) -> &dyn TokenMapRepo;
+    fn budgets(&self) -> &dyn BudgetRepo;
+    fn erasures(&self) -> &dyn ErasureRepo;
+    fn media_artifacts(&self) -> &dyn MediaArtifactRepo;
 }
 
 #[async_trait]
@@ -87,6 +99,8 @@ pub trait AuditRepo: Send + Sync {
     async fn get_by_seq(&self, seq: u64) -> Result<Option<AuditRow>, StoreError>;
     async fn list_from(&self, from_seq: u64) -> Result<Vec<AuditRow>, StoreError>;
     async fn verify(&self, from_seq: u64) -> Result<ChainReport, StoreError>;
+    async fn rotate_chain_key(&self) -> Result<u32, StoreError>;
+    async fn chain_key_versions(&self) -> Result<Vec<u32>, StoreError>;
 }
 
 #[async_trait]
@@ -222,4 +236,156 @@ pub trait LeaseRepo: Send + Sync {
         sandbox_id: SandboxId,
         now: DateTime<Utc>,
     ) -> Result<Option<ControlLeaseRecord>, StoreError>;
+}
+
+#[async_trait]
+pub trait DekEnvelopeRepo: Send + Sync {
+    async fn upsert(&self, record: DekEnvelopeRecord) -> Result<(), StoreError>;
+    async fn get(&self, key_id: Uuid) -> Result<Option<DekEnvelopeRecord>, StoreError>;
+    async fn get_active_for_scope(
+        &self,
+        scope: &str,
+        subject_id: Option<SubjectId>,
+    ) -> Result<Option<DekEnvelopeRecord>, StoreError>;
+    async fn list_by_subject(
+        &self,
+        subject_id: SubjectId,
+    ) -> Result<Vec<DekEnvelopeRecord>, StoreError>;
+    async fn shred_subject_keys(
+        &self,
+        subject_id: SubjectId,
+        now: DateTime<Utc>,
+    ) -> Result<Vec<Uuid>, StoreError>;
+    async fn delete_resurrected_dek(
+        &self,
+        key_id: Uuid,
+        now: DateTime<Utc>,
+    ) -> Result<bool, StoreError>;
+}
+
+#[async_trait]
+pub trait SecretRepo: Send + Sync {
+    async fn put_sealed(&self, record: NewSecretRecord)
+    -> Result<SecretMetadataRecord, StoreError>;
+    async fn get_by_handle(&self, handle: &str)
+    -> Result<Option<SecretMetadataRecord>, StoreError>;
+    async fn get(&self, id: Uuid) -> Result<Option<SecretMetadataRecord>, StoreError>;
+    async fn list(&self) -> Result<Vec<SecretMetadataRecord>, StoreError>;
+    async fn delete(&self, id: Uuid) -> Result<bool, StoreError>;
+    async fn release_for_fill_ciphertext(
+        &self,
+        handle: &str,
+        bot_id: Uuid,
+    ) -> Result<Option<(SecretMetadataRecord, Vec<u8>)>, StoreError>;
+}
+
+#[async_trait]
+pub trait SecretGrantRepo: Send + Sync {
+    async fn grant(&self, record: SecretGrantRecord) -> Result<(), StoreError>;
+    async fn get_active(
+        &self,
+        secret_id: Uuid,
+        bot_id: Uuid,
+    ) -> Result<Option<SecretGrantRecord>, StoreError>;
+    async fn list_for_secret(&self, secret_id: Uuid) -> Result<Vec<SecretGrantRecord>, StoreError>;
+    async fn revoke(&self, grant_id: Uuid, now: DateTime<Utc>) -> Result<bool, StoreError>;
+}
+
+#[async_trait]
+pub trait PolicyRuleRepo: Send + Sync {
+    async fn upsert(&self, record: PolicyRuleRecord) -> Result<(), StoreError>;
+    async fn list_applicable(
+        &self,
+        bot_id: Option<Uuid>,
+        now: DateTime<Utc>,
+    ) -> Result<Vec<PolicyRuleRecord>, StoreError>;
+    async fn list(&self) -> Result<Vec<PolicyRuleRecord>, StoreError>;
+    async fn delete(&self, id: Uuid) -> Result<bool, StoreError>;
+}
+
+#[async_trait]
+pub trait ApprovalRepo: Send + Sync {
+    async fn create(&self, record: ApprovalRecord) -> Result<(), StoreError>;
+    async fn get(&self, id: Uuid) -> Result<Option<ApprovalRecord>, StoreError>;
+    async fn list_pending(&self) -> Result<Vec<ApprovalRecord>, StoreError>;
+    async fn list_by_run(&self, run_id: Uuid) -> Result<Vec<ApprovalRecord>, StoreError>;
+    #[allow(clippy::too_many_arguments)]
+    async fn decide(
+        &self,
+        id: Uuid,
+        state: &str,
+        decided_by: SubjectId,
+        decided_at: DateTime<Utc>,
+        decision_scope: &str,
+        decision_sig: &[u8],
+        expected_request_hash: &[u8; 32],
+    ) -> Result<ApprovalRecord, StoreError>;
+    async fn expire_overdue(&self, now: DateTime<Utc>) -> Result<u64, StoreError>;
+}
+
+#[async_trait]
+pub trait TokenMapRepo: Send + Sync {
+    async fn upsert(&self, record: TokenMapRecord) -> Result<(), StoreError>;
+    async fn get(&self, run_id: Uuid) -> Result<Option<TokenMapRecord>, StoreError>;
+    async fn purge_expired(&self, now: DateTime<Utc>) -> Result<u64, StoreError>;
+}
+
+#[async_trait]
+pub trait BudgetRepo: Send + Sync {
+    async fn upsert(&self, record: BudgetRecord) -> Result<(), StoreError>;
+    async fn get(&self, id: Uuid) -> Result<Option<BudgetRecord>, StoreError>;
+    async fn list(&self) -> Result<Vec<BudgetRecord>, StoreError>;
+    async fn reserve(
+        &self,
+        budget_id: Uuid,
+        run_id: Uuid,
+        reservation_id: Uuid,
+        amount_micro_eur: i64,
+        now: DateTime<Utc>,
+    ) -> Result<BudgetReservationRecord, StoreError>;
+    async fn settle(
+        &self,
+        reservation_id: Uuid,
+        actual_micro_eur: i64,
+    ) -> Result<BudgetReservationRecord, StoreError>;
+    async fn release(&self, reservation_id: Uuid) -> Result<BudgetReservationRecord, StoreError>;
+    async fn list_reservations(
+        &self,
+        budget_id: Uuid,
+    ) -> Result<Vec<BudgetReservationRecord>, StoreError>;
+}
+
+#[async_trait]
+pub trait ErasureRepo: Send + Sync {
+    async fn create(&self, record: ErasureRequestRecord) -> Result<(), StoreError>;
+    async fn get(&self, id: Uuid) -> Result<Option<ErasureRequestRecord>, StoreError>;
+    async fn update_state(
+        &self,
+        id: Uuid,
+        state: &str,
+        tombstone_key: Option<&str>,
+        completed_at: Option<DateTime<Utc>>,
+    ) -> Result<bool, StoreError>;
+    async fn list_incomplete(&self) -> Result<Vec<ErasureRequestRecord>, StoreError>;
+    async fn mark_subject_tombstoned(
+        &self,
+        subject_id: SubjectId,
+    ) -> Result<(u64, u64, u64), StoreError>;
+    async fn compact_tombstoned(
+        &self,
+        subject_id: SubjectId,
+        batch_limit: u32,
+    ) -> Result<u64, StoreError>;
+}
+
+#[async_trait]
+pub trait MediaArtifactRepo: Send + Sync {
+    async fn insert(&self, record: MediaArtifactRecord) -> Result<(), StoreError>;
+    async fn list_expired(
+        &self,
+        resource_kind: &str,
+        cutoff: DateTime<Utc>,
+        limit: u32,
+    ) -> Result<Vec<MediaArtifactRecord>, StoreError>;
+    async fn delete_by_ids(&self, ids: &[Uuid]) -> Result<u64, StoreError>;
 }

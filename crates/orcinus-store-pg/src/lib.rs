@@ -1,8 +1,10 @@
 //! Hosted PostgreSQL store implementation with TLS 1.3 enforcement and row-level security.
 
 mod repo_002;
+mod repo_003;
 mod tls;
 
+use std::collections::BTreeMap;
 use std::str::FromStr;
 use std::sync::Arc;
 
@@ -12,10 +14,12 @@ use orcinus_core::{ActorId, OrgId, OrgResidency, SubjectId, Waiver, ZdrStatus};
 use orcinus_store::audit::{self, AuditKeyWrapper, GENESIS_PREV_HASH};
 use orcinus_store::migrations::{self, migration_checksum};
 use orcinus_store::{
-    AuditRepo, AuditRow, BotRepo, ChainReport, LeaseRepo, MessageRepo, NewAudit, OrgScope,
-    OrganizationRecord, ProviderConnectionRepo, ProviderPolicyRepo, ProviderZdrPolicyRecord,
-    RetentionPolicyRecord, RetentionRepo, RunRepo, SandboxRepo, SessionRepo, StepRepo, Store,
-    StoreError, SubjectKeyRecord, SubjectKeyRepo, UsageRepo,
+    ApprovalRepo, AuditRepo, AuditRow, BotRepo, BudgetRepo, ChainReport, DekEnvelopeRepo,
+    ErasureRepo, LeaseRepo, MediaArtifactRepo, MessageRepo, NewAudit, OrgScope, OrganizationRecord,
+    PolicyRuleRepo, ProviderConnectionRepo, ProviderPolicyRepo, ProviderZdrPolicyRecord,
+    RetentionPolicyRecord, RetentionRepo, RunRepo, SandboxRepo, SecretGrantRepo, SecretRepo,
+    SessionRepo, StepRepo, Store, StoreError, SubjectKeyRecord, SubjectKeyRepo, TokenMapRepo,
+    UsageRepo,
 };
 use sqlx::postgres::{PgConnectOptions, PgPoolOptions, PgSslMode};
 use sqlx::{Executor, PgPool, Postgres, Row, Transaction};
@@ -359,6 +363,42 @@ impl OrgScope for PgOrgScope {
     fn leases(&self) -> &dyn LeaseRepo {
         self
     }
+
+    fn dek_envelopes(&self) -> &dyn DekEnvelopeRepo {
+        self
+    }
+
+    fn secrets(&self) -> &dyn SecretRepo {
+        self
+    }
+
+    fn secret_grants(&self) -> &dyn SecretGrantRepo {
+        self
+    }
+
+    fn policy_rules(&self) -> &dyn PolicyRuleRepo {
+        self
+    }
+
+    fn approvals(&self) -> &dyn ApprovalRepo {
+        self
+    }
+
+    fn token_maps(&self) -> &dyn TokenMapRepo {
+        self
+    }
+
+    fn budgets(&self) -> &dyn BudgetRepo {
+        self
+    }
+
+    fn erasures(&self) -> &dyn ErasureRepo {
+        self
+    }
+
+    fn media_artifacts(&self) -> &dyn MediaArtifactRepo {
+        self
+    }
 }
 
 #[async_trait]
@@ -603,25 +643,29 @@ impl RetentionRepo for PgOrgScope {
 }
 
 impl PgOrgScope {
-    async fn get_or_create_chain_key_tx(
+    async fn get_or_create_active_chain_key_tx(
         &self,
         tx: &mut Transaction<'_, Postgres>,
-    ) -> Result<zeroize::Zeroizing<[u8; 32]>, StoreError> {
-        let existing: Option<Vec<u8>> =
-            sqlx::query_scalar("SELECT chain_key_enc FROM org_audit_keys WHERE org_id = $1")
-                .bind(self.org_id.as_uuid())
-                .fetch_optional(&mut **tx)
-                .await
-                .map_err(map_sqlx_error)?;
+    ) -> Result<(u32, zeroize::Zeroizing<[u8; 32]>), StoreError> {
+        let existing = sqlx::query(
+            "SELECT version, chain_key_enc FROM org_audit_keys
+             WHERE org_id = $1 ORDER BY version DESC LIMIT 1",
+        )
+        .bind(self.org_id.as_uuid())
+        .fetch_optional(&mut **tx)
+        .await
+        .map_err(map_sqlx_error)?;
 
-        if let Some(wrapped) = existing {
-            return self.key_wrapper.unwrap(&wrapped);
+        if let Some(row) = existing {
+            let ver: i32 = row.get("version");
+            let wrapped: Vec<u8> = row.get("chain_key_enc");
+            return Ok((ver as u32, self.key_wrapper.unwrap(&wrapped)?));
         }
 
         let (_plain, wrapped) = self.key_wrapper.generate_wrapped_key()?;
         sqlx::query(
-            "INSERT INTO org_audit_keys (org_id, chain_key_enc) VALUES ($1, $2)
-             ON CONFLICT (org_id) DO NOTHING",
+            "INSERT INTO org_audit_keys (org_id, version, chain_key_enc) VALUES ($1, 1, $2)
+             ON CONFLICT (org_id, version) DO NOTHING",
         )
         .bind(self.org_id.as_uuid())
         .bind(&wrapped)
@@ -629,13 +673,17 @@ impl PgOrgScope {
         .await
         .map_err(map_sqlx_error)?;
 
-        let stored: Vec<u8> =
-            sqlx::query_scalar("SELECT chain_key_enc FROM org_audit_keys WHERE org_id = $1")
-                .bind(self.org_id.as_uuid())
-                .fetch_one(&mut **tx)
-                .await
-                .map_err(map_sqlx_error)?;
-        self.key_wrapper.unwrap(&stored)
+        let row = sqlx::query(
+            "SELECT version, chain_key_enc FROM org_audit_keys
+             WHERE org_id = $1 ORDER BY version DESC LIMIT 1",
+        )
+        .bind(self.org_id.as_uuid())
+        .fetch_one(&mut **tx)
+        .await
+        .map_err(map_sqlx_error)?;
+        let ver: i32 = row.get("version");
+        let stored: Vec<u8> = row.get("chain_key_enc");
+        Ok((ver as u32, self.key_wrapper.unwrap(&stored)?))
     }
 }
 
@@ -647,7 +695,8 @@ impl AuditRepo for PgOrgScope {
 
         for attempt in 0..32u32 {
             let mut tx = begin_scoped_tx(&self.app_pool, self.org_id).await?;
-            let chain_key = self.get_or_create_chain_key_tx(&mut tx).await?;
+            let (chain_key_version, chain_key) =
+                self.get_or_create_active_chain_key_tx(&mut tx).await?;
 
             let tail = sqlx::query(
                 "SELECT seq, row_hash FROM audit WHERE org_id = $1 ORDER BY seq DESC LIMIT 1",
@@ -682,8 +731,8 @@ impl AuditRepo for PgOrgScope {
 
             let insert_res = sqlx::query(
                 "INSERT INTO audit
-                   (id, org_id, seq, actor_uuid, action_class, payload_hmac, prev_hash, row_hash, created_at)
-                 VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9)",
+                   (id, org_id, seq, actor_uuid, action_class, payload_hmac, prev_hash, row_hash, chain_key_version, created_at)
+                 VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10)",
             )
             .bind(id)
             .bind(self.org_id.as_uuid())
@@ -693,6 +742,7 @@ impl AuditRepo for PgOrgScope {
             .bind(entry.payload_hmac.as_slice())
             .bind(prev_hash.as_slice())
             .bind(row_hash.as_slice())
+            .bind(chain_key_version as i32)
             .bind(created_at)
             .execute(&mut *tx)
             .await;
@@ -709,6 +759,7 @@ impl AuditRepo for PgOrgScope {
                         payload_hmac: entry.payload_hmac,
                         prev_hash,
                         row_hash,
+                        chain_key_version,
                         created_at,
                     });
                 }
@@ -731,7 +782,7 @@ impl AuditRepo for PgOrgScope {
     async fn get_by_seq(&self, seq: u64) -> Result<Option<AuditRow>, StoreError> {
         let mut tx = begin_scoped_tx(&self.app_pool, self.org_id).await?;
         let row = sqlx::query(
-            "SELECT id, org_id, seq, actor_uuid, action_class, payload_hmac, prev_hash, row_hash, created_at
+            "SELECT id, org_id, seq, actor_uuid, action_class, payload_hmac, prev_hash, row_hash, chain_key_version, created_at
              FROM audit WHERE org_id = $1 AND seq = $2",
         )
         .bind(self.org_id.as_uuid())
@@ -747,7 +798,7 @@ impl AuditRepo for PgOrgScope {
         let start = from_seq.max(1) as i64;
         let mut tx = begin_scoped_tx(&self.app_pool, self.org_id).await?;
         let rows = sqlx::query(
-            "SELECT id, org_id, seq, actor_uuid, action_class, payload_hmac, prev_hash, row_hash, created_at
+            "SELECT id, org_id, seq, actor_uuid, action_class, payload_hmac, prev_hash, row_hash, chain_key_version, created_at
              FROM audit WHERE org_id = $1 AND seq >= $2 ORDER BY seq ASC",
         )
         .bind(self.org_id.as_uuid())
@@ -762,22 +813,28 @@ impl AuditRepo for PgOrgScope {
     async fn verify(&self, from_seq: u64) -> Result<ChainReport, StoreError> {
         let start = from_seq.max(1);
         let mut tx = begin_scoped_tx(&self.app_pool, self.org_id).await?;
-        let wrapped: Option<Vec<u8>> =
-            sqlx::query_scalar("SELECT chain_key_enc FROM org_audit_keys WHERE org_id = $1")
-                .bind(self.org_id.as_uuid())
-                .fetch_optional(&mut *tx)
-                .await
-                .map_err(map_sqlx_error)?;
+        let key_rows = sqlx::query(
+            "SELECT version, chain_key_enc FROM org_audit_keys WHERE org_id = $1 ORDER BY version ASC",
+        )
+        .bind(self.org_id.as_uuid())
+        .fetch_all(&mut *tx)
+        .await
+        .map_err(map_sqlx_error)?;
 
-        let Some(wrapped) = wrapped else {
+        if key_rows.is_empty() {
             tx.commit().await.map_err(map_sqlx_error)?;
             return Ok(ChainReport {
                 checked_rows: 0,
                 last_seq: None,
                 status: orcinus_store::ChainStatus::Valid,
             });
-        };
-        let chain_key = self.key_wrapper.unwrap(&wrapped)?;
+        }
+        let mut keys = BTreeMap::new();
+        for kr in key_rows {
+            let ver: i32 = kr.get("version");
+            let wrapped: Vec<u8> = kr.get("chain_key_enc");
+            keys.insert(ver as u32, self.key_wrapper.unwrap(&wrapped)?);
+        }
         tx.commit().await.map_err(map_sqlx_error)?;
 
         let prior = if start > 1 {
@@ -786,13 +843,64 @@ impl AuditRepo for PgOrgScope {
             None
         };
         let rows = self.list_from(start).await?;
-        Ok(audit::verify_chain(
-            &chain_key,
+        Ok(audit::verify_chain_multi_epoch(
+            &keys,
             self.org_id,
             start,
             &rows,
             prior.as_ref(),
         ))
+    }
+
+    async fn rotate_chain_key(&self) -> Result<u32, StoreError> {
+        for attempt in 0..16u32 {
+            let mut tx = begin_scoped_tx(&self.app_pool, self.org_id).await?;
+            let max_ver: Option<i32> =
+                sqlx::query_scalar("SELECT MAX(version) FROM org_audit_keys WHERE org_id = $1")
+                    .bind(self.org_id.as_uuid())
+                    .fetch_one(&mut *tx)
+                    .await
+                    .map_err(map_sqlx_error)?;
+            let next_ver = max_ver.unwrap_or(0) + 1;
+            let (_plain, wrapped) = self.key_wrapper.generate_wrapped_key()?;
+            let res = sqlx::query(
+                "INSERT INTO org_audit_keys (org_id, version, chain_key_enc) VALUES ($1, $2, $3)",
+            )
+            .bind(self.org_id.as_uuid())
+            .bind(next_ver)
+            .bind(&wrapped)
+            .execute(&mut *tx)
+            .await;
+
+            match res {
+                Ok(_) => {
+                    tx.commit().await.map_err(map_sqlx_error)?;
+                    return Ok(next_ver as u32);
+                }
+                Err(e) => {
+                    let mapped = map_sqlx_error(e);
+                    if matches!(mapped, StoreError::Conflict(_)) && attempt < 15 {
+                        drop(tx);
+                        continue;
+                    }
+                    return Err(mapped);
+                }
+            }
+        }
+        Err(StoreError::Conflict("chain key rotation contention".into()))
+    }
+
+    async fn chain_key_versions(&self) -> Result<Vec<u32>, StoreError> {
+        let mut tx = begin_scoped_tx(&self.app_pool, self.org_id).await?;
+        let rows: Vec<i32> = sqlx::query_scalar(
+            "SELECT version FROM org_audit_keys WHERE org_id = $1 ORDER BY version ASC",
+        )
+        .bind(self.org_id.as_uuid())
+        .fetch_all(&mut *tx)
+        .await
+        .map_err(map_sqlx_error)?;
+        tx.commit().await.map_err(map_sqlx_error)?;
+        Ok(rows.into_iter().map(|v| v as u32).collect())
     }
 }
 
@@ -801,6 +909,7 @@ fn row_to_audit(r: sqlx::postgres::PgRow) -> Result<AuditRow, StoreError> {
     let prev_vec: Vec<u8> = r.get("prev_hash");
     let row_vec: Vec<u8> = r.get("row_hash");
     let seq_i64: i64 = r.get("seq");
+    let ver_i32: i32 = r.get("chain_key_version");
     Ok(AuditRow {
         id: r.get("id"),
         org_id: OrgId::from_uuid(r.get("org_id")),
@@ -816,6 +925,7 @@ fn row_to_audit(r: sqlx::postgres::PgRow) -> Result<AuditRow, StoreError> {
         row_hash: row_vec
             .try_into()
             .map_err(|_| StoreError::Backend("invalid row_hash len".into()))?,
+        chain_key_version: ver_i32 as u32,
         created_at: audit::normalize_timestamp(r.get("created_at")),
     })
 }

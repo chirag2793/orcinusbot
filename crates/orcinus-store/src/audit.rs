@@ -1,3 +1,5 @@
+use std::collections::BTreeMap;
+
 use chacha20poly1305::aead::{Aead, KeyInit};
 use chacha20poly1305::{XChaCha20Poly1305, XNonce};
 use chrono::{DateTime, SecondsFormat, TimeZone, Utc};
@@ -115,12 +117,25 @@ pub fn compute_row_hash(
     mac.finalize().into_bytes().into()
 }
 
-/// Verifies contiguous sequence numbers, prev-hash linkage, and row HMACs.
-///
-/// When `from_seq > 1`, `prior_row` must be the verified row at `from_seq - 1`.
+/// Verifies contiguous sequence numbers, prev-hash linkage, and row HMACs using a single key.
 #[must_use]
 pub fn verify_chain(
     chain_key: &[u8; 32],
+    org_id: OrgId,
+    from_seq: u64,
+    rows: &[AuditRow],
+    prior_row: Option<&AuditRow>,
+) -> ChainReport {
+    let mut keys = BTreeMap::new();
+    keys.insert(1u32, Zeroizing::new(*chain_key));
+    verify_chain_multi_epoch(&keys, org_id, from_seq, rows, prior_row)
+}
+
+/// Verifies contiguous sequence numbers, prev-hash linkage, and row HMACs across
+/// rotated `chain_key_version` epochs (`R3` / `FR-015`).
+#[must_use]
+pub fn verify_chain_multi_epoch(
+    keys_by_version: &BTreeMap<u32, Zeroizing<[u8; 32]>>,
     org_id: OrgId,
     from_seq: u64,
     rows: &[AuditRow],
@@ -179,6 +194,16 @@ pub fn verify_chain(
                 },
             };
         }
+        let Some(chain_key) = keys_by_version.get(&row.chain_key_version) else {
+            return ChainReport {
+                checked_rows: checked,
+                last_seq,
+                status: ChainStatus::Broken {
+                    seq: row.seq,
+                    reason: format!("missing chain_key_version {}", row.chain_key_version),
+                },
+            };
+        };
         let recomputed = compute_row_hash(
             chain_key,
             row.seq,
@@ -360,6 +385,7 @@ mod tests {
                 payload_hmac,
                 prev_hash,
                 row_hash,
+                chain_key_version: 1,
                 created_at: base_time,
             });
             prev_hash = row_hash;
@@ -461,6 +487,7 @@ mod tests {
                 payload_hmac,
                 prev_hash,
                 row_hash,
+                chain_key_version: 1,
                 created_at: base_time,
             });
             prev_hash = row_hash;

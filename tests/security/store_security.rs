@@ -4,8 +4,10 @@ use std::sync::Arc;
 use chrono::Utc;
 use orcinus_core::{ActorId, OrgId, OrgResidency, SubjectId, ZdrStatus};
 use orcinus_store::{
-    NewAudit, ProviderZdrPolicyRecord, RetentionPolicyRecord, Store, StoreError, SubjectKeyRecord,
-    audit,
+    BotRecord, BotState, BudgetRecord, DekEnvelopeRecord, ErasureRequestRecord,
+    MediaArtifactRecord, NewAudit, NewSecretRecord, PolicyRuleRecord, ProviderZdrPolicyRecord,
+    RetentionPolicyRecord, RunRecord, RunState, SandboxRecord, SecretGrantRecord, SessionRecord,
+    Store, StoreError, SubjectKeyRecord, TokenMapRecord, audit,
 };
 use orcinus_store_pg::{PgStore, PgStoreConfig};
 use orcinus_store_sqlite::{SqliteKeySource, SqliteStore, SqliteStoreConfig};
@@ -508,4 +510,308 @@ async fn provider_connection_api_key_canary_never_leaks_in_db_debug_or_logs() {
             );
         }
     }
+}
+
+#[tokio::test]
+async fn postgres_rls_isolates_all_003_tables_and_secrets_ciphertext_never_exposed_without_grant() {
+    let harness = PgTestHarness::start().await;
+    harness.store.migrate().await.unwrap();
+
+    let org_a = OrgId::new();
+    let org_b = OrgId::new();
+    harness
+        .store
+        .ensure_org(org_a, OrgResidency::Eu)
+        .await
+        .unwrap();
+    harness
+        .store
+        .ensure_org(org_b, OrgResidency::Eu)
+        .await
+        .unwrap();
+
+    let scope_a = harness.store.scope(org_a).await.unwrap();
+    let scope_b = harness.store.scope(org_b).await.unwrap();
+    let now = audit::normalize_timestamp(Utc::now());
+
+    for (org, sc) in [(org_a, &scope_a), (org_b, &scope_b)] {
+        let sub = SubjectId::new();
+        let bot_id = uuid::Uuid::new_v4();
+        sc.bots()
+            .upsert(BotRecord {
+                id: bot_id,
+                org_id: org,
+                name: "rls-bot".into(),
+                owner_subject: sub,
+                config: serde_json::json!({}),
+                state: BotState::Active,
+                created_at: now,
+                updated_at: now,
+            })
+            .await
+            .unwrap();
+        let sbx = SandboxRecord {
+            id: orcinus_core::SandboxId::new(),
+            org_id: org,
+            bot_id,
+            driver: "container".into(),
+            state: "running".into(),
+            host_ref: None,
+            created_at: now,
+        };
+        sc.sandboxes().upsert(sbx).await.unwrap();
+        let sess_id = uuid::Uuid::new_v4();
+        sc.sessions()
+            .create(SessionRecord {
+                id: sess_id,
+                org_id: org,
+                bot_id,
+                subject_id: sub,
+                title: None,
+                created_at: now,
+            })
+            .await
+            .unwrap();
+        let run_id = uuid::Uuid::new_v4();
+        sc.runs()
+            .create(RunRecord {
+                id: run_id,
+                org_id: org,
+                session_id: sess_id,
+                bot_id,
+                state: RunState::Running,
+                claimed_by: None,
+                claim_expires_at: None,
+                tainted: false,
+                created_at: now,
+                finished_at: None,
+            })
+            .await
+            .unwrap();
+        let dek_id = uuid::Uuid::new_v4();
+        sc.dek_envelopes()
+            .upsert(DekEnvelopeRecord {
+                key_id: dek_id,
+                org_id: org,
+                scope: "subject".into(),
+                subject_id: Some(sub),
+                wrapped_dek: vec![1, 2, 3],
+                kek_ref: "kms://test".into(),
+                state: "active".into(),
+                created_at: now,
+                shredded_at: None,
+            })
+            .await
+            .unwrap();
+        let sec_id = uuid::Uuid::new_v4();
+        let meta = sc
+            .secrets()
+            .put_sealed(NewSecretRecord {
+                id: sec_id,
+                org_id: org,
+                handle: format!("secret://{org}/login"),
+                kind: "password".into(),
+                value_enc: b"SEALED_CIPHERTEXT_CANARY".to_vec(),
+                key_id: dek_id,
+                origin_pattern: "https://example.com".into(),
+                created_at: now,
+            })
+            .await
+            .unwrap();
+        // Metadata APIs structurally omit value_enc and never serialize it
+        assert!(!format!("{meta:?}").contains("SEALED_CIPHERTEXT_CANARY"));
+        assert!(
+            sc.secrets()
+                .release_for_fill_ciphertext(&meta.handle, bot_id)
+                .await
+                .unwrap()
+                .is_none(),
+            "ciphertext must not be returned without active grant"
+        );
+        sc.secret_grants()
+            .grant(SecretGrantRecord {
+                id: uuid::Uuid::new_v4(),
+                org_id: org,
+                secret_id: sec_id,
+                bot_id,
+                granted_by: sub,
+                revoked_at: None,
+                created_at: now,
+            })
+            .await
+            .unwrap();
+        sc.policy_rules()
+            .upsert(PolicyRuleRecord {
+                id: uuid::Uuid::new_v4(),
+                org_id: org,
+                bot_id: Some(bot_id),
+                tool_glob: "web_*".into(),
+                risk_class: "read".into(),
+                origin_matcher: None,
+                taint_condition: "any".into(),
+                effect: "allow".into(),
+                taint_safe: false,
+                scope: "always".into(),
+                expires_at: None,
+                created_by: sub,
+                version: 1,
+            })
+            .await
+            .unwrap();
+        sc.approvals()
+            .create(orcinus_store::ApprovalRecord {
+                id: uuid::Uuid::new_v4(),
+                org_id: org,
+                run_id,
+                step_no: 1,
+                request_hash: [0x22u8; 32],
+                summary: "fill".into(),
+                risk_class: "secret_use".into(),
+                origin: Some("https://example.com".into()),
+                tainted: false,
+                state: "pending".into(),
+                expires_at: now + chrono::Duration::minutes(5),
+                decided_by: None,
+                decided_at: None,
+                decision_scope: None,
+                decision_sig: None,
+                created_at: now,
+            })
+            .await
+            .unwrap();
+        sc.token_maps()
+            .upsert(TokenMapRecord {
+                run_id,
+                org_id: org,
+                map_enc: vec![9, 9],
+                key_id: dek_id,
+                expires_at: now + chrono::Duration::hours(24),
+            })
+            .await
+            .unwrap();
+        let b_id = uuid::Uuid::new_v4();
+        sc.budgets()
+            .upsert(BudgetRecord {
+                id: b_id,
+                org_id: org,
+                scope: "org".into(),
+                scope_id: None,
+                period: "monthly".into(),
+                cap_micro_eur: 5000,
+                spent_micro_eur: 0,
+                reserved_micro_eur: 0,
+                on_cap: "stop".into(),
+            })
+            .await
+            .unwrap();
+        sc.budgets()
+            .reserve(b_id, run_id, uuid::Uuid::new_v4(), 100, now)
+            .await
+            .unwrap();
+        sc.erasures()
+            .create(ErasureRequestRecord {
+                id: uuid::Uuid::new_v4(),
+                org_id: org,
+                subject_id: sub,
+                requested_by: sub,
+                state: "tombstoned".into(),
+                tombstone_key: Some("subject/test".into()),
+                created_at: now,
+                completed_at: None,
+            })
+            .await
+            .unwrap();
+        sc.media_artifacts()
+            .insert(MediaArtifactRecord {
+                id: uuid::Uuid::new_v4(),
+                org_id: org,
+                subject_id: sub,
+                session_id: Some(sess_id),
+                s3_key: "media/x.png".into(),
+                resource_kind: "media".into(),
+                created_at: now,
+                tombstoned: false,
+            })
+            .await
+            .unwrap();
+    }
+
+    let tables_003 = [
+        "dek_envelopes",
+        "secrets",
+        "secret_grants",
+        "policy_rules",
+        "approvals",
+        "token_maps",
+        "budgets",
+        "budget_reservations",
+        "erasure_requests",
+        "media_artifacts",
+    ];
+
+    for table in tables_003 {
+        let rls_row = sqlx::query(
+            "SELECT relrowsecurity, relforcerowsecurity FROM pg_class WHERE relname = $1",
+        )
+        .bind(table)
+        .fetch_one(&harness.admin_pool)
+        .await
+        .unwrap();
+        assert!(
+            rls_row.get::<bool, _>("relrowsecurity"),
+            "{table} missing RLS"
+        );
+        assert!(
+            rls_row.get::<bool, _>("relforcerowsecurity"),
+            "{table} missing FORCE RLS"
+        );
+    }
+
+    // Without app.org_id -> 0 rows visible on every 003 table
+    let raw_app = harness.connect_raw_app_pool().await;
+    for table in tables_003 {
+        let count: i64 = sqlx::query_scalar(&format!("SELECT count(*) FROM {table}"))
+            .fetch_one(&raw_app)
+            .await
+            .unwrap();
+        assert_eq!(count, 0, "table {table} leaked rows without app.org_id");
+    }
+
+    // With app.org_id = org_a -> 0 rows belonging to org_b visible
+    let mut tx = raw_app.begin().await.unwrap();
+    sqlx::query("SELECT set_config('app.org_id', $1, true)")
+        .bind(org_a.to_string())
+        .execute(&mut *tx)
+        .await
+        .unwrap();
+    for table in [
+        "dek_envelopes",
+        "secrets",
+        "secret_grants",
+        "policy_rules",
+        "approvals",
+        "token_maps",
+        "budgets",
+        "erasure_requests",
+        "media_artifacts",
+    ] {
+        let foreign_count: i64 =
+            sqlx::query_scalar(&format!("SELECT count(*) FROM {table} WHERE org_id = $1"))
+                .bind(org_b.as_uuid())
+                .fetch_one(&mut *tx)
+                .await
+                .unwrap();
+        assert_eq!(foreign_count, 0, "tenant A saw tenant B rows in {table}");
+    }
+    let foreign_res: i64 = sqlx::query_scalar(
+        "SELECT count(*) FROM budget_reservations r
+         INNER JOIN budgets b ON b.id = r.budget_id
+         WHERE b.org_id = $1",
+    )
+    .bind(org_b.as_uuid())
+    .fetch_one(&mut *tx)
+    .await
+    .unwrap();
+    assert_eq!(foreign_res, 0, "tenant A saw tenant B budget_reservations");
+    tx.commit().await.unwrap();
 }

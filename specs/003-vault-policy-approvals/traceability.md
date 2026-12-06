@@ -16,11 +16,11 @@ Read by `scripts/check-traceability.sh` (001 T069 pattern). Every FR/SC must lis
 | FR-008 | Reversible tokenization MUST apply to all non-local LLM egress; re-hydration only at policy-approved execution | T016, T017 | `tests/003/…` (name when written) |
 | FR-009 | Fail-closed ZDR/residency routing MUST consume `provider_zdr_policies` with signed waivers. | T018 | `tests/003/…` (name when written) |
 | FR-010 | Budget caps MUST reserve-then-settle and never be exceeded by concurrent runs by more than one in-flight reser | T019 | `tests/003/…` (name when written) |
-| FR-011 | Every decision (policy, approval, grant, fill, erasure) MUST be appended to the 001 audit chain (zero PII). | T006, T010, T014 | `tests/003/…` (name when written) |
+| FR-011 | Every decision (policy, approval, grant, fill, erasure) MUST be appended to the 001 audit chain (zero PII). | T006, T010, T014 | `crates/orcinus-store/src/contract/mod.rs`, `crates/orcinus-store/tests/audit_props.rs` |
 | FR-012 | Erasure MUST implement synchronous O(1) shredding, out-of-band tombstones, async idempotent compaction, and DR | T021–T025 | `tests/003/…` (name when written) |
 | FR-013 | Media retention TTL purge (default 7 days) MUST run via the reaper and respect per-org `retention_policies`. | T023 | `tests/003/…` (name when written) |
 | FR-014 | A usage/limits API MUST expose labelled figures and fallback-chain configuration for the UI. | T020 | `tests/003/…` (name when written) |
-| FR-015 | Chain-key rotation policy MUST be decided and implemented [NEEDS CLARIFICATION: rotation cadence and re-wrap p | T006, T027 | `tests/003/…` (name when written) |
+| FR-015 | Chain-key rotation policy MUST be decided and implemented [NEEDS CLARIFICATION: rotation cadence and re-wrap p | T006, T027 | `crates/orcinus-store/tests/audit_props.rs`, `crates/orcinus-store/src/contract/mod.rs`, `tests/contract/migrations_003.rs` |
 | FR-016 | Constitution X: tests first, traceability matrix, fuzz tokenization and policy inputs. | T007, T012, T016, T028 | `tests/003/…` (name when written) |
 
 ## Success criteria

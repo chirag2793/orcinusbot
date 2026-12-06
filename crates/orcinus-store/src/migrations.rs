@@ -3,7 +3,7 @@ use sha2::{Digest, Sha256};
 use crate::error::StoreError;
 
 /// Highest schema migration version understood by this binary.
-pub const MAX_SCHEMA_VERSION: u32 = 2;
+pub const MAX_SCHEMA_VERSION: u32 = 3;
 
 /// Embedded forward-only SQL migration for both Postgres and SQLite.
 #[derive(Debug, Clone, Copy)]
@@ -14,7 +14,7 @@ pub struct Migration {
     pub sqlite_sql: &'static str,
 }
 
-static MIGRATIONS: [Migration; 2] = [
+static MIGRATIONS: [Migration; 3] = [
     Migration {
         version: 1,
         name: "001_privacy_audit",
@@ -26,6 +26,12 @@ static MIGRATIONS: [Migration; 2] = [
         name: "002_agent_core",
         pg_sql: include_str!("schema/pg/002_agent_core.sql"),
         sqlite_sql: include_str!("schema/sqlite/002_agent_core.sql"),
+    },
+    Migration {
+        version: 3,
+        name: "003_vault_policy_approvals",
+        pg_sql: include_str!("schema/pg/003_vault_policy_approvals.sql"),
+        sqlite_sql: include_str!("schema/sqlite/003_vault_policy_approvals.sql"),
     },
 ];
 
@@ -86,22 +92,23 @@ mod tests {
 
     #[test]
     fn pending_migrations_validates_versions_and_checksums() {
-        assert_eq!(migrations().len(), 2);
+        assert_eq!(migrations().len(), 3);
         let p_pg = pending_migrations(&[], true).unwrap();
-        assert_eq!(p_pg.len(), 2);
+        assert_eq!(p_pg.len(), 3);
         let p_sq = pending_migrations(&[], false).unwrap();
-        assert_eq!(p_sq.len(), 2);
+        assert_eq!(p_sq.len(), 3);
 
         let sum_pg = migration_checksum(migrations()[0].pg_sql).to_vec();
         let sum_pg_2 = migration_checksum(migrations()[1].pg_sql).to_vec();
+        let sum_pg_3 = migration_checksum(migrations()[2].pg_sql).to_vec();
         assert_eq!(
             pending_migrations(&[(1, sum_pg.clone())], true)
                 .unwrap()
                 .len(),
-            1
+            2
         );
         assert!(
-            pending_migrations(&[(1, sum_pg), (2, sum_pg_2)], true)
+            pending_migrations(&[(1, sum_pg), (2, sum_pg_2), (3, sum_pg_3)], true)
                 .unwrap()
                 .is_empty()
         );

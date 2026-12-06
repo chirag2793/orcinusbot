@@ -12,9 +12,9 @@ Tests first (Constitution X). Depends on 001 (store, audit, infra) and 002 (runs
 - **Gate A**: crypto tests + canary scan clean.
 
 ## Phase B — Schema & stores
-- [ ] T004 Contract suite additions + migration 003 (pg/sqlite) incl. chain-key versioning; migration tests
-- [ ] T005 Repos; RLS tests for each new table; `secrets.value_enc` accessible only via vault API (test)
-- [ ] T006 Audit: key-version-aware verifier + rotation test (R3), property test for chain across epochs
+- [x] T004 Contract suite additions + migration 003 (pg/sqlite) incl. chain-key versioning; migration tests
+- [x] T005 Repos; RLS tests for each new table; `secrets.value_enc` accessible only via vault API (test)
+- [x] T006 Audit: key-version-aware verifier + rotation test (R3), property test for chain across epochs
 - **Gate B**: dual-store contract green.
 
 ## Phase C — Policy & approvals (US2)

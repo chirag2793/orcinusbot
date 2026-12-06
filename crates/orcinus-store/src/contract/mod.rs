@@ -6,9 +6,11 @@ use orcinus_core::{ActorId, OrgId, OrgResidency, SubjectId, Waiver, ZdrStatus};
 use uuid::Uuid;
 
 use crate::{
-    AuditRow, BotRecord, BotState, ChainStatus, ControlLeaseRecord, MessageRole, NewAudit,
-    ProviderZdrPolicyRecord, RetentionPolicyRecord, RunRecord, RunState, RunStepRecord,
-    SandboxRecord, SessionRecord, Store, StoreError, SubjectKeyRecord, UsageRecord, audit,
+    ApprovalRecord, AuditRow, BotRecord, BotState, BudgetRecord, ChainStatus, ControlLeaseRecord,
+    DekEnvelopeRecord, ErasureRequestRecord, MediaArtifactRecord, MessageRole, NewAudit,
+    NewSecretRecord, PolicyRuleRecord, ProviderZdrPolicyRecord, RetentionPolicyRecord, RunRecord,
+    RunState, RunStepRecord, SandboxRecord, SecretGrantRecord, SessionRecord, Store, StoreError,
+    SubjectKeyRecord, TokenMapRecord, UsageRecord, audit,
 };
 use chrono::Duration as ChronoDuration;
 use orcinus_core::SandboxId;
@@ -626,4 +628,324 @@ where
             .unwrap()
             .is_none()
     );
+
+    // 6. 003-vault-policy-approvals repos + chain-key rotation parity
+    let sub_c = SubjectId::new();
+    let dek_id = Uuid::new_v4();
+    scope_a
+        .dek_envelopes()
+        .upsert(DekEnvelopeRecord {
+            key_id: dek_id,
+            org_id: org_a,
+            scope: "subject".into(),
+            subject_id: Some(sub_c),
+            wrapped_dek: vec![9, 8, 7, 6],
+            kek_ref: "local://test".into(),
+            state: "active".into(),
+            created_at: now,
+            shredded_at: None,
+        })
+        .await
+        .unwrap();
+    assert!(
+        scope_a
+            .dek_envelopes()
+            .get_active_for_scope("subject", Some(sub_c))
+            .await
+            .unwrap()
+            .is_some()
+    );
+    assert!(scope_b.dek_envelopes().get(dek_id).await.unwrap().is_none());
+
+    let sec_id = Uuid::new_v4();
+    let sec_meta = scope_a
+        .secrets()
+        .put_sealed(NewSecretRecord {
+            id: sec_id,
+            org_id: org_a,
+            handle: "secret://site/login".into(),
+            kind: "password".into(),
+            value_enc: vec![1, 2, 3, 4, 5],
+            key_id: dek_id,
+            origin_pattern: "https://example.com".into(),
+            created_at: now,
+        })
+        .await
+        .unwrap();
+    assert_eq!(sec_meta.handle, "secret://site/login");
+    // No grant yet -> release_for_fill_ciphertext must return None
+    assert!(
+        scope_a
+            .secrets()
+            .release_for_fill_ciphertext("secret://site/login", bot.id)
+            .await
+            .unwrap()
+            .is_none()
+    );
+    let grant_id = Uuid::new_v4();
+    scope_a
+        .secret_grants()
+        .grant(SecretGrantRecord {
+            id: grant_id,
+            org_id: org_a,
+            secret_id: sec_id,
+            bot_id: bot.id,
+            granted_by: sub_c,
+            revoked_at: None,
+            created_at: now,
+        })
+        .await
+        .unwrap();
+    let released = scope_a
+        .secrets()
+        .release_for_fill_ciphertext("secret://site/login", bot.id)
+        .await
+        .unwrap()
+        .expect("active grant allows ciphertext fetch");
+    assert_eq!(released.1, vec![1, 2, 3, 4, 5]);
+    assert!(scope_a.secret_grants().revoke(grant_id, now).await.unwrap());
+    assert!(
+        scope_a
+            .secrets()
+            .release_for_fill_ciphertext("secret://site/login", bot.id)
+            .await
+            .unwrap()
+            .is_none()
+    );
+
+    let rule_id = Uuid::new_v4();
+    scope_a
+        .policy_rules()
+        .upsert(PolicyRuleRecord {
+            id: rule_id,
+            org_id: org_a,
+            bot_id: Some(bot.id),
+            tool_glob: "web_*".into(),
+            risk_class: "read".into(),
+            origin_matcher: Some("https://example.com".into()),
+            taint_condition: "untainted".into(),
+            effect: "allow".into(),
+            taint_safe: false,
+            scope: "always".into(),
+            expires_at: None,
+            created_by: sub_c,
+            version: 1,
+        })
+        .await
+        .unwrap();
+    assert_eq!(
+        scope_a
+            .policy_rules()
+            .list_applicable(Some(bot.id), now)
+            .await
+            .unwrap()
+            .len(),
+        1
+    );
+
+    let appr_id = Uuid::new_v4();
+    let req_hash = [0x5Au8; 32];
+    scope_a
+        .approvals()
+        .create(ApprovalRecord {
+            id: appr_id,
+            org_id: org_a,
+            run_id: run.id,
+            step_no: 1,
+            request_hash: req_hash,
+            summary: "fill login".into(),
+            risk_class: "secret_use".into(),
+            origin: Some("https://example.com".into()),
+            tainted: false,
+            state: "pending".into(),
+            expires_at: now + ChronoDuration::minutes(5),
+            decided_by: None,
+            decided_at: None,
+            decision_scope: None,
+            decision_sig: None,
+            created_at: now,
+        })
+        .await
+        .unwrap();
+    // Substitution guard: wrong request_hash fails
+    assert!(matches!(
+        scope_a
+            .approvals()
+            .decide(
+                appr_id,
+                "approved",
+                sub_c,
+                now,
+                "once",
+                &[1, 2, 3],
+                &[0xFFu8; 32]
+            )
+            .await,
+        Err(StoreError::Conflict(_))
+    ));
+    let decided = scope_a
+        .approvals()
+        .decide(
+            appr_id,
+            "approved",
+            sub_c,
+            now,
+            "once",
+            &[1, 2, 3],
+            &req_hash,
+        )
+        .await
+        .unwrap();
+    assert_eq!(decided.state, "approved");
+
+    scope_a
+        .token_maps()
+        .upsert(TokenMapRecord {
+            run_id: run.id,
+            org_id: org_a,
+            map_enc: vec![4, 5, 6],
+            key_id: dek_id,
+            expires_at: now + ChronoDuration::hours(24),
+        })
+        .await
+        .unwrap();
+    assert!(scope_a.token_maps().get(run.id).await.unwrap().is_some());
+
+    let budget_id = Uuid::new_v4();
+    scope_a
+        .budgets()
+        .upsert(BudgetRecord {
+            id: budget_id,
+            org_id: org_a,
+            scope: "org".into(),
+            scope_id: None,
+            period: "monthly".into(),
+            cap_micro_eur: 1000,
+            spent_micro_eur: 0,
+            reserved_micro_eur: 0,
+            on_cap: "stop".into(),
+        })
+        .await
+        .unwrap();
+    let res1 = scope_a
+        .budgets()
+        .reserve(budget_id, run.id, Uuid::new_v4(), 600, now)
+        .await
+        .unwrap();
+    // Second 600 exceeds cap 1000 -> Conflict
+    assert!(matches!(
+        scope_a
+            .budgets()
+            .reserve(budget_id, run.id, Uuid::new_v4(), 600, now)
+            .await,
+        Err(StoreError::Conflict(_))
+    ));
+    scope_a.budgets().settle(res1.id, 450).await.unwrap();
+    let b_after = scope_a.budgets().get(budget_id).await.unwrap().unwrap();
+    assert_eq!(b_after.spent_micro_eur, 450);
+    assert_eq!(b_after.reserved_micro_eur, 0);
+
+    // Chain-key rotation (R3): fresh org, append under v1 -> rotate -> append under v2 -> rotate -> append under v3
+    let org_d = OrgId::new();
+    store
+        .ensure_org(org_d, OrgResidency::Eu)
+        .await
+        .expect("ensure org D");
+    let scope_d = store.scope(org_d).await.expect("scope D");
+    for i in 0..3u32 {
+        let r = scope_d
+            .audit()
+            .append(NewAudit {
+                id: None,
+                actor_uuid: ActorId::new(),
+                action_class: format!("audit.epoch1.{i}"),
+                payload_hmac: [0x55u8; 32],
+                created_at: Some(now),
+            })
+            .await
+            .unwrap();
+        assert_eq!(r.chain_key_version, 1);
+    }
+    let v2 = scope_d.audit().rotate_chain_key().await.unwrap();
+    assert_eq!(v2, 2);
+    for i in 0..3u32 {
+        let r = scope_d
+            .audit()
+            .append(NewAudit {
+                id: None,
+                actor_uuid: ActorId::new(),
+                action_class: format!("audit.epoch2.{i}"),
+                payload_hmac: [0x66u8; 32],
+                created_at: Some(now),
+            })
+            .await
+            .unwrap();
+        assert_eq!(r.chain_key_version, 2);
+    }
+    let v3 = scope_d.audit().rotate_chain_key().await.unwrap();
+    assert_eq!(v3, 3);
+    let r_ep3 = scope_d
+        .audit()
+        .append(NewAudit {
+            id: None,
+            actor_uuid: ActorId::new(),
+            action_class: "audit.epoch3".into(),
+            payload_hmac: [0x77u8; 32],
+            created_at: Some(now),
+        })
+        .await
+        .unwrap();
+    assert_eq!(r_ep3.chain_key_version, 3);
+    assert_eq!(
+        scope_d.audit().chain_key_versions().await.unwrap(),
+        vec![1, 2, 3]
+    );
+    let multi_rep = scope_d.audit().verify(1).await.unwrap();
+    assert!(
+        multi_rep.is_valid(),
+        "multi-epoch chain verify failed: {multi_rep:?}"
+    );
+    assert_eq!(multi_rep.checked_rows, 7);
+
+    // Erasure + media_artifacts basic repo roundtrip
+    let art_id = Uuid::new_v4();
+    scope_a
+        .media_artifacts()
+        .insert(MediaArtifactRecord {
+            id: art_id,
+            org_id: org_a,
+            subject_id: sub_c,
+            session_id: Some(sess.id),
+            s3_key: "media/test.png".into(),
+            resource_kind: "media".into(),
+            created_at: now - ChronoDuration::days(10),
+            tombstoned: false,
+        })
+        .await
+        .unwrap();
+    assert_eq!(
+        scope_a
+            .media_artifacts()
+            .list_expired("media", now - ChronoDuration::days(7), 10)
+            .await
+            .unwrap()
+            .len(),
+        1
+    );
+    let er_id = Uuid::new_v4();
+    scope_a
+        .erasures()
+        .create(ErasureRequestRecord {
+            id: er_id,
+            org_id: org_a,
+            subject_id: sub_c,
+            requested_by: sub_c,
+            state: "tombstoned".into(),
+            tombstone_key: Some(format!("subject/{dek_id}")),
+            created_at: now,
+            completed_at: None,
+        })
+        .await
+        .unwrap();
+    assert_eq!(scope_a.erasures().list_incomplete().await.unwrap().len(), 1);
 }

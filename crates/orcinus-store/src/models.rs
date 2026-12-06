@@ -56,7 +56,27 @@ pub struct AuditRow {
     pub payload_hmac: [u8; 32],
     pub prev_hash: [u8; 32],
     pub row_hash: [u8; 32],
+    pub chain_key_version: u32,
     pub created_at: DateTime<Utc>,
+}
+
+/// Chain-key rotation policy (`R3` / `FR-015`): default annual (365 days) or on compromise.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
+pub struct ChainKeyRotationPolicy {
+    pub max_age_days: i64,
+}
+
+impl Default for ChainKeyRotationPolicy {
+    fn default() -> Self {
+        Self { max_age_days: 365 }
+    }
+}
+
+impl ChainKeyRotationPolicy {
+    #[must_use]
+    pub fn needs_rotation(&self, key_created_at: DateTime<Utc>, now: DateTime<Utc>) -> bool {
+        now.signed_duration_since(key_created_at).num_days() >= self.max_age_days.max(1)
+    }
 }
 
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
@@ -206,6 +226,7 @@ pub enum RunState {
     Queued,
     Running,
     PausedLease,
+    SuspendedApproval,
     NeedsAttention,
     Completed,
     Failed,
@@ -219,6 +240,7 @@ impl RunState {
             Self::Queued => "queued",
             Self::Running => "running",
             Self::PausedLease => "paused_lease",
+            Self::SuspendedApproval => "suspended_approval",
             Self::NeedsAttention => "needs_attention",
             Self::Completed => "completed",
             Self::Failed => "failed",
@@ -231,6 +253,7 @@ impl RunState {
             "queued" => Some(Self::Queued),
             "running" => Some(Self::Running),
             "paused_lease" => Some(Self::PausedLease),
+            "suspended_approval" => Some(Self::SuspendedApproval),
             "needs_attention" => Some(Self::NeedsAttention),
             "completed" => Some(Self::Completed),
             "failed" => Some(Self::Failed),
@@ -333,4 +356,203 @@ pub struct ControlLeaseRecord {
     pub expires_at: DateTime<Utc>,
     pub released_at: Option<DateTime<Utc>>,
     pub release_reason: Option<String>,
+}
+
+// --- 003-vault-policy-approvals records ---
+
+#[derive(Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub struct DekEnvelopeRecord {
+    pub key_id: Uuid,
+    pub org_id: OrgId,
+    pub scope: String,
+    pub subject_id: Option<SubjectId>,
+    pub wrapped_dek: Vec<u8>,
+    pub kek_ref: String,
+    pub state: String,
+    pub created_at: DateTime<Utc>,
+    pub shredded_at: Option<DateTime<Utc>>,
+}
+
+impl fmt::Debug for DekEnvelopeRecord {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        f.debug_struct("DekEnvelopeRecord")
+            .field("key_id", &self.key_id)
+            .field("org_id", &self.org_id)
+            .field("scope", &self.scope)
+            .field("subject_id", &self.subject_id)
+            .field("wrapped_dek", &"[REDACTED]")
+            .field("kek_ref", &self.kek_ref)
+            .field("state", &self.state)
+            .finish()
+    }
+}
+
+/// Write-only input for storing a sealed secret; never returned by read APIs.
+#[derive(Clone, PartialEq, Eq)]
+pub struct NewSecretRecord {
+    pub id: Uuid,
+    pub org_id: OrgId,
+    pub handle: String,
+    pub kind: String,
+    pub value_enc: Vec<u8>,
+    pub key_id: Uuid,
+    pub origin_pattern: String,
+    pub created_at: DateTime<Utc>,
+}
+
+impl fmt::Debug for NewSecretRecord {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        f.debug_struct("NewSecretRecord")
+            .field("id", &self.id)
+            .field("org_id", &self.org_id)
+            .field("handle", &self.handle)
+            .field("kind", &self.kind)
+            .field("value_enc", &"[REDACTED]")
+            .field("key_id", &self.key_id)
+            .field("origin_pattern", &self.origin_pattern)
+            .finish()
+    }
+}
+
+/// Metadata-only projection of `secrets` (structurally omits `value_enc`).
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub struct SecretMetadataRecord {
+    pub id: Uuid,
+    pub org_id: OrgId,
+    pub handle: String,
+    pub kind: String,
+    pub key_id: Uuid,
+    pub origin_pattern: String,
+    pub created_at: DateTime<Utc>,
+}
+
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub struct SecretGrantRecord {
+    pub id: Uuid,
+    pub org_id: OrgId,
+    pub secret_id: Uuid,
+    pub bot_id: Uuid,
+    pub granted_by: SubjectId,
+    pub revoked_at: Option<DateTime<Utc>>,
+    pub created_at: DateTime<Utc>,
+}
+
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub struct PolicyRuleRecord {
+    pub id: Uuid,
+    pub org_id: OrgId,
+    pub bot_id: Option<Uuid>,
+    pub tool_glob: String,
+    pub risk_class: String,
+    pub origin_matcher: Option<String>,
+    pub taint_condition: String,
+    pub effect: String,
+    pub taint_safe: bool,
+    pub scope: String,
+    pub expires_at: Option<DateTime<Utc>>,
+    pub created_by: SubjectId,
+    pub version: i32,
+}
+
+#[derive(Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub struct ApprovalRecord {
+    pub id: Uuid,
+    pub org_id: OrgId,
+    pub run_id: Uuid,
+    pub step_no: i32,
+    pub request_hash: [u8; 32],
+    pub summary: String,
+    pub risk_class: String,
+    pub origin: Option<String>,
+    pub tainted: bool,
+    pub state: String,
+    pub expires_at: DateTime<Utc>,
+    pub decided_by: Option<SubjectId>,
+    pub decided_at: Option<DateTime<Utc>>,
+    pub decision_scope: Option<String>,
+    pub decision_sig: Option<Vec<u8>>,
+    pub created_at: DateTime<Utc>,
+}
+
+impl fmt::Debug for ApprovalRecord {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        f.debug_struct("ApprovalRecord")
+            .field("id", &self.id)
+            .field("org_id", &self.org_id)
+            .field("run_id", &self.run_id)
+            .field("step_no", &self.step_no)
+            .field("risk_class", &self.risk_class)
+            .field("tainted", &self.tainted)
+            .field("state", &self.state)
+            .field("decision_scope", &self.decision_scope)
+            .finish()
+    }
+}
+
+#[derive(Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub struct TokenMapRecord {
+    pub run_id: Uuid,
+    pub org_id: OrgId,
+    pub map_enc: Vec<u8>,
+    pub key_id: Uuid,
+    pub expires_at: DateTime<Utc>,
+}
+
+impl fmt::Debug for TokenMapRecord {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        f.debug_struct("TokenMapRecord")
+            .field("run_id", &self.run_id)
+            .field("org_id", &self.org_id)
+            .field("map_enc", &"[REDACTED]")
+            .field("key_id", &self.key_id)
+            .field("expires_at", &self.expires_at)
+            .finish()
+    }
+}
+
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub struct BudgetRecord {
+    pub id: Uuid,
+    pub org_id: OrgId,
+    pub scope: String,
+    pub scope_id: Option<Uuid>,
+    pub period: String,
+    pub cap_micro_eur: i64,
+    pub spent_micro_eur: i64,
+    pub reserved_micro_eur: i64,
+    pub on_cap: String,
+}
+
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub struct BudgetReservationRecord {
+    pub id: Uuid,
+    pub budget_id: Uuid,
+    pub run_id: Uuid,
+    pub amount_micro_eur: i64,
+    pub state: String,
+    pub created_at: DateTime<Utc>,
+}
+
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub struct ErasureRequestRecord {
+    pub id: Uuid,
+    pub org_id: OrgId,
+    pub subject_id: SubjectId,
+    pub requested_by: SubjectId,
+    pub state: String,
+    pub tombstone_key: Option<String>,
+    pub created_at: DateTime<Utc>,
+    pub completed_at: Option<DateTime<Utc>>,
+}
+
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub struct MediaArtifactRecord {
+    pub id: Uuid,
+    pub org_id: OrgId,
+    pub subject_id: SubjectId,
+    pub session_id: Option<Uuid>,
+    pub s3_key: String,
+    pub resource_kind: String,
+    pub created_at: DateTime<Utc>,
+    pub tombstoned: bool,
 }

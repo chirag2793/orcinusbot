@@ -11,7 +11,7 @@ use zeroize::Zeroizing;
 #[test]
 fn embedded_v002_migrations_match_immutable_fixtures() {
     let m = migrations();
-    assert_eq!(m.len(), 2);
+    assert!(m.len() >= 2);
     assert_eq!(m[1].version, 2);
 
     let fixture_pg = include_str!("../fixtures/schema/v002_pg.sql");
@@ -61,9 +61,11 @@ async fn sqlite_upgrade_from_v001_to_v002_and_rollback_safety() {
     let org = OrgId::new();
     store.ensure_org(org, OrgResidency::Eu).await.unwrap();
 
-    // Upgrade runs only migration 002 cleanly
+    // Upgrade runs pending migrations cleanly
     store.migrate().await.unwrap();
-    assert_eq!(MAX_SCHEMA_VERSION, 2);
+    const {
+        assert!(MAX_SCHEMA_VERSION >= 2);
+    }
 
     for table in [
         "bots",
@@ -153,5 +155,5 @@ async fn pg_v001_to_v002_upgrade_and_rollback_safety() {
         .await
         .unwrap();
     let versions: Vec<i32> = rows.into_iter().map(|r| r.get("version")).collect();
-    assert_eq!(versions, vec![1, 2]);
+    assert!(versions.starts_with(&[1, 2]));
 }

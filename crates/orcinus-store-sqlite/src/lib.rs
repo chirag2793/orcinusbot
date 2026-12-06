@@ -2,7 +2,9 @@
 
 pub mod keying;
 mod repo_002;
+mod repo_003;
 
+use std::collections::BTreeMap;
 use std::path::PathBuf;
 use std::str::FromStr;
 use std::sync::Arc;
@@ -13,10 +15,12 @@ use orcinus_core::{ActorId, LOCAL_ORG_ID, OrgId, OrgResidency, SubjectId, Waiver
 use orcinus_store::audit::{self, AuditKeyWrapper, GENESIS_PREV_HASH};
 use orcinus_store::migrations::{self, migration_checksum};
 use orcinus_store::{
-    AuditRepo, AuditRow, BotRepo, ChainReport, ChainStatus, LeaseRepo, MessageRepo, NewAudit,
-    OrgScope, OrganizationRecord, ProviderConnectionRepo, ProviderPolicyRepo,
+    ApprovalRepo, AuditRepo, AuditRow, BotRepo, BudgetRepo, ChainReport, ChainStatus,
+    DekEnvelopeRepo, ErasureRepo, LeaseRepo, MediaArtifactRepo, MessageRepo, NewAudit, OrgScope,
+    OrganizationRecord, PolicyRuleRepo, ProviderConnectionRepo, ProviderPolicyRepo,
     ProviderZdrPolicyRecord, RetentionPolicyRecord, RetentionRepo, RunRepo, SandboxRepo,
-    SessionRepo, StepRepo, Store, StoreError, SubjectKeyRecord, SubjectKeyRepo, UsageRepo,
+    SecretGrantRepo, SecretRepo, SessionRepo, StepRepo, Store, StoreError, SubjectKeyRecord,
+    SubjectKeyRepo, TokenMapRepo, UsageRepo,
 };
 use sha2::{Digest, Sha256};
 use sqlx::sqlite::{SqliteConnectOptions, SqliteConnection, SqlitePoolOptions};
@@ -178,23 +182,49 @@ impl SqliteStore {
         };
 
         let pending = migrations::pending_migrations(&applied, false)?;
-        for m in pending {
-            let mut tx = self.pool.begin().await.map_err(map_sqlx_error)?;
-            (&mut *tx)
-                .execute(m.sqlite_sql)
-                .await
-                .map_err(map_sqlx_error)?;
-            let checksum = migration_checksum(m.sqlite_sql);
-            sqlx::query(
-                "INSERT INTO schema_migrations (version, checksum, applied_at) VALUES (?1, ?2, ?3)",
-            )
-            .bind(m.version as i64)
-            .bind(checksum.as_slice())
-            .bind(audit::format_timestamp_rfc3339(Utc::now()))
-            .execute(&mut *tx)
+        if pending.is_empty() {
+            return Ok(());
+        }
+
+        let mut conn = self.pool.acquire().await.map_err(map_sqlx_error)?;
+        (&mut *conn)
+            .execute("PRAGMA foreign_keys = OFF;")
             .await
             .map_err(map_sqlx_error)?;
-            tx.commit().await.map_err(map_sqlx_error)?;
+
+        let run_res: Result<(), StoreError> = async {
+            for m in pending {
+                let mut tx = conn.begin().await.map_err(map_sqlx_error)?;
+                (&mut *tx)
+                    .execute(m.sqlite_sql)
+                    .await
+                    .map_err(map_sqlx_error)?;
+                let checksum = migration_checksum(m.sqlite_sql);
+                sqlx::query(
+                    "INSERT INTO schema_migrations (version, checksum, applied_at) VALUES (?1, ?2, ?3)",
+                )
+                .bind(m.version as i64)
+                .bind(checksum.as_slice())
+                .bind(audit::format_timestamp_rfc3339(Utc::now()))
+                .execute(&mut *tx)
+                .await
+                .map_err(map_sqlx_error)?;
+                tx.commit().await.map_err(map_sqlx_error)?;
+            }
+            Ok(())
+        }
+        .await;
+
+        let _ = (&mut *conn).execute("PRAGMA foreign_keys = ON;").await;
+        run_res?;
+        let fk_violations = sqlx::query("PRAGMA foreign_key_check;")
+            .fetch_all(&mut *conn)
+            .await
+            .map_err(map_sqlx_error)?;
+        if !fk_violations.is_empty() {
+            return Err(StoreError::Constraint(
+                "foreign key check failed after migration".into(),
+            ));
         }
         Ok(())
     }
@@ -398,6 +428,42 @@ impl OrgScope for SqliteOrgScope {
     }
 
     fn leases(&self) -> &dyn LeaseRepo {
+        self
+    }
+
+    fn dek_envelopes(&self) -> &dyn DekEnvelopeRepo {
+        self
+    }
+
+    fn secrets(&self) -> &dyn SecretRepo {
+        self
+    }
+
+    fn secret_grants(&self) -> &dyn SecretGrantRepo {
+        self
+    }
+
+    fn policy_rules(&self) -> &dyn PolicyRuleRepo {
+        self
+    }
+
+    fn approvals(&self) -> &dyn ApprovalRepo {
+        self
+    }
+
+    fn token_maps(&self) -> &dyn TokenMapRepo {
+        self
+    }
+
+    fn budgets(&self) -> &dyn BudgetRepo {
+        self
+    }
+
+    fn erasures(&self) -> &dyn ErasureRepo {
+        self
+    }
+
+    fn media_artifacts(&self) -> &dyn MediaArtifactRepo {
         self
     }
 }
@@ -633,22 +699,28 @@ fn row_to_retention(r: sqlx::sqlite::SqliteRow) -> Result<RetentionPolicyRecord,
 }
 
 impl SqliteOrgScope {
-    async fn get_or_create_chain_key(&self) -> Result<Zeroizing<[u8; 32]>, StoreError> {
-        let existing: Option<Vec<u8>> =
-            sqlx::query_scalar("SELECT chain_key_enc FROM org_audit_keys WHERE org_id = ?1")
-                .bind(self.org_id.as_uuid().as_bytes().as_slice())
-                .fetch_optional(&self.pool)
-                .await
-                .map_err(map_sqlx_error)?;
+    async fn get_or_create_active_chain_key(
+        &self,
+    ) -> Result<(u32, Zeroizing<[u8; 32]>), StoreError> {
+        let existing = sqlx::query(
+            "SELECT version, chain_key_enc FROM org_audit_keys
+             WHERE org_id = ?1 ORDER BY version DESC LIMIT 1",
+        )
+        .bind(self.org_id.as_uuid().as_bytes().as_slice())
+        .fetch_optional(&self.pool)
+        .await
+        .map_err(map_sqlx_error)?;
 
-        if let Some(wrapped) = existing {
-            return self.key_wrapper.unwrap(&wrapped);
+        if let Some(row) = existing {
+            let ver: i64 = row.get("version");
+            let wrapped: Vec<u8> = row.get("chain_key_enc");
+            return Ok((ver as u32, self.key_wrapper.unwrap(&wrapped)?));
         }
 
         let (_plain, wrapped) = self.key_wrapper.generate_wrapped_key()?;
         sqlx::query(
-            "INSERT INTO org_audit_keys (org_id, chain_key_enc, created_at) VALUES (?1, ?2, ?3)
-             ON CONFLICT (org_id) DO NOTHING",
+            "INSERT INTO org_audit_keys (org_id, version, chain_key_enc, created_at) VALUES (?1, 1, ?2, ?3)
+             ON CONFLICT (org_id, version) DO NOTHING",
         )
         .bind(self.org_id.as_uuid().as_bytes().as_slice())
         .bind(&wrapped)
@@ -657,13 +729,17 @@ impl SqliteOrgScope {
         .await
         .map_err(map_sqlx_error)?;
 
-        let stored: Vec<u8> =
-            sqlx::query_scalar("SELECT chain_key_enc FROM org_audit_keys WHERE org_id = ?1")
-                .bind(self.org_id.as_uuid().as_bytes().as_slice())
-                .fetch_one(&self.pool)
-                .await
-                .map_err(map_sqlx_error)?;
-        self.key_wrapper.unwrap(&stored)
+        let row = sqlx::query(
+            "SELECT version, chain_key_enc FROM org_audit_keys
+             WHERE org_id = ?1 ORDER BY version DESC LIMIT 1",
+        )
+        .bind(self.org_id.as_uuid().as_bytes().as_slice())
+        .fetch_one(&self.pool)
+        .await
+        .map_err(map_sqlx_error)?;
+        let ver: i64 = row.get("version");
+        let stored: Vec<u8> = row.get("chain_key_enc");
+        Ok((ver as u32, self.key_wrapper.unwrap(&stored)?))
     }
 }
 
@@ -673,7 +749,7 @@ impl AuditRepo for SqliteOrgScope {
         let _guard = self.append_lock.lock().await;
         let id = entry.id.unwrap_or_else(Uuid::new_v4);
         let created_at = audit::normalize_timestamp(entry.created_at.unwrap_or_else(Utc::now));
-        let chain_key = self.get_or_create_chain_key().await?;
+        let (chain_key_version, chain_key) = self.get_or_create_active_chain_key().await?;
 
         let mut tx = self.pool.begin().await.map_err(map_sqlx_error)?;
         let tail = sqlx::query(
@@ -709,8 +785,8 @@ impl AuditRepo for SqliteOrgScope {
 
         sqlx::query(
             "INSERT INTO audit
-               (id, org_id, seq, actor_uuid, action_class, payload_hmac, prev_hash, row_hash, created_at)
-             VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8, ?9)",
+               (id, org_id, seq, actor_uuid, action_class, payload_hmac, prev_hash, row_hash, chain_key_version, created_at)
+             VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8, ?9, ?10)",
         )
         .bind(id.as_bytes().as_slice())
         .bind(self.org_id.as_uuid().as_bytes().as_slice())
@@ -720,6 +796,7 @@ impl AuditRepo for SqliteOrgScope {
         .bind(entry.payload_hmac.as_slice())
         .bind(prev_hash.as_slice())
         .bind(row_hash.as_slice())
+        .bind(chain_key_version as i64)
         .bind(audit::format_timestamp_rfc3339(created_at))
         .execute(&mut *tx)
         .await
@@ -735,13 +812,14 @@ impl AuditRepo for SqliteOrgScope {
             payload_hmac: entry.payload_hmac,
             prev_hash,
             row_hash,
+            chain_key_version,
             created_at,
         })
     }
 
     async fn get_by_seq(&self, seq: u64) -> Result<Option<AuditRow>, StoreError> {
         let row = sqlx::query(
-            "SELECT id, org_id, seq, actor_uuid, action_class, payload_hmac, prev_hash, row_hash, created_at
+            "SELECT id, org_id, seq, actor_uuid, action_class, payload_hmac, prev_hash, row_hash, chain_key_version, created_at
              FROM audit WHERE org_id = ?1 AND seq = ?2",
         )
         .bind(self.org_id.as_uuid().as_bytes().as_slice())
@@ -755,7 +833,7 @@ impl AuditRepo for SqliteOrgScope {
     async fn list_from(&self, from_seq: u64) -> Result<Vec<AuditRow>, StoreError> {
         let start = from_seq.max(1) as i64;
         let rows = sqlx::query(
-            "SELECT id, org_id, seq, actor_uuid, action_class, payload_hmac, prev_hash, row_hash, created_at
+            "SELECT id, org_id, seq, actor_uuid, action_class, payload_hmac, prev_hash, row_hash, chain_key_version, created_at
              FROM audit WHERE org_id = ?1 AND seq >= ?2 ORDER BY seq ASC",
         )
         .bind(self.org_id.as_uuid().as_bytes().as_slice())
@@ -768,21 +846,27 @@ impl AuditRepo for SqliteOrgScope {
 
     async fn verify(&self, from_seq: u64) -> Result<ChainReport, StoreError> {
         let start = from_seq.max(1);
-        let wrapped: Option<Vec<u8>> =
-            sqlx::query_scalar("SELECT chain_key_enc FROM org_audit_keys WHERE org_id = ?1")
-                .bind(self.org_id.as_uuid().as_bytes().as_slice())
-                .fetch_optional(&self.pool)
-                .await
-                .map_err(map_sqlx_error)?;
+        let key_rows = sqlx::query(
+            "SELECT version, chain_key_enc FROM org_audit_keys WHERE org_id = ?1 ORDER BY version ASC",
+        )
+        .bind(self.org_id.as_uuid().as_bytes().as_slice())
+        .fetch_all(&self.pool)
+        .await
+        .map_err(map_sqlx_error)?;
 
-        let Some(wrapped) = wrapped else {
+        if key_rows.is_empty() {
             return Ok(ChainReport {
                 checked_rows: 0,
                 last_seq: None,
                 status: ChainStatus::Valid,
             });
-        };
-        let chain_key = self.key_wrapper.unwrap(&wrapped)?;
+        }
+        let mut keys = BTreeMap::new();
+        for kr in key_rows {
+            let ver: i64 = kr.get("version");
+            let wrapped: Vec<u8> = kr.get("chain_key_enc");
+            keys.insert(ver as u32, self.key_wrapper.unwrap(&wrapped)?);
+        }
 
         let prior = if start > 1 {
             self.get_by_seq(start - 1).await?
@@ -790,13 +874,47 @@ impl AuditRepo for SqliteOrgScope {
             None
         };
         let rows = self.list_from(start).await?;
-        Ok(audit::verify_chain(
-            &chain_key,
+        Ok(audit::verify_chain_multi_epoch(
+            &keys,
             self.org_id,
             start,
             &rows,
             prior.as_ref(),
         ))
+    }
+
+    async fn rotate_chain_key(&self) -> Result<u32, StoreError> {
+        let _guard = self.append_lock.lock().await;
+        let max_ver: Option<i64> =
+            sqlx::query_scalar("SELECT MAX(version) FROM org_audit_keys WHERE org_id = ?1")
+                .bind(self.org_id.as_uuid().as_bytes().as_slice())
+                .fetch_one(&self.pool)
+                .await
+                .map_err(map_sqlx_error)?;
+        let next_ver = max_ver.unwrap_or(0) + 1;
+        let (_plain, wrapped) = self.key_wrapper.generate_wrapped_key()?;
+        sqlx::query(
+            "INSERT INTO org_audit_keys (org_id, version, chain_key_enc, created_at) VALUES (?1, ?2, ?3, ?4)",
+        )
+        .bind(self.org_id.as_uuid().as_bytes().as_slice())
+        .bind(next_ver)
+        .bind(&wrapped)
+        .bind(audit::format_timestamp_rfc3339(Utc::now()))
+        .execute(&self.pool)
+        .await
+        .map_err(map_sqlx_error)?;
+        Ok(next_ver as u32)
+    }
+
+    async fn chain_key_versions(&self) -> Result<Vec<u32>, StoreError> {
+        let rows: Vec<i64> = sqlx::query_scalar(
+            "SELECT version FROM org_audit_keys WHERE org_id = ?1 ORDER BY version ASC",
+        )
+        .bind(self.org_id.as_uuid().as_bytes().as_slice())
+        .fetch_all(&self.pool)
+        .await
+        .map_err(map_sqlx_error)?;
+        Ok(rows.into_iter().map(|v| v as u32).collect())
     }
 }
 
@@ -808,6 +926,7 @@ fn row_to_audit(r: sqlx::sqlite::SqliteRow) -> Result<AuditRow, StoreError> {
     let prev_vec: Vec<u8> = r.get("prev_hash");
     let row_vec: Vec<u8> = r.get("row_hash");
     let seq_i64: i64 = r.get("seq");
+    let ver_i64: i64 = r.get("chain_key_version");
     let created_str: String = r.get("created_at");
 
     Ok(AuditRow {
@@ -825,6 +944,7 @@ fn row_to_audit(r: sqlx::sqlite::SqliteRow) -> Result<AuditRow, StoreError> {
         row_hash: row_vec
             .try_into()
             .map_err(|_| StoreError::Backend("invalid row_hash len".into()))?,
+        chain_key_version: ver_i64 as u32,
         created_at: parse_rfc3339_utc(&created_str)?,
     })
 }
