@@ -45,3 +45,15 @@ Property: policy evaluation (deny wins, error⇒deny), tokenization round-trip, 
 
 ## Complexity Tracking
 None.
+
+## 7. Threat Model & Residual Risk Register
+
+- **Threat Model**: See [docs/threat-models/003-vault-policy-approvals.md](../../docs/threat-models/003-vault-policy-approvals.md) (STRIDE across credential vault & fill channel, policy & signed approvals, PII tokenization & ZDR routing, budgets, and GDPR Art. 17 erasure / tombstones / chain-key rotation).
+
+| Risk ID | Area | Residual Risk | Mitigation Until Remediation | Owner | Review Date |
+| --- | --- | --- | --- | --- | --- |
+| `RR-003-01` | Chain-key rotation (`R3` / `FR-015`) | `chain_key_version` multi-epoch verification and annual default cadence implemented in `orcinus-store`, pending formal owner sign-off (`T027` / `CHK009`) | Enforce `chain_key_version` monotonic rotation, retain wrapped historical keys for verification only, and verify uninterrupted `prev_hash` linkage across epochs | `@chirag2793` | `2027-01-15` |
+| `RR-003-02` | KMS / S3 Object Lock staging DR (`T025`) | Local/CI tests validate against in-process mock / testcontainers AWS endpoints when live AWS staging credentials are absent | Run identical `aws-sdk-kms` / `aws-sdk-s3` protocol calls with Object Lock & fail-closed outage tests; schedule live staging DR drill (`T025`, `T033`) before production GA | `@chirag2793` | `2027-02-01` |
+| `RR-003-03` | PII detector recall (`R6`) | Regex + Luhn + pattern detectors may miss free-form person/organization names without local NER | Optional local NER deferred to later milestone; tokenize structured PII/secrets pre-egress, fuzz detectors continuously (`T029`), and require explicit ZDR waivers (`FR-009`) | `@chirag2793` | `2027-02-15` |
+| `RR-003-04` | Hardware TEE / Nitro Enclaves | Hosted vault unwraps DEKs in control-plane memory (`Zeroizing`) rather than hardware enclave until v0.2 | Strict `Zeroizing` / `ZeroizeOnDrop`, redacted `Debug`, KMS IAM separation, and external cryptography review (`Deferred track`) | `@chirag2793` | `2027-03-15` |
+| `RR-003-05` | Multi-channel approval notifications | `003` delivers in-app REST/WS approval queue; push/Slack/email channels land in `004`/`011` | Signed Ed25519 decisions, request-hash binding, and bounded expiry sweeper active from day one | `@chirag2793` | `2027-02-15` |

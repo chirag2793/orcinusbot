@@ -2,6 +2,9 @@
 
 Tests first (Constitution X). Depends on 001 (store, audit, infra) and 002 (runs, sandboxd channel, provider layer).
 
+## Pre-Phase — Threat Model & Checklists
+- [x] Pre-Phase: STRIDE threat model written (`docs/threat-models/003-vault-policy-approvals.md`), §7 Residual Risk Register added to `plan.md`, and pre-implementation security/testing checklists verified (`CHK007`, `CHK008`, `testing CHK009–CHK010`).
+
 ## Phase A — Crypto core
 - [ ] T001 Tests: envelope round-trip, wrong-key, nonce uniqueness, zeroize probe, `Debug` redaction
 - [ ] T002 [P] `orcinus-vault` envelope + `DekEnvelope`; `SecretsBackend` trait; keychain+Argon2id backend
