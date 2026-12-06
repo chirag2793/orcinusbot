@@ -9,6 +9,7 @@ members = [
     "crates/orcinus-store-sqlite",
     "crates/orcinus-sandbox",
     "crates/orcinus-guest",
+    "crates/orcinus-vault",
     "bins/server-hosted",
     "bins/server-local",
     "bins/worker",
@@ -31,7 +32,13 @@ all = { level = "warn", priority = -1 }
 [workspace.dependencies]
 async-trait = "0.1"
 argon2 = "0.5"
+aws-credential-types = "1.2"
+aws-sdk-kms = { version = "1.134", default-features = false, features = ["rt-tokio"] }
+aws-smithy-async = "1.3"
+aws-smithy-runtime-api = { version = "1.22", features = ["client", "http-1x"] }
+aws-smithy-types = "1.4"
 axum = { version = "0.8", features = ["ws"] }
+base64 = "0.22"
 bollard = "0.21"
 bytes = "1"
 chacha20poly1305 = "0.10"
@@ -83,3 +90,4 @@ orcinus-store-pg = { version = "0.1.0", path = "crates/orcinus-store-pg" }
 orcinus-store-sqlite = { version = "0.1.0", path = "crates/orcinus-store-sqlite" }
 orcinus-sandbox = { version = "0.1.0", path = "crates/orcinus-sandbox" }
 orcinus-guest = { version = "0.1.0", path = "crates/orcinus-guest" }
+orcinus-vault = { version = "0.1.0", path = "crates/orcinus-vault" }

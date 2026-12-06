@@ -6,7 +6,7 @@ Read by `scripts/check-traceability.sh` (001 T069 pattern). Every FR/SC must lis
 
 | Req | Summary | Tasks | Planned test location |
 | --- | --- | --- | --- |
-| FR-001 | Vault MUST envelope-encrypt (XChaCha20-Poly1305) with per-org and per-subject DEKs wrapped by KMS (hosted) or | T001–T003 | `tests/003/…` (name when written) |
+| FR-001 | Vault MUST envelope-encrypt (XChaCha20-Poly1305) with per-org and per-subject DEKs wrapped by KMS (hosted) or | T001–T003 | `crates/orcinus-vault/tests/crypto_core.rs`, `crates/orcinus-vault/tests/kms_backend.rs` |
 | FR-002 | Models MUST only see handles; values MUST be released only to sandboxd for a single fill after origin check, g | T013–T015 | `tests/003/…` (name when written) |
 | FR-003 | Grants MUST be per bot, per origin, revocable, and audited; no secret value MAY appear in logs, traces, notifi | T013, T015 | `tests/003/…` (name when written) |
 | FR-004 | The policy engine MUST be deny-first and fail-closed with a dry-run mode; inputs are tool, risk class, bot, or | T007, T008 | `tests/003/…` (name when written) |

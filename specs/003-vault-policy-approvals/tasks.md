@@ -6,9 +6,9 @@ Tests first (Constitution X). Depends on 001 (store, audit, infra) and 002 (runs
 - [x] Pre-Phase: STRIDE threat model written (`docs/threat-models/003-vault-policy-approvals.md`), §7 Residual Risk Register added to `plan.md`, and pre-implementation security/testing checklists verified (`CHK007`, `CHK008`, `testing CHK009–CHK010`).
 
 ## Phase A — Crypto core
-- [ ] T001 Tests: envelope round-trip, wrong-key, nonce uniqueness, zeroize probe, `Debug` redaction
-- [ ] T002 [P] `orcinus-vault` envelope + `DekEnvelope`; `SecretsBackend` trait; keychain+Argon2id backend
-- [ ] T003 [P] KMS backend (`aws-sdk-kms`) with localstack tests; KMS-outage ⇒ fail closed
+- [x] T001 Tests: envelope round-trip, wrong-key, nonce uniqueness, zeroize probe, `Debug` redaction
+- [x] T002 [P] `orcinus-vault` envelope + `DekEnvelope`; `SecretsBackend` trait; keychain+Argon2id backend
+- [x] T003 [P] KMS backend (`aws-sdk-kms`) with localstack tests; KMS-outage ⇒ fail closed
 - **Gate A**: crypto tests + canary scan clean.
 
 ## Phase B — Schema & stores

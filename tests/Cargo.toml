@@ -52,6 +52,7 @@ orcinus-guest.workspace = true
 orcinus-llm.workspace = true
 orcinus-sandbox.workspace = true
 orcinus-store-sqlite.workspace = true
+orcinus-vault.workspace = true
 proptest.workspace = true
 rand.workspace = true
 reqwest.workspace = true
