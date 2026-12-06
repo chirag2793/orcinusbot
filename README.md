@@ -4,6 +4,13 @@
 
 # OrcinusBot
 
+<p align="center">
+  <a href="https://www.rust-lang.org"><img alt="Built with Rust" src="https://img.shields.io/badge/built%20with-Rust%20%F0%9F%A6%80-dea584?logo=rust&logoColor=white"></a>
+  <img alt="Status: under development" src="https://img.shields.io/badge/status-under%20development-orange">
+</p>
+
+**Built with Rust**: memory-safe, fast, and a good fit for a platform that has to keep secrets and sandboxes safe.
+
 > [!WARNING]
 > **OrcinusBot is under active development.** It is not released yet. Interfaces, specs and behaviour will change, and nothing here is ready for production use.
 
