@@ -2521,7 +2521,9 @@ dependencies = [
  "orcinus-store",
  "orcinus-store-sqlite",
  "orcinus-tools",
+ "orcinus-vault",
  "proptest",
+ "rand 0.8.8",
  "regex",
  "reqwest",
  "rustls",
@@ -2568,9 +2570,11 @@ name = "orcinus-core"
 version = "0.1.0"
 dependencies = [
  "chrono",
+ "idna",
  "proptest",
  "serde",
  "thiserror 2.0.21",
+ "url",
  "uuid",
 ]
 
@@ -2588,6 +2592,7 @@ dependencies = [
  "tokio",
  "tracing",
  "tracing-subscriber",
+ "zeroize",
 ]
 
 [[package]]
@@ -2646,6 +2651,7 @@ dependencies = [
  "tokio-rustls",
  "tracing",
  "uuid",
+ "zeroize",
 ]
 
 [[package]]
@@ -2791,6 +2797,8 @@ dependencies = [
  "keyring",
  "orcinus-core",
  "orcinus-store",
+ "orcinus-store-sqlite",
+ "proptest",
  "rand 0.8.8",
  "reqwest",
  "rustls",

@@ -316,6 +316,44 @@ async fn handle_message(
                 None,
             ),
         },
+        Message::CdpSetOrigin { page_id, origin } => {
+            cdp.set_page_origin(page_id, origin);
+            (Message::CdpSetOriginAck, None)
+        }
+        Message::FillSecret {
+            element_ref,
+            bound_origin,
+            nonce: _,
+            mut secret_utf8,
+        } => {
+            let res = cdp.fill_secret(&element_ref, &bound_origin, secret_utf8.expose_bytes());
+            zeroize::Zeroize::zeroize(&mut secret_utf8);
+            match res {
+                Ok(()) => (
+                    Message::FillSecretResult {
+                        ok: true,
+                        status: "filled".into(),
+                    },
+                    None,
+                ),
+                Err(orcinus_sandbox::cdp::CdpError::OriginMismatch { expected, actual }) => (
+                    Message::Error {
+                        code: ProtocolErrorCode::Unauthorized,
+                        message: format!(
+                            "origin mismatch on fill: expected {expected}, actual {actual}"
+                        ),
+                    },
+                    None,
+                ),
+                Err(e) => (
+                    Message::Error {
+                        code: ProtocolErrorCode::ProtocolMismatch,
+                        message: e.to_string(),
+                    },
+                    None,
+                ),
+            }
+        }
         other => (
             Message::Error {
                 code: ProtocolErrorCode::ProtocolMismatch,

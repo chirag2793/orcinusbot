@@ -7,7 +7,7 @@ use axum::extract::ws::{Message as AxumWsMsg, WebSocket, WebSocketUpgrade};
 use axum::extract::{Extension, Path, Query, State};
 use axum::http::{HeaderMap, HeaderValue, StatusCode, header};
 use axum::response::{IntoResponse, Response};
-use axum::routing::{get, post};
+use axum::routing::{delete, get, post};
 use axum::{Json, Router};
 use chrono::Utc;
 use futures_util::{SinkExt, StreamExt};
@@ -27,8 +27,13 @@ use orcinus_sandbox::stream::{
 };
 use orcinus_store::{
     ApprovalRecord, BotRecord, BotState, ControlLeaseRecord, MessageRole, NewAudit, OrgScope,
-    RunRecord, RunState, SessionRecord, Store, StoreError, UsageRecord,
+    RunRecord, RunState, SecretGrantRecord, SecretMetadataRecord, SessionRecord, Store, StoreError,
+    UsageRecord,
 };
+use orcinus_vault::{
+    DekScope, LocalKeySource, LocalKeychainBackend, SecretBytes, VaultError, VaultService,
+};
+use rand::RngCore;
 use serde::{Deserialize, Serialize};
 use serde_json::json;
 use sha2::Sha256;
@@ -94,6 +99,7 @@ pub struct ApiState {
 
 pub struct GovernanceHandles {
     pub signer: Arc<ApprovalSigner>,
+    pub vault: Arc<VaultService>,
     pub enforce_policy: bool,
     pub active_run_workers: Arc<AtomicUsize>,
     pub run_models: Arc<Mutex<HashMap<Uuid, String>>>,
@@ -102,8 +108,15 @@ pub struct GovernanceHandles {
 impl GovernanceHandles {
     #[must_use]
     pub fn new(enforce_policy: bool) -> Self {
+        let mut raw_kek = [0u8; 32];
+        rand::thread_rng().fill_bytes(&mut raw_kek);
+        let backend = Arc::new(
+            LocalKeychainBackend::new(LocalKeySource::RawKek(zeroize::Zeroizing::new(raw_kek)))
+                .expect("raw kek init"),
+        );
         Self {
             signer: Arc::new(ApprovalSigner::generate()),
+            vault: Arc::new(VaultService::new(backend, "local://runtime-kek")),
             enforce_policy,
             active_run_workers: Arc::new(AtomicUsize::new(0)),
             run_models: Arc::new(Mutex::new(HashMap::new())),
@@ -111,9 +124,35 @@ impl GovernanceHandles {
     }
 
     #[must_use]
+    pub fn with_vault(mut self, vault: Arc<VaultService>) -> Self {
+        self.vault = vault;
+        self
+    }
+
+    #[must_use]
     pub fn active_workers(&self) -> usize {
         self.active_run_workers.load(Ordering::SeqCst)
     }
+}
+
+#[derive(Deserialize, zeroize::Zeroize, zeroize::ZeroizeOnDrop)]
+pub struct PutSecretReq {
+    pub handle: String,
+    #[serde(default = "default_secret_kind")]
+    pub kind: String,
+    pub value: String,
+    pub origin_pattern: String,
+    #[serde(default)]
+    pub scope: Option<String>,
+}
+
+fn default_secret_kind() -> String {
+    "password".to_string()
+}
+
+#[derive(Debug, Deserialize)]
+pub struct GrantSecretReq {
+    pub bot_id: Uuid,
 }
 
 #[derive(Debug, Deserialize)]
@@ -343,6 +382,16 @@ pub fn openapi_spec() -> serde_json::Value {
             "/v1/approvals/{id}/decide": {
                 "post": {"summary": "Submit signed approval or denial decision"}
             },
+            "/v1/secrets": {
+                "get": {"summary": "List secret handles/metadata only (never values)"},
+                "post": {"summary": "Store sealed secret; returns handle metadata only"}
+            },
+            "/v1/secrets/{id}/grants": {
+                "post": {"summary": "Grant a secret handle to a bot"}
+            },
+            "/v1/secrets/{id}/grants/{grant_id}": {
+                "delete": {"summary": "Revoke a bot secret grant"}
+            },
             "/v1/sandboxes/{id}/lease": {
                 "post": {"summary": "Acquire exclusive ControlLease"},
                 "delete": {"summary": "Release held ControlLease"}
@@ -388,6 +437,12 @@ fn build_api_router_with_gov(state: ApiState, gov: Arc<GovernanceHandles>) -> Ro
         .route("/v1/approvals", get(list_approvals))
         .route("/v1/approvals/{id}", get(get_approval))
         .route("/v1/approvals/{id}/decide", post(decide_approval))
+        .route("/v1/secrets", get(list_secrets).post(put_secret))
+        .route("/v1/secrets/{id}/grants", post(grant_secret))
+        .route(
+            "/v1/secrets/{id}/grants/{grant_id}",
+            delete(revoke_secret_grant),
+        )
         .route(
             "/v1/sandboxes/{id}/lease",
             post(acquire_lease).delete(release_lease),
@@ -1124,6 +1179,97 @@ async fn decide_approval(
     }
 
     Ok(Json(ApprovalView::from(decided)))
+}
+
+fn map_vault_err(err: VaultError) -> ApiError {
+    match err {
+        VaultError::InvalidInput(m) => ApiError::bad_request(m),
+        VaultError::GrantDenied(m) | VaultError::PolicyDenied(m) => ApiError::forbidden(m),
+        VaultError::OriginMismatch { expected, actual } => ApiError::forbidden(format!(
+            "origin mismatch: expected {expected}, got {actual}"
+        )),
+        VaultError::NotFound => ApiError::not_found("secret not found"),
+        VaultError::Store(e) => e.into(),
+        other => ApiError::internal(other.to_string()),
+    }
+}
+
+async fn list_secrets(
+    State(state): State<ApiState>,
+    headers: HeaderMap,
+) -> Result<Json<Vec<SecretMetadataRecord>>, ApiError> {
+    let (_principal, scope) = authenticate(&state, &headers).await?;
+    let rows = scope.secrets().list().await?;
+    Ok(Json(rows))
+}
+
+async fn put_secret(
+    State(state): State<ApiState>,
+    Extension(gov): Extension<Arc<GovernanceHandles>>,
+    headers: HeaderMap,
+    Json(mut req): Json<PutSecretReq>,
+) -> Result<(StatusCode, Json<SecretMetadataRecord>), ApiError> {
+    let (principal, scope) = authenticate(&state, &headers).await?;
+    let key_scope = match req.scope.as_deref() {
+        Some("org") => DekScope::Org,
+        _ => DekScope::Subject(principal.subject_id),
+    };
+    let secret = SecretBytes::from_vec(std::mem::take(&mut req.value).into_bytes());
+    let meta = gov
+        .vault
+        .put_secret(
+            &*scope,
+            &req.handle,
+            &req.kind,
+            &secret,
+            &req.origin_pattern,
+            key_scope,
+            principal.subject_id,
+            Utc::now(),
+        )
+        .await
+        .map_err(map_vault_err)?;
+    Ok((StatusCode::CREATED, Json(meta)))
+}
+
+async fn grant_secret(
+    State(state): State<ApiState>,
+    Extension(gov): Extension<Arc<GovernanceHandles>>,
+    headers: HeaderMap,
+    Path(secret_id): Path<Uuid>,
+    Json(req): Json<GrantSecretReq>,
+) -> Result<(StatusCode, Json<SecretGrantRecord>), ApiError> {
+    let (principal, scope) = authenticate(&state, &headers).await?;
+    let grant = gov
+        .vault
+        .grant_secret(
+            &*scope,
+            secret_id,
+            req.bot_id,
+            principal.subject_id,
+            Utc::now(),
+        )
+        .await
+        .map_err(map_vault_err)?;
+    Ok((StatusCode::CREATED, Json(grant)))
+}
+
+async fn revoke_secret_grant(
+    State(state): State<ApiState>,
+    Extension(gov): Extension<Arc<GovernanceHandles>>,
+    headers: HeaderMap,
+    Path((_secret_id, grant_id)): Path<(Uuid, Uuid)>,
+) -> Result<StatusCode, ApiError> {
+    let (principal, scope) = authenticate(&state, &headers).await?;
+    let revoked = gov
+        .vault
+        .revoke_secret(&*scope, grant_id, principal.subject_id, Utc::now())
+        .await
+        .map_err(map_vault_err)?;
+    if !revoked {
+        return Err(ApiError::not_found("grant not found or already revoked"));
+    }
+    Ok(StatusCode::NO_CONTENT)
 }
 
 async fn publish_lease_state(

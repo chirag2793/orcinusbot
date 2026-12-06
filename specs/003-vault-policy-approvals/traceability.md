@@ -7,8 +7,8 @@ Read by `scripts/check-traceability.sh` (001 T069 pattern). Every FR/SC must lis
 | Req | Summary | Tasks | Planned test location |
 | --- | --- | --- | --- |
 | FR-001 | Vault MUST envelope-encrypt (XChaCha20-Poly1305) with per-org and per-subject DEKs wrapped by KMS (hosted) or | T001–T003 | `crates/orcinus-vault/tests/crypto_core.rs`, `crates/orcinus-vault/tests/kms_backend.rs` |
-| FR-002 | Models MUST only see handles; values MUST be released only to sandboxd for a single fill after origin check, g | T013–T015 | `tests/003/…` (name when written) |
-| FR-003 | Grants MUST be per bot, per origin, revocable, and audited; no secret value MAY appear in logs, traces, notifi | T013, T015 | `tests/003/…` (name when written) |
+| FR-002 | Models MUST only see handles; values MUST be released only to sandboxd for a single fill after origin check, g | T013–T015 | `crates/orcinus-vault/tests/vault_fill.rs`, `tests/security/secret_fill_canaries.rs` |
+| FR-003 | Grants MUST be per bot, per origin, revocable, and audited; no secret value MAY appear in logs, traces, notifi | T013, T015 | `crates/orcinus-vault/tests/vault_fill.rs`, `tests/security/secret_fill_canaries.rs` |
 | FR-004 | The policy engine MUST be deny-first and fail-closed with a dry-run mode; inputs are tool, risk class, bot, or | T007, T008 | `crates/orcinus-approvals/tests/policy_props.rs` |
 | FR-005 | Risk classes MUST default: reads allow; external writes, sends, spend, secret use, irreversible actions ask; c | T008 | `crates/orcinus-approvals/tests/policy_props.rs` |
 | FR-006 | Taint MUST be tracked structurally from any untrusted source; tainted runs need approval for outward writes an | T009 | `crates/orcinus-tools/tests/taint_props.rs`, `crates/orcinus-agent/tests/approvals_suspend_resume.rs` |
@@ -27,11 +27,11 @@ Read by `scripts/check-traceability.sh` (001 T069 pattern). Every FR/SC must lis
 
 | Req | Summary | Tasks | Planned test location |
 | --- | --- | --- | --- |
-| SC-001 | Seeded canary secrets never appear in any model prompt, log, trace, notification or error (automated scan, 0 h | T015 | `tests/003/…` (name when written) |
+| SC-001 | Seeded canary secrets never appear in any model prompt, log, trace, notification or error (automated scan, 0 h | T015 | `tests/security/secret_fill_canaries.rs` |
 | SC-002 | 100% of tainted-run outward writes/fills require approval in the adversarial suite. | T007–T010 | `crates/orcinus-approvals/tests/policy_props.rs`, `crates/orcinus-agent/tests/approvals_suspend_resume.rs` |
 | SC-003 | After erasure, 0 recoverable subject bytes in DB, indexes, object storage and restored backups; audit chain ve | T025 | `tests/003/…` (name when written) |
 | SC-004 | Sync erasure completes in O(1) (< 1 s regardless of data volume); reaper completes within the configured windo | T022 | `tests/003/…` (name when written) |
-| SC-005 | Fill never succeeds on a non-bound origin across 10,000 fuzzed origin variants (homograph, subdomain, redirect | T012 | `tests/003/…` (name when written) |
+| SC-005 | Fill never succeeds on a non-bound origin across 10,000 fuzzed origin variants (homograph, subdomain, redirect | T012 | `crates/orcinus-vault/tests/origin_fuzz_10k.rs` |
 | SC-006 | Budget overrun ≤ one in-flight reservation under 100 concurrent runs. | T019 | `tests/003/…` (name when written) |
 | SC-007 | Approval decision to run resume ≤ 2 s p95. | T011 | `crates/orcinus-agent/tests/approvals_suspend_resume.rs` |
 

@@ -1,4 +1,5 @@
 use std::collections::BTreeMap;
+use std::fmt;
 use std::io;
 
 use hmac::{Hmac, Mac};
@@ -8,6 +9,32 @@ use sha2::Sha256;
 use subtle::ConstantTimeEq;
 use thiserror::Error;
 use tokio::io::{AsyncRead, AsyncReadExt, AsyncWrite, AsyncWriteExt};
+use zeroize::{Zeroize, ZeroizeOnDrop};
+
+/// Zeroize-on-drop secret byte buffer with redacted `Debug` for `Message::FillSecret`.
+#[derive(Clone, PartialEq, Eq, Serialize, Deserialize, Zeroize, ZeroizeOnDrop)]
+pub struct RedactedFillBytes(Vec<u8>);
+
+impl fmt::Debug for RedactedFillBytes {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        f.debug_struct("RedactedFillBytes")
+            .field("len", &self.0.len())
+            .field("bytes", &"[REDACTED]")
+            .finish()
+    }
+}
+
+impl RedactedFillBytes {
+    #[must_use]
+    pub fn from_vec(bytes: Vec<u8>) -> Self {
+        Self(bytes)
+    }
+
+    #[must_use]
+    pub fn expose_bytes(&self) -> &[u8] {
+        &self.0
+    }
+}
 
 type HmacSha256 = Hmac<Sha256>;
 
@@ -140,6 +167,21 @@ pub enum Message {
     CdpActResult {
         ok: bool,
         message: String,
+    },
+    CdpSetOrigin {
+        page_id: String,
+        origin: String,
+    },
+    CdpSetOriginAck,
+    FillSecret {
+        element_ref: crate::cdp::ElementRef,
+        bound_origin: String,
+        nonce: [u8; 16],
+        secret_utf8: RedactedFillBytes,
+    },
+    FillSecretResult {
+        ok: bool,
+        status: String,
     },
     Health,
     HealthResult(HealthResult),

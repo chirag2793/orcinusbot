@@ -1,3 +1,4 @@
+use orcinus_core::origin::origin_matches;
 use serde::{Deserialize, Serialize};
 use thiserror::Error;
 
@@ -43,6 +44,8 @@ pub enum CdpError {
     InvalidPayload(String),
     #[error("no active snapshot for page")]
     NoSnapshot,
+    #[error("origin mismatch on fill: expected {expected}, actual {actual}")]
+    OriginMismatch { expected: String, actual: String },
     #[error(transparent)]
     RefInvalid(#[from] RefValidationError),
 }
@@ -230,12 +233,48 @@ pub fn validate_element_ref<'a>(
 pub struct CdpBridge {
     next_version: u64,
     current_snapshot: Option<AxSnapshot>,
+    page_origins: std::collections::BTreeMap<String, String>,
 }
 
 impl CdpBridge {
     #[must_use]
     pub fn new() -> Self {
         Self::default()
+    }
+
+    pub fn set_page_origin(&mut self, page_id: impl Into<String>, origin: impl Into<String>) {
+        self.page_origins.insert(page_id.into(), origin.into());
+    }
+
+    #[must_use]
+    pub fn page_origin(&self, page_id: &str) -> Option<&str> {
+        self.page_origins.get(page_id).map(String::as_str)
+    }
+
+    pub fn fill_secret(
+        &self,
+        element_ref: &ElementRef,
+        bound_origin: &str,
+        secret_utf8: &[u8],
+    ) -> Result<(), CdpError> {
+        let actual =
+            self.page_origin(&element_ref.page_id)
+                .ok_or_else(|| CdpError::OriginMismatch {
+                    expected: bound_origin.to_string(),
+                    actual: "<unset>".to_string(),
+                })?;
+        if !origin_matches(bound_origin, actual) {
+            return Err(CdpError::OriginMismatch {
+                expected: bound_origin.to_string(),
+                actual: actual.to_string(),
+            });
+        }
+        let snap = self.current_snapshot.as_ref().ok_or(CdpError::NoSnapshot)?;
+        let _node = validate_element_ref(snap, element_ref)?;
+        let _len = std::str::from_utf8(secret_utf8)
+            .map_err(|_| CdpError::InvalidPayload("secret fill payload is not valid UTF-8".into()))?
+            .len();
+        Ok(())
     }
 
     pub fn ingest_snapshot(

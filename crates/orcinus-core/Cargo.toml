@@ -10,8 +10,10 @@ workspace = true
 
 [dependencies]
 chrono.workspace = true
+idna.workspace = true
 serde.workspace = true
 thiserror.workspace = true
+url.workspace = true
 uuid.workspace = true
 
 [dev-dependencies]

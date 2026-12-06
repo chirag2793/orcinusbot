@@ -26,10 +26,10 @@ Tests first (Constitution X). Depends on 001 (store, audit, infra) and 002 (runs
 - **Gate C**: SC-002, SC-007.
 
 ## Phase D — Fill & secrets (US1)
-- [ ] T012 Tests: origin matcher fuzz (10,000 variants incl. punycode, redirects, subdomains)
-- [ ] T013 Vault put/grant/revoke; handle API (no values)
-- [ ] T014 Fill protocol vault→sandboxd `FillSecret`, guest-side origin re-check, zeroize both sides
-- [ ] T015 Canary scan across prompts, logs, traces, errors, notifications (SC-001)
+- [x] T012 Tests: origin matcher fuzz (10,000 variants incl. punycode, redirects, subdomains)
+- [x] T013 Vault put/grant/revoke; handle API (no values)
+- [x] T014 Fill protocol vault→sandboxd `FillSecret`, guest-side origin re-check, zeroize both sides
+- [x] T015 Canary scan across prompts, logs, traces, errors, notifications (SC-001)
 - **Gate D**: SC-001, SC-005.
 
 ## Phase E — Tokenization & routing (US4, US5)

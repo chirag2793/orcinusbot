@@ -12,5 +12,6 @@ mod sandbox_listeners;
 mod sandbox_no_keys;
 mod sandbox_no_keys_002;
 mod sandbox_telemetry;
+mod secret_fill_canaries;
 mod store_security;
 mod zeroize_probe;
