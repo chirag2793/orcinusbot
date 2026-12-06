@@ -926,6 +926,7 @@ impl BudgetRepo for SqliteOrgScope {
         .map_err(map_sqlx_error)?;
 
         if upd.rows_affected() == 0 {
+            let _ = tx.rollback().await;
             return Err(StoreError::Conflict("budget_cap_exceeded".into()));
         }
 
@@ -976,6 +977,7 @@ impl BudgetRepo for SqliteOrgScope {
         .map_err(map_sqlx_error)?;
 
         let Some(r) = row else {
+            let _ = tx.rollback().await;
             return Err(StoreError::Conflict(
                 "reservation not found or already settled/released".into(),
             ));
@@ -1021,6 +1023,7 @@ impl BudgetRepo for SqliteOrgScope {
         .map_err(map_sqlx_error)?;
 
         let Some(r) = row else {
+            let _ = tx.rollback().await;
             return Err(StoreError::Conflict(
                 "reservation not found or not held".into(),
             ));
