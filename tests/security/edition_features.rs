@@ -14,8 +14,8 @@ fn binaries_reject_both_edition_features() {
         .expect("workspace root")
         .to_path_buf();
     let cargo = std::env::var("CARGO").unwrap_or_else(|_| "cargo".to_string());
-    let target_dir = workspace_root.join("target").join("edition-conflict-check");
-
+    // Reuse the workspace target dir so dependencies compiled by the outer build are shared
+    // (a private --target-dir rebuilt the whole graph and exhausted disk on CI runners).
     for pkg in ["server-hosted", "server-local"] {
         let output = Command::new(&cargo)
             .current_dir(&workspace_root)
@@ -26,9 +26,7 @@ fn binaries_reject_both_edition_features() {
                 "--no-default-features",
                 "--features",
                 "edition-hosted,edition-local",
-                "--target-dir",
             ])
-            .arg(&target_dir)
             .output()
             .expect("invoke cargo check");
 
