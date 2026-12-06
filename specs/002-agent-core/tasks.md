@@ -27,10 +27,10 @@
 - **Gate C**: SC-002 met.
 
 ## Phase D — API & chat (US1)
-- [ ] T016 Tests: REST + WS contract tests, reconnect-with-replay, auth/origin tests
-- [ ] T017 [P] REST handlers (bots, sessions, messages, runs, usage); OpenAPI generation
-- [ ] T018 [P] WS hub with `event_seq` replay; backpressure handling; fuzz WS frames
-- [ ] T019 Tool-call trace events with secret redaction
+- [X] T016 Tests: REST + WS contract tests, reconnect-with-replay, auth/origin tests
+- [X] T017 [P] REST handlers (bots, sessions, messages, runs, usage); OpenAPI generation
+- [X] T018 [P] WS hub with `event_seq` replay; backpressure handling; fuzz WS frames
+- [X] T019 Tool-call trace events with secret redaction
 - **Gate D**: SC-001 on fake provider; reconnect replays exactly the missed events.
 
 ## Phase E — Lease, live view, terminal (US3)

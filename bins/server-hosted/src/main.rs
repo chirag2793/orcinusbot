@@ -6,14 +6,10 @@ compile_error!(
 use std::net::SocketAddr;
 use std::sync::Arc;
 
-use axum::extract::State;
-use axum::http::StatusCode;
-use axum::routing::get;
-use axum::{Json, Router};
+use axum::Router;
+use orcinus_agent::build_default_server_router;
 use orcinus_core::Edition;
 use orcinus_store::Store;
-use serde_json::json;
-use tower_http::trace::TraceLayer;
 
 #[derive(Clone)]
 struct AppState {
@@ -22,23 +18,7 @@ struct AppState {
 }
 
 fn build_router(state: AppState) -> Router {
-    Router::new()
-        .route("/healthz", get(healthz))
-        .layer(TraceLayer::new_for_http())
-        .with_state(state)
-}
-
-async fn healthz(State(state): State<AppState>) -> (StatusCode, Json<serde_json::Value>) {
-    match state.store.health().await {
-        Ok(()) => (
-            StatusCode::OK,
-            Json(json!({ "status": "ok", "edition": state.edition })),
-        ),
-        Err(err) => (
-            StatusCode::SERVICE_UNAVAILABLE,
-            Json(json!({ "status": "unhealthy", "error": err.to_string() })),
-        ),
-    }
+    build_default_server_router(state.store, state.edition)
 }
 
 #[cfg(feature = "edition-hosted")]

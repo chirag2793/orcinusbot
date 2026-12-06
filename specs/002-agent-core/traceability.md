@@ -6,13 +6,13 @@ Read by `scripts/check-traceability.sh` (001 T069 pattern). Every FR/SC must lis
 
 | Req | Summary | Tasks | Planned test location |
 | --- | --- | --- | --- |
-| FR-001 | Bots MUST support create, read, update, archive and delete with org scoping and audit. | T007–T009, T017 | `crates/orcinus-store/src/contract/mod.rs`, `tests/contract/{pg,sqlite}.rs` |
+| FR-001 | Bots MUST support create, read, update, archive and delete with org scoping and audit. | T007–T009, T017 | `crates/orcinus-store/src/contract/mod.rs`, `tests/contract/{pg,sqlite}.rs`, `crates/orcinus-agent/tests/api_ws.rs` |
 | FR-002 | Sessions and messages MUST be persisted per bot and org (subject-keyed for later erasure) and fetchable with p | T007–T009 | `crates/orcinus-store/src/contract/mod.rs`, `tests/contract/migrations_002.rs` |
 | FR-003 | An `LlmProvider` trait MUST support streaming, tool calls, usage extraction and cancellation for Anthropic, Op | T001–T003 | `crates/orcinus-llm/tests/provider_contract.rs`, `crates/orcinus-llm/tests/adapter_fixtures.rs` |
 | FR-004 | Provider selection MUST apply 001 `decide_provider` before any request; blocked providers MUST fail closed wit | T006 | `crates/orcinus-llm/tests/residency_guard.rs` |
 | FR-005 | Every usage figure MUST carry a label: provider-reported, computed or estimated; price tables MUST be versione | T005 | `crates/orcinus-llm/tests/pricing_usage.rs` |
 | FR-006 | The agent loop MUST checkpoint after every step and resume from the last checkpoint on another worker; complet | T011–T015 | `crates/orcinus-agent/tests/checkpoint_props.rs`, `tests/chaos/worker_kill.rs` |
-| FR-007 | Chat MUST be available over REST and WebSocket with streaming, cancellation and reconnect-with-replay. | T016–T018 | `tests/002/…` (name when written) |
+| FR-007 | Chat MUST be available over REST and WebSocket with streaming, cancellation and reconnect-with-replay. | T016–T018 | `crates/orcinus-agent/tests/api_ws.rs` |
 | FR-008 | A `ControlLease` MUST ensure at most one controller per sandbox; taking it pauses the agent; all grants, relea | T020, T021 | `tests/002/…` (name when written) |
 | FR-009 | Live view MUST be available in view-only and control modes through an authenticated stream proxy; control requ | T022 | `tests/002/…` (name when written) |
 | FR-010 | CDP accessibility snapshots MUST expose element refs that are validated for page/frame/version before each act | T024, T025 | `tests/002/…` (name when written) |
@@ -20,9 +20,9 @@ Read by `scripts/check-traceability.sh` (001 T069 pattern). Every FR/SC must lis
 | FR-012 | Idle suspend (layered timers), browser/tab caps and host admission control MUST be configurable and enforced. | T026 | `tests/002/…` (name when written) |
 | FR-013 | Derived credentials MUST scope per-bot access to platform services without exposing LLM keys to sandboxes. | T027 | `tests/002/…` (name when written) |
 | FR-014 | LLM calls MUST run only in the control plane; sandboxes receive no provider keys (001 FR-028). | T010, T029 | `tests/security/store_security.rs` |
-| FR-015 | All tool output MUST be tagged untrusted (taint metadata recorded now; enforcement arrives in 003). | T019 | `tests/002/…` (name when written) |
+| FR-015 | All tool output MUST be tagged untrusted (taint metadata recorded now; enforcement arrives in 003). | T019 | `crates/orcinus-agent/tests/api_ws.rs`, `crates/orcinus-agent/tests/checkpoint_props.rs` |
 | FR-016 | Default model and vision support: [NEEDS CLARIFICATION: default model per provider and whether screenshot/visi | T031 | `tests/002/…` (name when written) |
-| FR-017 | Tests MUST be written first and map to this spec in a traceability matrix (Constitution X); parsers of provide | T004, T032 | `tests/002/…` (name when written) |
+| FR-017 | Tests MUST be written first and map to this spec in a traceability matrix (Constitution X); parsers of provide | T004, T032 | `crates/orcinus-llm/fuzz/fuzz_targets/`, `crates/orcinus-agent/fuzz/fuzz_targets/ws_frame.rs`, `crates/orcinus-agent/tests/api_ws.rs` |
 
 ## Success criteria
 

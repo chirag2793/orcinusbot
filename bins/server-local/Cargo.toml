@@ -15,6 +15,7 @@ edition-local = ["dep:orcinus-store-sqlite"]
 
 [dependencies]
 axum.workspace = true
+orcinus-agent.workspace = true
 orcinus-core.workspace = true
 orcinus-sandbox.workspace = true
 orcinus-store.workspace = true

@@ -1,5 +1,5 @@
 # Rust / Cargo
-/target/
+**/target/
 debug/
 release/
 **/*.rs.bk

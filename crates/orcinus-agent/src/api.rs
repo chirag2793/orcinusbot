@@ -1,0 +1,1094 @@
+use std::collections::HashMap;
+use std::sync::Arc;
+
+use async_trait::async_trait;
+use axum::extract::ws::{Message as AxumWsMsg, WebSocket, WebSocketUpgrade};
+use axum::extract::{Path, Query, State};
+use axum::http::{HeaderMap, HeaderValue, StatusCode, header};
+use axum::response::{IntoResponse, Response};
+use axum::routing::{get, post};
+use axum::{Json, Router};
+use chrono::Utc;
+use futures_util::{SinkExt, StreamExt};
+use hmac::{Hmac, Mac};
+use orcinus_core::{ActorId, Edition, OrgId, OrgResidency, ProviderZdrMetadata, SandboxId, SubjectId};
+use orcinus_llm::{
+    CompletionRequest, DeltaStream, LabelledFigure, LlmError, LlmProvider, PriceTable,
+    ProviderCallContext, ProviderCapabilities, ProviderKind, TokenUsage, ToolCall, ToolDefinition,
+    UsageSummary,
+};
+use orcinus_store::{
+    BotRecord, BotState, ControlLeaseRecord, MessageRole, NewAudit, OrgScope, RunRecord, RunState,
+    SessionRecord, Store, StoreError, UsageRecord,
+};
+use serde::{Deserialize, Serialize};
+use serde_json::json;
+use sha2::Sha256;
+use tokio::sync::{Mutex, broadcast, mpsc};
+use tokio_util::sync::CancellationToken;
+use tower_http::trace::TraceLayer;
+use uuid::Uuid;
+
+use crate::agent_loop::{RunConfig, ToolExecutor, ToolOutput, execute_or_resume_run};
+use crate::context::AgentEvent;
+use crate::error::AgentError;
+use crate::lease::{ControlLeaseService, DEFAULT_LEASE_TTL_SECS};
+use crate::ws::{WsClientFrame, WsHub, WsServerFrame, parse_ws_client_frame};
+
+#[derive(Debug, Clone)]
+pub struct AuthPrincipal {
+    pub org_id: OrgId,
+    pub subject_id: SubjectId,
+    pub residency: OrgResidency,
+}
+
+pub trait AuthVerifier: Send + Sync {
+    fn verify_bearer(&self, token: &str) -> Option<AuthPrincipal>;
+}
+
+#[derive(Default)]
+pub struct StaticTokenVerifier {
+    tokens: HashMap<String, AuthPrincipal>,
+}
+
+impl StaticTokenVerifier {
+    #[must_use]
+    pub fn new() -> Self {
+        Self::default()
+    }
+
+    pub fn insert(&mut self, token: impl Into<String>, principal: AuthPrincipal) {
+        self.tokens.insert(token.into(), principal);
+    }
+}
+
+impl AuthVerifier for StaticTokenVerifier {
+    fn verify_bearer(&self, token: &str) -> Option<AuthPrincipal> {
+        self.tokens.get(token).cloned()
+    }
+}
+
+#[derive(Clone)]
+pub struct ApiState {
+    pub store: Arc<dyn Store>,
+    pub edition: Edition,
+    pub provider: Arc<dyn LlmProvider>,
+    pub tools: Arc<dyn ToolExecutor>,
+    pub default_provider_kind: ProviderKind,
+    pub price_table: PriceTable,
+    pub auth: Arc<dyn AuthVerifier>,
+    pub allowed_origins: Vec<String>,
+    pub ws_hub: Arc<WsHub>,
+    pub run_cancels: Arc<Mutex<HashMap<Uuid, CancellationToken>>>,
+}
+
+#[derive(Debug, Deserialize)]
+pub struct CreateBotReq {
+    pub name: String,
+    #[serde(default)]
+    pub config: serde_json::Value,
+    pub model: Option<String>,
+}
+
+#[derive(Debug, Deserialize)]
+pub struct UpdateBotReq {
+    pub name: Option<String>,
+    pub config: Option<serde_json::Value>,
+    pub state: Option<BotState>,
+}
+
+#[derive(Debug, Deserialize)]
+pub struct CreateSessionReq {
+    pub title: Option<String>,
+}
+
+#[derive(Debug, Deserialize)]
+pub struct PostMessageReq {
+    pub content: String,
+    pub model: String,
+}
+
+#[derive(Debug, Serialize, Deserialize)]
+pub struct PostMessageResp {
+    pub message_id: Uuid,
+    pub run_id: Uuid,
+    pub seq: u64,
+}
+
+#[derive(Debug, Serialize, Deserialize)]
+pub struct MessageView {
+    pub id: Uuid,
+    pub seq: u64,
+    pub role: MessageRole,
+    pub content: String,
+    pub tainted: bool,
+}
+
+#[derive(Debug, Deserialize)]
+pub struct AcquireLeaseReq {
+    pub ttl_secs: Option<i64>,
+}
+
+#[derive(Debug, Deserialize)]
+struct MessageQuery {
+    #[serde(default)]
+    after_seq: u64,
+    #[serde(default = "default_page_limit")]
+    limit: u32,
+}
+
+const fn default_page_limit() -> u32 {
+    50
+}
+
+#[derive(Debug, Deserialize)]
+struct LeaseDeleteQuery {
+    lease_id: Option<Uuid>,
+}
+
+struct ApiError {
+    status: StatusCode,
+    message: String,
+}
+
+impl ApiError {
+    fn new(status: StatusCode, message: impl Into<String>) -> Self {
+        Self {
+            status,
+            message: message.into(),
+        }
+    }
+
+    fn unauthorized() -> Self {
+        Self::new(StatusCode::UNAUTHORIZED, "unauthorized")
+    }
+
+    fn forbidden(msg: impl Into<String>) -> Self {
+        Self::new(StatusCode::FORBIDDEN, msg)
+    }
+
+    fn not_found(msg: impl Into<String>) -> Self {
+        Self::new(StatusCode::NOT_FOUND, msg)
+    }
+
+    fn bad_request(msg: impl Into<String>) -> Self {
+        Self::new(StatusCode::BAD_REQUEST, msg)
+    }
+
+    fn internal(msg: impl Into<String>) -> Self {
+        Self::new(StatusCode::INTERNAL_SERVER_ERROR, msg)
+    }
+}
+
+impl From<StoreError> for ApiError {
+    fn from(err: StoreError) -> Self {
+        match err {
+            StoreError::Conflict(m) => Self::new(StatusCode::CONFLICT, m),
+            StoreError::Constraint(m) => Self::bad_request(m),
+            StoreError::NotFound => Self::not_found("not found"),
+            StoreError::TenantMissing => Self::unauthorized(),
+            other => Self::internal(other.to_string()),
+        }
+    }
+}
+
+impl From<AgentError> for ApiError {
+    fn from(err: AgentError) -> Self {
+        match err {
+            AgentError::LeaseConflict(m) => Self::new(StatusCode::CONFLICT, m),
+            AgentError::Store(e) => e.into(),
+            other => Self::internal(other.to_string()),
+        }
+    }
+}
+
+impl IntoResponse for ApiError {
+    fn into_response(self) -> Response {
+        (self.status, Json(json!({ "error": self.message }))).into_response()
+    }
+}
+
+#[must_use]
+pub fn openapi_spec() -> serde_json::Value {
+    json!({
+        "openapi": "3.1.0",
+        "info": {
+            "title": "OrcinusBot Control API",
+            "version": "0.2.0"
+        },
+        "components": {
+            "securitySchemes": {
+                "bearerAuth": {
+                    "type": "http",
+                    "scheme": "bearer"
+                }
+            }
+        },
+        "security": [{"bearerAuth": []}],
+        "paths": {
+            "/healthz": {"get": {"summary": "Liveness and store readiness"}},
+            "/v1/openapi.json": {"get": {"summary": "OpenAPI 3.1 document"}},
+            "/v1/bots": {
+                "get": {"summary": "List active bots"},
+                "post": {"summary": "Create bot (no default model assumed)"}
+            },
+            "/v1/bots/{id}": {
+                "get": {"summary": "Get bot"},
+                "patch": {"summary": "Update bot"},
+                "delete": {"summary": "Soft-delete bot (Deleting state)"}
+            },
+            "/v1/bots/{id}/sessions": {
+                "post": {"summary": "Create session for bot"}
+            },
+            "/v1/sessions/{id}/messages": {
+                "get": {"summary": "Paginated session transcript"},
+                "post": {"summary": "Append user message and start agent run"}
+            },
+            "/v1/runs/{id}": {
+                "get": {"summary": "Get run state"}
+            },
+            "/v1/runs/{id}/cancel": {
+                "post": {"summary": "Cancel active run"}
+            },
+            "/v1/usage": {
+                "get": {"summary": "List org usage records with provenance figure_kind"}
+            },
+            "/v1/sandboxes/{id}/lease": {
+                "post": {"summary": "Acquire exclusive ControlLease"},
+                "delete": {"summary": "Release held ControlLease"}
+            },
+            "/v1/ws": {
+                "get": {"summary": "Authenticated WebSocket stream with monotonic replay"}
+            }
+        }
+    })
+}
+
+pub fn build_api_router(state: ApiState) -> Router {
+    Router::new()
+        .route("/healthz", get(healthz))
+        .route("/v1/openapi.json", get(get_openapi))
+        .route("/v1/bots", get(list_bots).post(create_bot))
+        .route(
+            "/v1/bots/{id}",
+            get(get_bot).patch(patch_bot).delete(delete_bot),
+        )
+        .route("/v1/bots/{id}/sessions", post(create_session))
+        .route(
+            "/v1/sessions/{id}/messages",
+            get(list_messages).post(post_message),
+        )
+        .route("/v1/runs/{id}", get(get_run))
+        .route("/v1/runs/{id}/cancel", post(cancel_run))
+        .route("/v1/usage", get(list_usage))
+        .route(
+            "/v1/sandboxes/{id}/lease",
+            post(acquire_lease).delete(release_lease),
+        )
+        .route("/v1/ws", get(ws_upgrade))
+        .with_state(state)
+}
+
+struct FailClosedProvider;
+
+#[async_trait]
+impl LlmProvider for FailClosedProvider {
+    fn kind(&self) -> ProviderKind {
+        ProviderKind::OpenAiCompat
+    }
+
+    fn capabilities(&self) -> ProviderCapabilities {
+        ProviderCapabilities {
+            provider: ProviderKind::OpenAiCompat,
+            supports_streaming: true,
+            supports_tools: true,
+            supports_vision: false,
+        }
+    }
+
+    fn metadata(&self) -> Option<&ProviderZdrMetadata> {
+        None
+    }
+
+    async fn stream(
+        &self,
+        _req: CompletionRequest,
+        _cancel: CancellationToken,
+    ) -> Result<DeltaStream, LlmError> {
+        Err(LlmError::InvalidConfig(
+            "no runtime LLM provider configured".into(),
+        ))
+    }
+
+    fn usage_of(
+        &self,
+        _response: &serde_json::Value,
+        model: &str,
+        _table: &PriceTable,
+    ) -> UsageSummary {
+        UsageSummary {
+            provider: ProviderKind::OpenAiCompat,
+            model: model.to_string(),
+            usage: TokenUsage::default(),
+            cost_micro_eur: None,
+            price_table_version: None,
+            figures: Vec::new(),
+        }
+    }
+
+    fn limits_of(&self, _headers: &http::HeaderMap) -> Vec<LabelledFigure> {
+        Vec::new()
+    }
+}
+
+struct NoopToolExecutor;
+
+#[async_trait]
+impl ToolExecutor for NoopToolExecutor {
+    fn definitions(&self) -> Vec<ToolDefinition> {
+        Vec::new()
+    }
+
+    fn is_idempotent(&self, _tool_name: &str) -> bool {
+        false
+    }
+
+    async fn execute(
+        &self,
+        _call: &ToolCall,
+        _idempotency_key: &str,
+    ) -> Result<ToolOutput, AgentError> {
+        Err(AgentError::ToolFailed("no runtime tools attached".into()))
+    }
+}
+
+/// Builds a fail-closed default token verifier from `ORCINUS_API_TOKEN` / `ORCINUS_ORG_ID`.
+#[must_use]
+pub fn verifier_from_env(edition: Edition) -> Arc<dyn AuthVerifier> {
+    let mut verifier = StaticTokenVerifier::new();
+    if let Ok(token) = std::env::var("ORCINUS_API_TOKEN")
+        && !token.trim().is_empty()
+    {
+        let org_id = std::env::var("ORCINUS_ORG_ID")
+            .ok()
+            .and_then(|raw| Uuid::parse_str(raw.trim()).ok())
+            .map(OrgId)
+            .unwrap_or_else(|| match edition {
+                Edition::Local | Edition::Hosted => orcinus_core::LOCAL_ORG_ID,
+            });
+        verifier.insert(
+            token,
+            AuthPrincipal {
+                org_id,
+                subject_id: SubjectId::new(),
+                residency: OrgResidency::Eu,
+            },
+        );
+    }
+    Arc::new(verifier)
+}
+
+/// Mounts the complete HTTP + WebSocket API router with HTTP trace middleware for both server binaries.
+pub fn build_default_server_router(store: Arc<dyn Store>, edition: Edition) -> Router {
+    let allowed_origins = std::env::var("ORCINUS_ALLOWED_ORIGINS")
+        .map(|raw| {
+            raw.split(',')
+                .map(|s| s.trim().to_string())
+                .filter(|s| !s.is_empty())
+                .collect()
+        })
+        .unwrap_or_else(|_| vec!["http://127.0.0.1:8080".into(), "http://127.0.0.1:8081".into()]);
+
+    build_api_router(ApiState {
+        store,
+        edition,
+        provider: Arc::new(FailClosedProvider),
+        tools: Arc::new(NoopToolExecutor),
+        default_provider_kind: ProviderKind::OpenAiCompat,
+        price_table: PriceTable::embedded_v1(),
+        auth: verifier_from_env(edition),
+        allowed_origins,
+        ws_hub: Arc::new(WsHub::default()),
+        run_cancels: Arc::new(Mutex::new(HashMap::new())),
+    })
+    .layer(TraceLayer::new_for_http())
+}
+
+fn extract_bearer(headers: &HeaderMap) -> Option<&str> {
+    let raw = headers.get(header::AUTHORIZATION)?.to_str().ok()?;
+    raw.strip_prefix("Bearer ")
+        .or_else(|| raw.strip_prefix("bearer "))
+        .map(str::trim)
+        .filter(|t| !t.is_empty())
+}
+
+async fn authenticate(
+    state: &ApiState,
+    headers: &HeaderMap,
+) -> Result<(AuthPrincipal, Box<dyn OrgScope>), ApiError> {
+    let token = extract_bearer(headers).ok_or_else(ApiError::unauthorized)?;
+    let principal = state
+        .auth
+        .verify_bearer(token)
+        .ok_or_else(ApiError::unauthorized)?;
+    let scope = state.store.scope(principal.org_id).await?;
+    Ok((principal, scope))
+}
+
+fn metadata_hmac(org_id: OrgId, actor: ActorId, detail: &str) -> [u8; 32] {
+    let mut mac = <Hmac<Sha256> as Mac>::new_from_slice(b"orcinus-api-audit-salt-v1")
+        .expect("static salt valid");
+    mac.update(org_id.as_uuid().as_bytes());
+    mac.update(actor.as_uuid().as_bytes());
+    mac.update(detail.as_bytes());
+    mac.finalize().into_bytes().into()
+}
+
+async fn append_audit(
+    scope: &dyn OrgScope,
+    principal: &AuthPrincipal,
+    action_class: &str,
+    entity_ref: &str,
+) -> Result<(), ApiError> {
+    let actor = ActorId(principal.subject_id.0);
+    scope
+        .audit()
+        .append(NewAudit {
+            id: None,
+            actor_uuid: actor,
+            action_class: action_class.to_string(),
+            payload_hmac: metadata_hmac(principal.org_id, actor, entity_ref),
+            created_at: Some(Utc::now()),
+        })
+        .await?;
+    Ok(())
+}
+
+async fn healthz(State(state): State<ApiState>) -> (StatusCode, Json<serde_json::Value>) {
+    match state.store.health().await {
+        Ok(()) => (
+            StatusCode::OK,
+            Json(json!({ "status": "ok", "edition": state.edition })),
+        ),
+        Err(err) => (
+            StatusCode::SERVICE_UNAVAILABLE,
+            Json(json!({ "status": "unhealthy", "error": err.to_string() })),
+        ),
+    }
+}
+
+async fn get_openapi() -> Json<serde_json::Value> {
+    Json(openapi_spec())
+}
+
+async fn list_bots(
+    State(state): State<ApiState>,
+    headers: HeaderMap,
+) -> Result<Json<Vec<BotRecord>>, ApiError> {
+    let (_principal, scope) = authenticate(&state, &headers).await?;
+    let bots = scope.bots().list(false).await?;
+    Ok(Json(bots))
+}
+
+async fn create_bot(
+    State(state): State<ApiState>,
+    headers: HeaderMap,
+    Json(req): Json<CreateBotReq>,
+) -> Result<(StatusCode, Json<BotRecord>), ApiError> {
+    let name = req.name.trim();
+    if name.is_empty() {
+        return Err(ApiError::bad_request("bot name must not be empty"));
+    }
+    let (principal, scope) = authenticate(&state, &headers).await?;
+    let mut config = if req.config.is_null() {
+        json!({})
+    } else {
+        req.config
+    };
+    if let Some(model) = req.model.as_deref().map(str::trim).filter(|m| !m.is_empty())
+        && let Some(obj) = config.as_object_mut()
+    {
+        obj.insert("model".into(), json!(model));
+    }
+
+    let now = Utc::now();
+    let bot = BotRecord {
+        id: Uuid::new_v4(),
+        org_id: principal.org_id,
+        name: name.to_string(),
+        owner_subject: principal.subject_id,
+        config,
+        state: BotState::Active,
+        created_at: now,
+        updated_at: now,
+    };
+    scope.bots().upsert(bot.clone()).await?;
+    append_audit(&*scope, &principal, "bot.create", &bot.id.to_string()).await?;
+    Ok((StatusCode::CREATED, Json(bot)))
+}
+
+async fn get_bot(
+    State(state): State<ApiState>,
+    headers: HeaderMap,
+    Path(bot_id): Path<Uuid>,
+) -> Result<Json<BotRecord>, ApiError> {
+    let (_principal, scope) = authenticate(&state, &headers).await?;
+    let bot = scope
+        .bots()
+        .get(bot_id)
+        .await?
+        .ok_or_else(|| ApiError::not_found("bot not found"))?;
+    Ok(Json(bot))
+}
+
+async fn patch_bot(
+    State(state): State<ApiState>,
+    headers: HeaderMap,
+    Path(bot_id): Path<Uuid>,
+    Json(req): Json<UpdateBotReq>,
+) -> Result<Json<BotRecord>, ApiError> {
+    let (principal, scope) = authenticate(&state, &headers).await?;
+    let mut bot = scope
+        .bots()
+        .get(bot_id)
+        .await?
+        .ok_or_else(|| ApiError::not_found("bot not found"))?;
+    if let Some(name) = req.name {
+        let trimmed = name.trim();
+        if trimmed.is_empty() {
+            return Err(ApiError::bad_request("bot name must not be empty"));
+        }
+        bot.name = trimmed.to_string();
+    }
+    if let Some(config) = req.config {
+        bot.config = config;
+    }
+    if let Some(next_state) = req.state {
+        bot.state = next_state;
+    }
+    bot.updated_at = Utc::now();
+    scope.bots().upsert(bot.clone()).await?;
+    append_audit(&*scope, &principal, "bot.update", &bot.id.to_string()).await?;
+    Ok(Json(bot))
+}
+
+async fn delete_bot(
+    State(state): State<ApiState>,
+    headers: HeaderMap,
+    Path(bot_id): Path<Uuid>,
+) -> Result<StatusCode, ApiError> {
+    let (principal, scope) = authenticate(&state, &headers).await?;
+    if !scope.bots().set_state(bot_id, BotState::Deleting).await? {
+        return Err(ApiError::not_found("bot not found"));
+    }
+    append_audit(&*scope, &principal, "bot.delete", &bot_id.to_string()).await?;
+    Ok(StatusCode::NO_CONTENT)
+}
+
+async fn create_session(
+    State(state): State<ApiState>,
+    headers: HeaderMap,
+    Path(bot_id): Path<Uuid>,
+    Json(req): Json<CreateSessionReq>,
+) -> Result<(StatusCode, Json<SessionRecord>), ApiError> {
+    let (principal, scope) = authenticate(&state, &headers).await?;
+    let bot = scope
+        .bots()
+        .get(bot_id)
+        .await?
+        .ok_or_else(|| ApiError::not_found("bot not found"))?;
+    if bot.state == BotState::Deleting {
+        return Err(ApiError::bad_request("cannot create session on deleting bot"));
+    }
+    let session = SessionRecord {
+        id: Uuid::new_v4(),
+        org_id: principal.org_id,
+        bot_id,
+        subject_id: principal.subject_id,
+        title: req.title,
+        created_at: Utc::now(),
+    };
+    scope.sessions().create(session.clone()).await?;
+    append_audit(&*scope, &principal, "session.create", &session.id.to_string()).await?;
+    Ok((StatusCode::CREATED, Json(session)))
+}
+
+async fn list_messages(
+    State(state): State<ApiState>,
+    headers: HeaderMap,
+    Path(session_id): Path<Uuid>,
+    Query(query): Query<MessageQuery>,
+) -> Result<Json<Vec<MessageView>>, ApiError> {
+    let (_principal, scope) = authenticate(&state, &headers).await?;
+    if scope.sessions().get(session_id).await?.is_none() {
+        return Err(ApiError::not_found("session not found"));
+    }
+    let rows = scope
+        .messages()
+        .list_paginated(session_id, query.after_seq, query.limit.clamp(1, 200))
+        .await?;
+    let mut out = Vec::with_capacity(rows.len());
+    for m in rows {
+        let plain = scope
+            .unseal_interim(&m.content_enc)
+            .map_err(|e| ApiError::internal(format!("decrypt message: {e}")))?;
+        out.push(MessageView {
+            id: m.id,
+            seq: m.seq,
+            role: m.role,
+            content: String::from_utf8_lossy(&plain).into_owned(),
+            tainted: m.tainted,
+        });
+    }
+    Ok(Json(out))
+}
+
+async fn start_session_run(
+    state: &ApiState,
+    scope: &dyn OrgScope,
+    principal: &AuthPrincipal,
+    session: &SessionRecord,
+    content: &str,
+    model: &str,
+) -> Result<PostMessageResp, ApiError> {
+    if model.trim().is_empty() {
+        return Err(ApiError::bad_request("explicit non-empty model is required"));
+    }
+    let content_enc = scope
+        .seal_interim(content.as_bytes())
+        .map_err(|e| ApiError::internal(format!("seal message: {e}")))?;
+    let msg = scope
+        .messages()
+        .append(
+            session.id,
+            principal.subject_id,
+            MessageRole::User,
+            content_enc,
+            "interim-v1",
+            false,
+        )
+        .await?;
+
+    let run_id = Uuid::new_v4();
+    let run = RunRecord {
+        id: run_id,
+        org_id: principal.org_id,
+        session_id: session.id,
+        bot_id: session.bot_id,
+        state: RunState::Queued,
+        claimed_by: None,
+        claim_expires_at: None,
+        tainted: false,
+        created_at: Utc::now(),
+        finished_at: None,
+    };
+    scope.runs().create(run).await?;
+    append_audit(scope, principal, "run.queued", &run_id.to_string()).await?;
+
+    let cancel = CancellationToken::new();
+    state
+        .run_cancels
+        .lock()
+        .await
+        .insert(run_id, cancel.clone());
+
+    let state_bg = state.clone();
+    let principal_bg = principal.clone();
+    let session_id = session.id;
+    let model_owned = model.to_string();
+    tokio::spawn(async move {
+        let (tx, mut rx) = mpsc::unbounded_channel();
+        let hub = Arc::clone(&state_bg.ws_hub);
+        let forwarder = tokio::spawn(async move {
+            while let Some(ev) = rx.recv().await {
+                let _ = hub.publish(session_id, ev).await;
+            }
+        });
+
+        let outcome = match state_bg.store.scope(principal_bg.org_id).await {
+            Ok(bg_scope) => {
+                let cfg = RunConfig {
+                    worker_id: "api-inline".into(),
+                    provider_ctx: ProviderCallContext {
+                        org_residency: principal_bg.residency,
+                        waiver: None,
+                        now: Utc::now(),
+                    },
+                    model: model_owned,
+                    system_prompt: None,
+                    max_steps: 8,
+                    sandbox_id: None,
+                };
+                execute_or_resume_run(
+                    &*bg_scope,
+                    state_bg.provider.as_ref(),
+                    state_bg.tools.as_ref(),
+                    run_id,
+                    &cfg,
+                    &state_bg.price_table,
+                    Some(tx.clone()),
+                    cancel,
+                )
+                .await
+            }
+            Err(e) => Err(AgentError::Store(e)),
+        };
+
+        if let Err(err) = outcome {
+            let _ = tx.send(AgentEvent::Error {
+                run_id,
+                message: err.to_string(),
+            });
+        }
+        drop(tx);
+        let _ = forwarder.await;
+        state_bg.run_cancels.lock().await.remove(&run_id);
+    });
+
+    Ok(PostMessageResp {
+        message_id: msg.id,
+        run_id,
+        seq: msg.seq,
+    })
+}
+
+async fn post_message(
+    State(state): State<ApiState>,
+    headers: HeaderMap,
+    Path(session_id): Path<Uuid>,
+    Json(req): Json<PostMessageReq>,
+) -> Result<Json<PostMessageResp>, ApiError> {
+    let (principal, scope) = authenticate(&state, &headers).await?;
+    let session = scope
+        .sessions()
+        .get(session_id)
+        .await?
+        .ok_or_else(|| ApiError::not_found("session not found"))?;
+    let resp = start_session_run(
+        &state,
+        &*scope,
+        &principal,
+        &session,
+        &req.content,
+        &req.model,
+    )
+    .await?;
+    Ok(Json(resp))
+}
+
+async fn get_run(
+    State(state): State<ApiState>,
+    headers: HeaderMap,
+    Path(run_id): Path<Uuid>,
+) -> Result<Json<RunRecord>, ApiError> {
+    let (_principal, scope) = authenticate(&state, &headers).await?;
+    let run = scope
+        .runs()
+        .get(run_id)
+        .await?
+        .ok_or_else(|| ApiError::not_found("run not found"))?;
+    Ok(Json(run))
+}
+
+async fn cancel_run(
+    State(state): State<ApiState>,
+    headers: HeaderMap,
+    Path(run_id): Path<Uuid>,
+) -> Result<Json<RunRecord>, ApiError> {
+    let (principal, scope) = authenticate(&state, &headers).await?;
+    let mut run = scope
+        .runs()
+        .get(run_id)
+        .await?
+        .ok_or_else(|| ApiError::not_found("run not found"))?;
+    if let Some(token) = state.run_cancels.lock().await.get(&run_id) {
+        token.cancel();
+    }
+    if !matches!(
+        run.state,
+        RunState::Completed | RunState::Failed | RunState::Cancelled
+    ) {
+        let now = Utc::now();
+        scope
+            .runs()
+            .update_state(run_id, RunState::Cancelled, run.tainted, Some(now))
+            .await?;
+        run.state = RunState::Cancelled;
+        run.finished_at = Some(now);
+        let _ = state
+            .ws_hub
+            .publish(
+                run.session_id,
+                AgentEvent::RunState {
+                    run_id,
+                    state: RunState::Cancelled,
+                    reason: Some("cancelled_by_user".into()),
+                },
+            )
+            .await;
+    }
+    append_audit(&*scope, &principal, "run.cancel", &run_id.to_string()).await?;
+    Ok(Json(run))
+}
+
+async fn list_usage(
+    State(state): State<ApiState>,
+    headers: HeaderMap,
+) -> Result<Json<Vec<UsageRecord>>, ApiError> {
+    let (_principal, scope) = authenticate(&state, &headers).await?;
+    let rows = scope.usage().list_org(200).await?;
+    Ok(Json(rows))
+}
+
+async fn acquire_lease(
+    State(state): State<ApiState>,
+    headers: HeaderMap,
+    Path(sandbox_id): Path<Uuid>,
+    Json(req): Json<AcquireLeaseReq>,
+) -> Result<Json<ControlLeaseRecord>, ApiError> {
+    let (principal, scope) = authenticate(&state, &headers).await?;
+    let lease = ControlLeaseService::acquire(
+        &*scope,
+        SandboxId(sandbox_id),
+        principal.subject_id,
+        ActorId(principal.subject_id.0),
+        Utc::now(),
+        req.ttl_secs.unwrap_or(DEFAULT_LEASE_TTL_SECS).clamp(5, 3600),
+    )
+    .await?;
+    Ok(Json(lease))
+}
+
+async fn release_lease(
+    State(state): State<ApiState>,
+    headers: HeaderMap,
+    Path(sandbox_id): Path<Uuid>,
+    Query(query): Query<LeaseDeleteQuery>,
+) -> Result<StatusCode, ApiError> {
+    let (principal, scope) = authenticate(&state, &headers).await?;
+    let lease_id = match query.lease_id {
+        Some(id) => id,
+        None => scope
+            .leases()
+            .active_for_sandbox(SandboxId(sandbox_id), Utc::now())
+            .await?
+            .ok_or_else(|| ApiError::not_found("no active control lease for sandbox"))?
+            .id,
+    };
+    let released = ControlLeaseService::release(
+        &*scope,
+        lease_id,
+        SandboxId(sandbox_id),
+        principal.subject_id,
+        ActorId(principal.subject_id.0),
+        "api_release",
+        Utc::now(),
+    )
+    .await?;
+    if !released {
+        return Err(ApiError::forbidden("lease not held by caller"));
+    }
+    Ok(StatusCode::NO_CONTENT)
+}
+
+fn origin_allowed(origin_hdr: Option<&HeaderValue>, allowed: &[String]) -> bool {
+    let Some(val) = origin_hdr.and_then(|v| v.to_str().ok()) else {
+        return false;
+    };
+    let normalized = val.trim().trim_end_matches('/');
+    allowed
+        .iter()
+        .any(|a| a.trim().trim_end_matches('/').eq_ignore_ascii_case(normalized))
+}
+
+async fn ws_upgrade(
+    State(state): State<ApiState>,
+    headers: HeaderMap,
+    ws: WebSocketUpgrade,
+) -> Result<Response, ApiError> {
+    if !origin_allowed(headers.get(header::ORIGIN), &state.allowed_origins) {
+        return Err(ApiError::forbidden("origin not permitted"));
+    }
+    let (principal, _scope) = authenticate(&state, &headers).await?;
+    Ok(ws.on_upgrade(move |socket| handle_ws_socket(state, principal, socket)))
+}
+
+async fn send_ws_frame(
+    sender: &mut futures_util::stream::SplitSink<WebSocket, AxumWsMsg>,
+    frame: &WsServerFrame,
+) -> bool {
+    let Ok(json) = serde_json::to_string(frame) else {
+        return false;
+    };
+    sender.send(AxumWsMsg::Text(json.into())).await.is_ok()
+}
+
+async fn send_ws_error(
+    sender: &mut futures_util::stream::SplitSink<WebSocket, AxumWsMsg>,
+    session_id: Uuid,
+    run_id: Uuid,
+    message: impl Into<String>,
+) -> bool {
+    let frame = WsServerFrame {
+        event_seq: 0,
+        session_id,
+        event: AgentEvent::Error {
+            run_id,
+            message: message.into(),
+        },
+    };
+    send_ws_frame(sender, &frame).await
+}
+
+async fn handle_ws_socket(state: ApiState, principal: AuthPrincipal, socket: WebSocket) {
+    let Ok(scope) = state.store.scope(principal.org_id).await else {
+        return;
+    };
+    let (mut sender, mut receiver) = socket.split();
+    let mut sub_rx: Option<broadcast::Receiver<WsServerFrame>> = None;
+    let mut current_session = Uuid::nil();
+    let mut last_replayed_seq = 0u64;
+
+    loop {
+        tokio::select! {
+            inbound = receiver.next() => {
+                match inbound {
+                    Some(Ok(AxumWsMsg::Text(txt))) => {
+                        match parse_ws_client_frame(&txt) {
+                            Ok(WsClientFrame::Subscribe { session_id, last_seq }) => {
+                                match scope.sessions().get(session_id).await {
+                                    Ok(Some(_)) => {
+                                        current_session = session_id;
+                                        let rx = state.ws_hub.subscribe(session_id).await;
+                                        let missed = state.ws_hub.replay_since(session_id, last_seq).await;
+                                        last_replayed_seq = missed.last().map_or(last_seq, |f| f.event_seq);
+                                        for frame in missed {
+                                            if !send_ws_frame(&mut sender, &frame).await {
+                                                return;
+                                            }
+                                        }
+                                        sub_rx = Some(rx);
+                                    }
+                                    _ => {
+                                        if !send_ws_error(&mut sender, session_id, Uuid::nil(), "session not found").await {
+                                            return;
+                                        }
+                                    }
+                                }
+                            }
+                            Ok(WsClientFrame::Message { session_id, content }) => {
+                                let Ok(Some(session)) = scope.sessions().get(session_id).await else {
+                                    if !send_ws_error(&mut sender, session_id, Uuid::nil(), "session not found").await {
+                                        return;
+                                    }
+                                    continue;
+                                };
+                                let model_opt = match scope.bots().get(session.bot_id).await {
+                                    Ok(Some(b)) => b.config.get("model").and_then(|v| v.as_str()).map(ToOwned::to_owned),
+                                    _ => None,
+                                };
+                                match model_opt {
+                                    Some(model) => {
+                                        if let Err(err) = start_session_run(&state, &*scope, &principal, &session, &content, &model).await
+                                            && !send_ws_error(&mut sender, session_id, Uuid::nil(), err.message).await
+                                        {
+                                            return;
+                                        }
+                                    }
+                                    None => {
+                                        if !send_ws_error(&mut sender, session_id, Uuid::nil(), "bot model not configured").await {
+                                            return;
+                                        }
+                                    }
+                                }
+                            }
+                            Ok(WsClientFrame::Cancel { run_id }) => {
+                                if let Some(tok) = state.run_cancels.lock().await.get(&run_id) {
+                                    tok.cancel();
+                                }
+                                if let Ok(Some(run)) = scope.runs().get(run_id).await {
+                                    let _ = scope.runs().update_state(run_id, RunState::Cancelled, run.tainted, Some(Utc::now())).await;
+                                    let _ = state.ws_hub.publish(run.session_id, AgentEvent::RunState {
+                                        run_id,
+                                        state: RunState::Cancelled,
+                                        reason: Some("cancelled_via_ws".into()),
+                                    }).await;
+                                }
+                            }
+                            Ok(WsClientFrame::LeaseAcquire { sandbox_id }) => {
+                                if let Err(err) = ControlLeaseService::acquire(
+                                    &*scope,
+                                    SandboxId(sandbox_id),
+                                    principal.subject_id,
+                                    ActorId(principal.subject_id.0),
+                                    Utc::now(),
+                                    DEFAULT_LEASE_TTL_SECS,
+                                ).await
+                                    && !send_ws_error(&mut sender, current_session, Uuid::nil(), err.to_string()).await
+                                {
+                                    return;
+                                }
+                            }
+                            Ok(WsClientFrame::LeaseRelease { sandbox_id, lease_id }) => {
+                                if let Err(err) = ControlLeaseService::release(
+                                    &*scope,
+                                    lease_id,
+                                    SandboxId(sandbox_id),
+                                    principal.subject_id,
+                                    ActorId(principal.subject_id.0),
+                                    "ws_release",
+                                    Utc::now(),
+                                ).await
+                                    && !send_ws_error(&mut sender, current_session, Uuid::nil(), err.to_string()).await
+                                {
+                                    return;
+                                }
+                            }
+                            Ok(WsClientFrame::Input { sandbox_id, .. }) => {
+                                let holder_ok = matches!(
+                                    scope.leases().active_for_sandbox(SandboxId(sandbox_id), Utc::now()).await,
+                                    Ok(Some(lease)) if lease.holder_subject == principal.subject_id
+                                );
+                                if !holder_ok
+                                    && !send_ws_error(&mut sender, current_session, Uuid::nil(), "control lease required for sandbox input").await
+                                {
+                                    return;
+                                }
+                            }
+                            Err(err) => {
+                                if !send_ws_error(&mut sender, current_session, Uuid::nil(), err.to_string()).await {
+                                    return;
+                                }
+                            }
+                        }
+                    }
+                    Some(Ok(AxumWsMsg::Close(_))) | None | Some(Err(_)) => return,
+                    _ => {}
+                }
+            }
+            live = async {
+                match sub_rx.as_mut() {
+                    Some(rx) => rx.recv().await,
+                    None => std::future::pending().await,
+                }
+            } => {
+                match live {
+                    Ok(frame) => {
+                        if frame.event_seq > last_replayed_seq {
+                            last_replayed_seq = frame.event_seq;
+                            if !send_ws_frame(&mut sender, &frame).await {
+                                return;
+                            }
+                        }
+                    }
+                    Err(broadcast::error::RecvError::Lagged(skipped)) => {
+                        if !send_ws_error(&mut sender, current_session, Uuid::nil(), format!("subscriber lagged by {skipped} events")).await {
+                            return;
+                        }
+                    }
+                    Err(broadcast::error::RecvError::Closed) => return,
+                }
+            }
+        }
+    }
+}

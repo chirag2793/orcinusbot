@@ -10,9 +10,11 @@ workspace = true
 
 [dependencies]
 async-trait.workspace = true
+axum.workspace = true
 chrono.workspace = true
 futures-util.workspace = true
 hmac.workspace = true
+http.workspace = true
 orcinus-core.workspace = true
 orcinus-llm.workspace = true
 orcinus-store.workspace = true
@@ -23,11 +25,15 @@ sha2.workspace = true
 thiserror.workspace = true
 tokio.workspace = true
 tokio-util.workspace = true
+tower-http.workspace = true
 tracing.workspace = true
 uuid.workspace = true
 
 [dev-dependencies]
 orcinus-store-sqlite.workspace = true
 proptest.workspace = true
+reqwest.workspace = true
+rustls.workspace = true
 tempfile.workspace = true
+tokio-tungstenite.workspace = true
 zeroize.workspace = true
