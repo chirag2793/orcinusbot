@@ -31,6 +31,7 @@ tracing.workspace = true
 uuid.workspace = true
 
 [dev-dependencies]
+criterion.workspace = true
 orcinus-store-sqlite.workspace = true
 proptest.workspace = true
 reqwest.workspace = true
@@ -38,3 +39,7 @@ rustls.workspace = true
 tempfile.workspace = true
 tokio-tungstenite.workspace = true
 zeroize.workspace = true
+
+[[bench]]
+name = "agent_core_bench"
+harness = false

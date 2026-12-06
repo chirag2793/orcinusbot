@@ -6,12 +6,16 @@ use chrono::{Duration as ChronoDuration, Utc};
 use orcinus_agent::{
     AgentError, ControlLeaseService, RunConfig, ToolExecutor, ToolOutput, execute_or_resume_run,
 };
-use orcinus_core::{ActorId, OrgResidency, ProviderZdrMetadata, Region, SandboxId, SubjectId, ZdrStatus};
+use orcinus_core::{
+    ActorId, OrgResidency, ProviderZdrMetadata, Region, SandboxId, SubjectId, ZdrStatus,
+};
 use orcinus_llm::{
     Delta, FakeProvider, FakeResponse, FinishReason, LlmError, PriceTable, ProviderCallContext,
     ToolCall, ToolDefinition,
 };
-use orcinus_store::{BotRecord, BotState, MessageRole, RunRecord, RunState, SandboxRecord, SessionRecord, Store};
+use orcinus_store::{
+    BotRecord, BotState, MessageRole, RunRecord, RunState, SandboxRecord, SessionRecord, Store,
+};
 use orcinus_store_sqlite::{SqliteKeySource, SqliteStore, SqliteStoreConfig};
 use serde_json::json;
 use tokio_util::sync::CancellationToken;
@@ -38,7 +42,9 @@ impl ToolExecutor for MalformedOrDyingTool {
 
     async fn execute(&self, call: &ToolCall, _key: &str) -> Result<ToolOutput, AgentError> {
         if self.die_on_non_idempotent {
-            return Err(AgentError::ToolFailed("sandbox disconnected mid-step".into()));
+            return Err(AgentError::ToolFailed(
+                "sandbox disconnected mid-step".into(),
+            ));
         }
         // Handle malformed tool args gracefully as an observed invalid JSON report without panicking
         let valid_json = serde_json::from_str::<serde_json::Value>(&call.arguments_json).is_ok();
@@ -116,7 +122,14 @@ async fn failure_injection_provider_drop_malformed_tool_sandbox_death_and_lease_
     let msg_enc = scope.seal_interim(b"run fault scenarios").unwrap();
     scope
         .messages()
-        .append(session_id, subject, MessageRole::User, msg_enc, "interim-v1", false)
+        .append(
+            session_id,
+            subject,
+            MessageRole::User,
+            msg_enc,
+            "interim-v1",
+            false,
+        )
         .await
         .unwrap();
 
@@ -304,17 +317,15 @@ async fn failure_injection_provider_drop_malformed_tool_sandbox_death_and_lease_
     assert_eq!(s3_resume, RunState::NeedsAttention);
 
     // 4. Lease holder disconnects -> TTL expiry clears lease & audits lease.expired
-    let lease = ControlLeaseService::acquire(
-        &*scope,
-        sandbox_id,
-        subject,
-        ActorId(subject.0),
-        now,
-        15,
-    )
-    .await
-    .unwrap();
-    assert!(ControlLeaseService::is_active(&*scope, sandbox_id, now).await.unwrap());
+    let lease =
+        ControlLeaseService::acquire(&*scope, sandbox_id, subject, ActorId(subject.0), now, 15)
+            .await
+            .unwrap();
+    assert!(
+        ControlLeaseService::is_active(&*scope, sandbox_id, now)
+            .await
+            .unwrap()
+    );
     let expired = ControlLeaseService::expire_if_stale(
         &*scope,
         sandbox_id,
@@ -324,12 +335,39 @@ async fn failure_injection_provider_drop_malformed_tool_sandbox_death_and_lease_
     .await
     .unwrap();
     assert!(expired);
-    assert!(!ControlLeaseService::is_active(
-        &*scope,
-        sandbox_id,
-        now + ChronoDuration::seconds(16)
-    )
-    .await
-    .unwrap());
+    assert!(
+        !ControlLeaseService::is_active(&*scope, sandbox_id, now + ChronoDuration::seconds(16))
+            .await
+            .unwrap()
+    );
     let _ = lease;
+
+    // 5. T074 KMS/seal key mismatch fails closed without plaintext fallback
+    let sealed_secret = scope.seal_interim(b"sensitive-session-payload").unwrap();
+    assert_ne!(sealed_secret, b"sensitive-session-payload");
+    let wrong_kek_store = SqliteStore::open(SqliteStoreConfig {
+        db_path: dir.path().join("fi_002.db"),
+        key_source: SqliteKeySource::RawKey(Zeroizing::new([0x71u8; 32])),
+        audit_kek: Some([0xFFu8; 32]),
+        max_connections: 2,
+    })
+    .await
+    .unwrap();
+    let wrong_scope = wrong_kek_store.scope(org_id).await.unwrap();
+    assert!(
+        wrong_scope.unseal_interim(&sealed_secret).is_err(),
+        "wrong audit KEK must fail closed without plaintext fallback"
+    );
+
+    // 6. T074 Clock backward skew clamps safely without underflow or panics
+    let mut idle_ctrl = orcinus_agent::LayeredIdleController::new(now, 60, 300, 900, 3600);
+    idle_ctrl.record_activity(now);
+    assert_eq!(
+        idle_ctrl.poll(now - ChronoDuration::seconds(120)),
+        orcinus_agent::IdleAction::Active
+    );
+
+    // 7. T074 DB connection loss returns explicit Err instead of silent data loss
+    wrong_kek_store.close().await;
+    assert!(wrong_scope.bots().list(false).await.is_err());
 }

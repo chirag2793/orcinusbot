@@ -5,7 +5,9 @@ use orcinus_guest::{GuestConfig, serve_channel};
 use orcinus_sandbox::cdp::{
     CdpActionKind, CdpBridge, CdpError, ElementRef, RefValidationError, validate_element_ref,
 };
-use orcinus_sandbox::derived_creds::{CredError, DerivedCredentialAuthority, DerivedCredentialClaims};
+use orcinus_sandbox::derived_creds::{
+    CredError, DerivedCredentialAuthority, DerivedCredentialClaims,
+};
 use orcinus_sandbox::protocol::{
     Frame, Message, PROTO_VERSION, read_frame, verify_hello_mac, write_frame,
 };
@@ -137,16 +139,15 @@ fn stale_and_foreign_element_ref_corpus_rejected_100_percent() {
 
     // Navigation / DOM mutation bumps version -> old valid_ref is now stale and rejected!
     let snap2 = bridge
-        .ingest_snapshot(
-            "page-1",
-            &["frame-main".into()],
-            &sample_cdp_ax_payload(),
-        )
+        .ingest_snapshot("page-1", &["frame-main".into()], &sample_cdp_ax_payload())
         .unwrap();
     assert_eq!(snap2.version, 2);
     assert!(matches!(
         bridge.act(&valid_ref, &CdpActionKind::Click),
-        Err(CdpError::RefInvalid(RefValidationError::StaleVersion { current: 2, got: 1 }))
+        Err(CdpError::RefInvalid(RefValidationError::StaleVersion {
+            current: 2,
+            got: 1
+        }))
     ));
 }
 
@@ -259,28 +260,38 @@ async fn guest_cdp_bridge_handles_snapshot_and_rejects_stale_ref_over_channel() 
 #[test]
 fn derived_credentials_scope_bot_access_and_reject_llm_scopes_or_expiry() {
     let auth = DerivedCredentialAuthority::new([0x99u8; 32]);
+    let auth_other = DerivedCredentialAuthority::new([0x11u8; 32]);
     let debug_str = format!("{auth:?}");
     assert!(!debug_str.contains("9999"));
+    assert!(debug_str.contains("[REDACTED]"));
 
     let org_id = OrgId::new();
     let bot_a = Uuid::new_v4();
     let bot_b = Uuid::new_v4();
     let sbx_a = SandboxId::new();
+    let sbx_b = SandboxId::new();
 
-    // Forbidden LLM/provider scope rejected at issuance
-    let bad_claims = DerivedCredentialClaims {
-        token_id: Uuid::new_v4(),
-        org_id,
-        bot_id: bot_a,
-        sandbox_id: sbx_a,
-        scopes: vec!["llm:keys:read".into()],
-        issued_at_unix: 1_000,
-        expires_at_unix: 1_600,
-    };
-    assert!(matches!(
-        auth.issue(&bad_claims),
-        Err(CredError::ForbiddenScope(_))
-    ));
+    // Forbidden LLM/provider/key/KMS scopes rejected individually at issuance
+    for forbidden in [
+        "llm:keys:read",
+        "provider:openai",
+        "platform:api_key",
+        "kms:decrypt",
+    ] {
+        let bad_claims = DerivedCredentialClaims {
+            token_id: Uuid::new_v4(),
+            org_id,
+            bot_id: bot_a,
+            sandbox_id: sbx_a,
+            scopes: vec![forbidden.into()],
+            issued_at_unix: 1_000,
+            expires_at_unix: 1_600,
+        };
+        assert!(
+            matches!(auth.issue(&bad_claims), Err(CredError::ForbiddenScope(_))),
+            "expected ForbiddenScope for {forbidden}"
+        );
+    }
 
     // Scoped platform artifact token issued and verified
     let good_claims = DerivedCredentialClaims {
@@ -293,16 +304,117 @@ fn derived_credentials_scope_bot_access_and_reject_llm_scopes_or_expiry() {
         expires_at_unix: 1_300,
     };
     let tok = auth.issue(&good_claims).unwrap();
+    // Different signing authority MUST reject token (catches constant-tag mutants!)
+    assert!(
+        auth_other
+            .verify(&tok, "platform:artifacts:write", bot_a, sbx_a, 1_200)
+            .is_err()
+    );
+    // Inclusive time bounds [issued_at_unix, expires_at_unix] succeed; outside fails
+    assert!(
+        auth.verify(&tok, "platform:artifacts:write", bot_a, sbx_a, 1_000)
+            .is_ok()
+    );
+    assert!(
+        auth.verify(&tok, "platform:artifacts:write", bot_a, sbx_a, 1_300)
+            .is_ok()
+    );
+    assert!(
+        auth.verify(&tok, "platform:artifacts:write", bot_a, sbx_a, 999)
+            .is_err()
+    );
+
     let verified = auth
         .verify(&tok, "platform:artifacts:write", bot_a, sbx_a, 1_200)
         .unwrap();
     assert_eq!(verified.bot_id, bot_a);
 
-    // Cross-bot, wrong-scope, tampered, and expired checks fail closed
-    assert!(auth.verify(&tok, "platform:artifacts:write", bot_b, sbx_a, 1_200).is_err());
-    assert!(auth.verify(&tok, "platform:admin:all", bot_a, sbx_a, 1_200).is_err());
-    assert!(auth.verify(&tok, "platform:artifacts:write", bot_a, sbx_a, 1_301).is_err());
+    // Cross-bot, cross-sandbox, wrong-scope, tampered, and expired checks fail closed
+    assert!(
+        auth.verify(&tok, "platform:artifacts:write", bot_b, sbx_a, 1_200)
+            .is_err()
+    );
+    assert!(
+        auth.verify(&tok, "platform:artifacts:write", bot_a, sbx_b, 1_200)
+            .is_err()
+    );
+    assert!(
+        auth.verify(&tok, "platform:admin:all", bot_a, sbx_a, 1_200)
+            .is_err()
+    );
+    assert!(
+        auth.verify(&tok, "platform:artifacts:write", bot_a, sbx_a, 1_301)
+            .is_err()
+    );
     let mut tampered = tok.clone();
     tampered.push('0');
-    assert!(auth.verify(&tampered, "platform:artifacts:write", bot_a, sbx_a, 1_200).is_err());
+    assert!(
+        auth.verify(&tampered, "platform:artifacts:write", bot_a, sbx_a, 1_200)
+            .is_err()
+    );
+
+    // Edge cases for T079 coverage & mutation resistance
+    assert!(matches!(
+        auth.issue(&DerivedCredentialClaims {
+            token_id: Uuid::new_v4(),
+            org_id,
+            bot_id: bot_a,
+            sandbox_id: sbx_a,
+            scopes: vec!["platform:artifacts:write".into()],
+            issued_at_unix: 2_000,
+            expires_at_unix: 2_000,
+        }),
+        Err(CredError::InvalidExpiry)
+    ));
+    assert!(
+        auth.verify("nodot", "platform:artifacts:write", bot_a, sbx_a, 1_200)
+            .is_err()
+    );
+    assert!(
+        auth.verify("zz.zz", "platform:artifacts:write", bot_a, sbx_a, 1_200)
+            .is_err()
+    );
+    assert!(
+        auth.verify("aa.00", "platform:artifacts:write", bot_a, sbx_a, 1_200)
+            .is_err()
+    );
+
+    // CDP parsing edge cases, frame dedup, exact max-size bounds, and Type/Focus actions
+    let deduped = orcinus_sandbox::cdp::extract_frame_ids(&sample_cdp_ax_payload());
+    assert_eq!(deduped, vec!["frame-main", "frame-child"]);
+
+    let exact_ref = orcinus_sandbox::cdp::parse_element_ref_json(
+        br#"{"page_id":"p1","frame_id":"f1","backend_node_id":5,"snapshot_version":1,"role":"textbox","name":"q"}"#,
+    )
+    .unwrap();
+    assert_eq!(exact_ref.backend_node_id, 5);
+    assert!(orcinus_sandbox::cdp::parse_element_ref_json(&vec![b' '; 16_384]).is_err());
+    let mut pad_ref = br#"{"page_id":"p1","frame_id":"f1","backend_node_id":5,"snapshot_version":1,"role":"textbox","name":""}"#.to_vec();
+    let pad_len = 16_384 - pad_ref.len();
+    pad_ref.splice(
+        pad_ref.len() - 2..pad_ref.len() - 2,
+        std::iter::repeat_n(b'a', pad_len),
+    );
+    assert_eq!(pad_ref.len(), 16_384);
+    assert!(orcinus_sandbox::cdp::parse_element_ref_json(&pad_ref).is_ok());
+    assert!(orcinus_sandbox::cdp::parse_element_ref_json(&vec![b'x'; 16_385]).is_err());
+    assert!(
+        orcinus_sandbox::cdp::parse_cdp_ax_tree("p", &[], 1, &vec![b'a'; 2 * 1024 * 1024 + 1])
+            .is_err()
+    );
+    let mut cdp_act_bridge = CdpBridge::new();
+    assert!(matches!(
+        cdp_act_bridge.act(&exact_ref, &CdpActionKind::Focus),
+        Err(CdpError::NoSnapshot)
+    ));
+    let s = cdp_act_bridge
+        .ingest_snapshot("p1", &["frame-main".into()], &sample_cdp_ax_payload())
+        .unwrap();
+    let r = s.nodes[0].element_ref.clone();
+    assert!(
+        cdp_act_bridge
+            .act(&r, &CdpActionKind::Type { text: "hi".into() })
+            .is_ok()
+    );
+    assert!(cdp_act_bridge.act(&r, &CdpActionKind::Focus).is_ok());
 }

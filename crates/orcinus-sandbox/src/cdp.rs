@@ -250,7 +250,11 @@ impl CdpBridge {
         Ok(snap)
     }
 
-    pub fn act(&self, element_ref: &ElementRef, action: &CdpActionKind) -> Result<String, CdpError> {
+    pub fn act(
+        &self,
+        element_ref: &ElementRef,
+        action: &CdpActionKind,
+    ) -> Result<String, CdpError> {
         let snap = self.current_snapshot.as_ref().ok_or(CdpError::NoSnapshot)?;
         let node = validate_element_ref(snap, element_ref)?;
         Ok(match action {

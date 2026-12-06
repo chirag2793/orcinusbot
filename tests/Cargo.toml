@@ -28,6 +28,10 @@ path = "supplychain/mod.rs"
 name = "chaos_worker"
 path = "chaos/worker_kill.rs"
 
+[[test]]
+name = "props"
+path = "props/mod.rs"
+
 [dependencies]
 orcinus-core.workspace = true
 orcinus-store = { workspace = true, features = ["contract"] }
@@ -48,6 +52,7 @@ orcinus-guest.workspace = true
 orcinus-llm.workspace = true
 orcinus-sandbox.workspace = true
 orcinus-store-sqlite.workspace = true
+proptest.workspace = true
 rand.workspace = true
 reqwest.workspace = true
 rustls.workspace = true

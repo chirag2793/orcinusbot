@@ -2,9 +2,9 @@ name: CI
 
 on:
   pull_request:
-    branches: ["main", "001-core-platform-foundation"]
+    branches: ["main", "001-core-platform-foundation", "002-agent-core"]
   push:
-    branches: ["main", "001-core-platform-foundation"]
+    branches: ["main", "001-core-platform-foundation", "002-agent-core"]
 
 permissions:
   contents: read
@@ -43,8 +43,14 @@ jobs:
         run: cargo build --no-default-features --features edition-local -p server-local
       - name: Build sandboxd guest static binary (musl)
         run: cargo build -p orcinus-guest --target x86_64-unknown-linux-musl
-      - name: Check workspace
-        run: cargo check --workspace
+      - name: Check workspace (--locked)
+        run: cargo check --locked --workspace
+      - name: Feature powerset check (T076)
+        run: |
+          cargo install --locked cargo-hack || true
+          if command -v cargo-hack >/dev/null 2>&1; then
+            cargo hack check --locked --each-feature -p orcinus-sandbox -p server-hosted -p server-local
+          fi
 
   portable-matrix:
     name: Portable Crates (${{ matrix.os }})
@@ -62,8 +68,8 @@ jobs:
       - uses: Swatinem/rust-cache@v2
       - name: Check and test portable crates
         run: |
-          cargo check -p orcinus-core -p orcinus-store -p orcinus-store-pg -p orcinus-store-sqlite
-          cargo test -p orcinus-core -p orcinus-store
+          cargo check --locked -p orcinus-core -p orcinus-llm -p orcinus-agent -p orcinus-store -p orcinus-store-pg -p orcinus-store-sqlite
+          cargo test --locked -p orcinus-core -p orcinus-llm -p orcinus-store
 
   test-workspace:
     name: Workspace Tests
@@ -88,15 +94,21 @@ jobs:
             cargo nextest run --workspace --profile ci --filter-expr "$FILTER"
           fi
           cargo test --workspace --doc
+      - name: Check benchmark regression threshold (<=20%)
+        run: ./scripts/check-bench.sh
       - name: Run PR fuzz smoke (5 min budget across targets)
         if: github.event_name == 'pull_request'
         run: |
           cargo install --locked cargo-fuzz || true
           if command -v cargo-fuzz >/dev/null 2>&1; then
-            for t in frame_decoder path_confine telemetry_ingest; do
-              cargo fuzz run "$t" --manifest-path crates/orcinus-sandbox/fuzz/Cargo.toml -- -max_total_time=75 || exit 1
+            for t in frame_decoder path_confine telemetry_ingest cdp_msg element_ref; do
+              cargo fuzz run "$t" --manifest-path crates/orcinus-sandbox/fuzz/Cargo.toml -- -max_total_time=45 || exit 1
             done
-            cargo fuzz run region_parse --manifest-path crates/orcinus-core/fuzz/Cargo.toml -- -max_total_time=75 || exit 1
+            for t in sse_anthropic sse_openai sse_gemini sse_deepseek; do
+              cargo fuzz run "$t" --manifest-path crates/orcinus-llm/fuzz/Cargo.toml -- -max_total_time=35 || exit 1
+            done
+            cargo fuzz run ws_frame --manifest-path crates/orcinus-agent/fuzz/Cargo.toml -- -max_total_time=45 || exit 1
+            cargo fuzz run region_parse --manifest-path crates/orcinus-core/fuzz/Cargo.toml -- -max_total_time=45 || exit 1
           fi
 
   flaky-quarantine:

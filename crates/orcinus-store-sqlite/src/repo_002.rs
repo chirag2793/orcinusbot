@@ -87,6 +87,7 @@ fn parse_lease(r: &SqliteRow) -> Result<ControlLeaseRecord, StoreError> {
 #[async_trait]
 impl BotRepo for SqliteOrgScope {
     async fn upsert(&self, record: BotRecord) -> Result<(), StoreError> {
+        let _guard = self.append_lock.lock().await;
         let cfg_str = serde_json::to_string(&record.config)
             .map_err(|e| StoreError::Backend(format!("serialize bot config: {e}")))?;
         sqlx::query(
@@ -142,6 +143,7 @@ impl BotRepo for SqliteOrgScope {
     }
 
     async fn set_state(&self, bot_id: Uuid, state: BotState) -> Result<bool, StoreError> {
+        let _guard = self.append_lock.lock().await;
         let res = sqlx::query(
             "UPDATE bots SET state = ?1, updated_at = ?2 WHERE org_id = ?3 AND id = ?4",
         )
@@ -159,6 +161,7 @@ impl BotRepo for SqliteOrgScope {
 #[async_trait]
 impl SandboxRepo for SqliteOrgScope {
     async fn upsert(&self, record: SandboxRecord) -> Result<(), StoreError> {
+        let _guard = self.append_lock.lock().await;
         sqlx::query(
             "INSERT INTO sandboxes (id, org_id, bot_id, driver, state, host_ref, created_at)
              VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7)
@@ -239,6 +242,7 @@ impl SandboxRepo for SqliteOrgScope {
 #[async_trait]
 impl SessionRepo for SqliteOrgScope {
     async fn create(&self, record: SessionRecord) -> Result<(), StoreError> {
+        let _guard = self.append_lock.lock().await;
         sqlx::query(
             "INSERT INTO sessions (id, org_id, bot_id, subject_id, title, created_at)
              VALUES (?1, ?2, ?3, ?4, ?5, ?6)",
@@ -428,6 +432,7 @@ impl MessageRepo for SqliteOrgScope {
 #[async_trait]
 impl RunRepo for SqliteOrgScope {
     async fn create(&self, record: RunRecord) -> Result<(), StoreError> {
+        let _guard = self.append_lock.lock().await;
         sqlx::query(
             "INSERT INTO runs
              (id, org_id, session_id, bot_id, state, claimed_by, claim_expires_at, tainted, created_at, finished_at)
@@ -520,6 +525,7 @@ impl RunRepo for SqliteOrgScope {
         tainted: bool,
         finished_at: Option<DateTime<Utc>>,
     ) -> Result<bool, StoreError> {
+        let _guard = self.append_lock.lock().await;
         let res = sqlx::query(
             "UPDATE runs SET state = ?1, tainted = ?2, finished_at = ?3 WHERE org_id = ?4 AND id = ?5",
         )
@@ -551,6 +557,7 @@ impl RunRepo for SqliteOrgScope {
 #[async_trait]
 impl StepRepo for SqliteOrgScope {
     async fn record_intent(&self, step: RunStepRecord) -> Result<(), StoreError> {
+        let _guard = self.append_lock.lock().await;
         sqlx::query(
             "INSERT INTO run_steps
              (run_id, org_id, step_no, kind, idempotency_key, idempotent, intent_enc, result_enc, started_at, finished_at)
@@ -579,6 +586,7 @@ impl StepRepo for SqliteOrgScope {
         result_enc: Vec<u8>,
         finished_at: DateTime<Utc>,
     ) -> Result<(), StoreError> {
+        let _guard = self.append_lock.lock().await;
         sqlx::query(
             "UPDATE run_steps SET result_enc = ?1, finished_at = ?2
              WHERE org_id = ?3 AND run_id = ?4 AND step_no = ?5",
@@ -768,6 +776,7 @@ impl ProviderConnectionRepo for SqliteOrgScope {
 #[async_trait]
 impl UsageRepo for SqliteOrgScope {
     async fn record(&self, record: UsageRecord) -> Result<(), StoreError> {
+        let _guard = self.append_lock.lock().await;
         sqlx::query(
             "INSERT INTO usage_records
              (id, org_id, run_id, provider, model, input_tokens, output_tokens, figure_kind, cost_micro_eur, price_table_version, created_at)
@@ -965,6 +974,7 @@ impl LeaseRepo for SqliteOrgScope {
         reason: &str,
         now: DateTime<Utc>,
     ) -> Result<bool, StoreError> {
+        let _guard = self.append_lock.lock().await;
         let res = sqlx::query(
             "UPDATE control_leases
              SET released_at = ?1, release_reason = ?2

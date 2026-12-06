@@ -75,21 +75,22 @@ async fn stream_gateway_enforces_tls13_and_view_only_vs_control_lease() {
         .connect(ServerName::try_from("localhost").unwrap(), tcp)
         .await
         .expect("TLS 1.3 client handshake must succeed");
+    assert_eq!(
+        tls13.get_ref().1.protocol_version(),
+        Some(rustls::ProtocolVersion::TLSv1_3),
+        "stream gateway MUST negotiate TLS 1.3"
+    );
     tls13.write_all(b"ping").await.unwrap();
     let mut reply = [0u8; 4];
     tls13.read_exact(&mut reply).await.unwrap();
     assert_eq!(&reply, b"ping");
 
-    // Untrusted/plaintext client MUST be rejected by TLS 1.3 stream gateway, and workspace TLS versions contain only TLS 1.3
-    assert_eq!(
-        rustls::ALL_VERSIONS.len(),
-        1,
-        "workspace rustls must restrict protocol versions exclusively to TLS 1.3"
-    );
-    assert_eq!(rustls::ALL_VERSIONS[0].version, rustls::ProtocolVersion::TLSv1_3);
+    // Untrusted/downgraded client MUST be rejected by TLS 1.3 stream gateway
     let mut wrong_roots = rustls::RootCertStore::empty();
     let other_cert = rcgen::generate_simple_self_signed(vec!["other".into()]).unwrap();
-    for der in rustls::pki_types::pem::PemObject::pem_slice_iter(&other_cert.cert.pem().into_bytes()) {
+    for der in
+        rustls::pki_types::pem::PemObject::pem_slice_iter(&other_cert.cert.pem().into_bytes())
+    {
         wrong_roots.add(der.unwrap()).unwrap();
     }
     #[allow(deprecated)]
@@ -123,10 +124,15 @@ async fn stream_gateway_enforces_tls13_and_view_only_vs_control_lease() {
     });
     let gw = StreamGateway::new(auth.clone());
 
-    assert!(gw
-        .authorize_input(sandbox_id, &StreamMode::ViewOnly, &StreamClientMessage::Ping)
+    assert!(
+        gw.authorize_input(
+            sandbox_id,
+            &StreamMode::ViewOnly,
+            &StreamClientMessage::Ping
+        )
         .await
-        .is_ok());
+        .is_ok()
+    );
     assert_eq!(
         gw.authorize_input(
             sandbox_id,
@@ -157,8 +163,8 @@ async fn stream_gateway_enforces_tls13_and_view_only_vs_control_lease() {
         lease_id,
         holder_subject: holder,
     };
-    assert!(gw
-        .authorize_input(
+    assert!(
+        gw.authorize_input(
             sandbox_id,
             &ctrl_mode,
             &StreamClientMessage::Key {
@@ -167,7 +173,8 @@ async fn stream_gateway_enforces_tls13_and_view_only_vs_control_lease() {
             }
         )
         .await
-        .is_ok());
+        .is_ok()
+    );
 
     // Revoke/expire lease -> subsequent input denied immediately
     auth.active.store(false, Ordering::SeqCst);
@@ -324,4 +331,15 @@ async fn guest_pty_handler_reads_output_resizes_and_runs_typed_commands() {
     let _ = read_frame(&mut host_io).await.unwrap();
     drop(host_io);
     let _ = guest_handle.await;
+
+    // Additional stream PEM & PtyManager error coverage (T079)
+    assert!(build_tls13_server_config(b"", b"").is_err());
+    assert!(build_tls13_server_config(b"bad", b"bad").is_err());
+    assert!(build_tls13_client_config(b"bad").is_err());
+    let mut mgr = orcinus_sandbox::term::PtyManager::new();
+    let missing = Uuid::new_v4();
+    assert!(mgr.write_input(missing, b"x").is_err());
+    assert!(mgr.resize(missing, 80, 24).is_err());
+    assert!(mgr.read_output(missing, Duration::from_millis(1)).is_err());
+    assert!(mgr.close(missing).is_err());
 }

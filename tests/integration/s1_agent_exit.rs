@@ -12,7 +12,9 @@ use orcinus_agent::{
     AgentError, ApiState, AuthPrincipal, StaticTokenVerifier, ToolExecutor, ToolOutput, WsHub,
     build_api_router,
 };
-use orcinus_core::{Edition, OrgResidency, ProviderZdrMetadata, Region, SandboxId, SubjectId, ZdrStatus};
+use orcinus_core::{
+    Edition, OrgResidency, ProviderZdrMetadata, Region, SandboxId, SubjectId, ZdrStatus,
+};
 use orcinus_guest::{GuestConfig, serve_channel};
 use orcinus_llm::adapters::AdapterConfig;
 use orcinus_llm::adapters::openai_compat::OpenAiCompatAdapter;
@@ -135,7 +137,11 @@ impl ToolExecutor for GuestCdpToolExecutor {
             .message
         {
             Message::CdpSnapshotResult(s) => s,
-            other => return Err(AgentError::ToolFailed(format!("unexpected frame: {other:?}"))),
+            other => {
+                return Err(AgentError::ToolFailed(format!(
+                    "unexpected frame: {other:?}"
+                )));
+            }
         };
         let btn = snap.nodes[0].element_ref.clone();
 
@@ -565,7 +571,10 @@ async fn s1_exit_local_openai_compatible_mock_server_runs_tool_and_summary() {
         }
         tokio::time::sleep(Duration::from_millis(25)).await;
     }
-    assert!(completed, "local OpenAI-compat S1 exit run did not complete");
+    assert!(
+        completed,
+        "local OpenAI-compat S1 exit run did not complete"
+    );
 
     let msgs: Vec<orcinus_agent::api::MessageView> = client
         .get(format!(
@@ -579,7 +588,8 @@ async fn s1_exit_local_openai_compatible_mock_server_runs_tool_and_summary() {
         .json()
         .await
         .unwrap();
-    assert!(msgs
-        .iter()
-        .any(|m| m.content.contains("Local OpenAI-compatible summary ready.")));
+    assert!(
+        msgs.iter()
+            .any(|m| m.content.contains("Local OpenAI-compatible summary ready."))
+    );
 }

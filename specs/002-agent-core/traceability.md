@@ -21,8 +21,8 @@ Read by `scripts/check-traceability.sh` (001 T069 pattern). Every FR/SC must lis
 | FR-013 | Derived credentials MUST scope per-bot access to platform services without exposing LLM keys to sandboxes. | T027 | `crates/orcinus-sandbox/tests/cdp_refs.rs` |
 | FR-014 | LLM calls MUST run only in the control plane; sandboxes receive no provider keys (001 FR-028). | T010, T029 | `tests/security/store_security.rs`, `tests/security/sandbox_no_keys_002.rs` |
 | FR-015 | All tool output MUST be tagged untrusted (taint metadata recorded now; enforcement arrives in 003). | T019 | `crates/orcinus-agent/tests/api_ws.rs`, `crates/orcinus-agent/tests/checkpoint_props.rs` |
-| FR-016 | Default model and vision support: [NEEDS CLARIFICATION: default model per provider and whether screenshot/visi | T031 | `tests/002/…` (name when written) |
-| FR-017 | Tests MUST be written first and map to this spec in a traceability matrix (Constitution X); parsers of provide | T004, T032 | `crates/orcinus-llm/fuzz/fuzz_targets/`, `crates/orcinus-agent/fuzz/fuzz_targets/ws_frame.rs`, `crates/orcinus-agent/tests/api_ws.rs` |
+| FR-016 | Default model and vision support: [NEEDS CLARIFICATION: default model per provider and whether screenshot/visi | T031 | `crates/orcinus-llm/tests/provider_contract.rs`, `crates/orcinus-llm/config/recommended_models.json` |
+| FR-017 | Tests MUST be written first and map to this spec in a traceability matrix (Constitution X); parsers of provide | T004, T032 | `crates/orcinus-llm/fuzz/fuzz_targets/`, `crates/orcinus-agent/fuzz/fuzz_targets/ws_frame.rs`, `crates/orcinus-sandbox/fuzz/fuzz_targets/cdp_msg.rs`, `crates/orcinus-sandbox/fuzz/fuzz_targets/element_ref.rs`, `tests/props/mod.rs`, `crates/orcinus-agent/tests/api_ws.rs` |
 
 ## Success criteria
 
@@ -37,4 +37,4 @@ Read by `scripts/check-traceability.sh` (001 T069 pattern). Every FR/SC must lis
 | SC-007 | Zero provider keys present in any sandbox filesystem/environment (scan test). | T010, T029 | `tests/security/sandbox_no_keys_002.rs`, `tests/security/store_security.rs` |
 
 ## Added by Phase Z (test hardening)
-Tasks T071–T081 apply cross-cutting to all rows: fuzz/property (T071), migrations (T072), performance (T073), failure injection (T074), nightly (T075), cross-platform (T076), leak canaries (T077), supply chain (T078), quality gates (T079), traceability (T080), deferred tracks (T081).
+Tasks T071–T081 apply cross-cutting to all rows: fuzz/property (`tests/props/mod.rs`, `crates/orcinus-sandbox/fuzz/fuzz_targets/`), migrations (`tests/contract/migrations_002.rs`), performance (`crates/orcinus-agent/benches/agent_core_bench.rs`, `tests/bench/baselines.json`, `scripts/check-bench.sh`), failure injection (`tests/security/failure_injection_002.rs`), nightly (`.github/workflows/nightly.yml`), cross-platform (`.github/workflows/ci.yml`), leak canaries (`tests/security/leak_canaries_002.rs`), supply chain (`deny.toml`), quality gates, traceability (`scripts/check-traceability.sh`), deferred tracks (T081).

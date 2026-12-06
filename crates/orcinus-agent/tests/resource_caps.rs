@@ -11,9 +11,18 @@ fn layered_idle_timers_advance_and_reset_on_fake_clock() {
     assert_eq!(ctrl.poll(t0), IdleAction::Active);
     assert_eq!(ctrl.poll(t0 + Duration::seconds(59)), IdleAction::Active);
     assert_eq!(ctrl.poll(t0 + Duration::seconds(60)), IdleAction::DimUi);
-    assert_eq!(ctrl.poll(t0 + Duration::seconds(300)), IdleAction::SuspendTabs);
-    assert_eq!(ctrl.poll(t0 + Duration::seconds(900)), IdleAction::PauseSandbox);
-    assert_eq!(ctrl.poll(t0 + Duration::seconds(3600)), IdleAction::Hibernate);
+    assert_eq!(
+        ctrl.poll(t0 + Duration::seconds(300)),
+        IdleAction::SuspendTabs
+    );
+    assert_eq!(
+        ctrl.poll(t0 + Duration::seconds(900)),
+        IdleAction::PauseSandbox
+    );
+    assert_eq!(
+        ctrl.poll(t0 + Duration::seconds(3600)),
+        IdleAction::Hibernate
+    );
 
     // Activity resets layered timer cleanly
     let t1 = t0 + Duration::seconds(3700);

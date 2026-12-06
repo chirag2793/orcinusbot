@@ -8,7 +8,9 @@ use orcinus_agent::{
     AgentError, AgentEvent, ControlLeaseService, RunConfig, ToolExecutor, ToolOutput,
     execute_or_resume_run,
 };
-use orcinus_core::{ActorId, OrgResidency, ProviderZdrMetadata, Region, SandboxId, SubjectId, ZdrStatus};
+use orcinus_core::{
+    ActorId, OrgResidency, ProviderZdrMetadata, Region, SandboxId, SubjectId, ZdrStatus,
+};
 use orcinus_llm::{
     Delta, FakeProvider, FakeResponse, FinishReason, PriceTable, ProviderCallContext, ToolCall,
     ToolDefinition,
@@ -136,6 +138,32 @@ async fn hundred_concurrent_contenders_exactly_one_wins_lease() {
     assert_eq!(held.id, winner.id);
     assert_eq!(held.holder_subject, winner.holder_subject);
 
+    // Wrong lease_id even with matching holder_subject must NOT release (catches || -> && mutant)
+    assert!(
+        !ControlLeaseService::release(
+            &*scope,
+            Uuid::new_v4(),
+            sandbox_id,
+            winner.holder_subject,
+            ActorId(winner.holder_subject.0),
+            "wrong_id",
+            now,
+        )
+        .await
+        .unwrap()
+    );
+    // Active non-expired lease must NOT be expired by expire_if_stale before expires_at
+    assert!(
+        !ControlLeaseService::expire_if_stale(
+            &*scope,
+            sandbox_id,
+            ActorId(winner.holder_subject.0),
+            now
+        )
+        .await
+        .unwrap()
+    );
+
     // Release and verify a fresh contender can now acquire
     assert!(
         ControlLeaseService::release(
@@ -146,6 +174,17 @@ async fn hundred_concurrent_contenders_exactly_one_wins_lease() {
             ActorId(winner.holder_subject.0),
             "handback",
             now + ChronoDuration::seconds(1),
+        )
+        .await
+        .unwrap()
+    );
+    // Re-running expire_if_stale when no unreleased lease exists returns Ok(false)
+    assert!(
+        !ControlLeaseService::expire_if_stale(
+            &*scope,
+            sandbox_id,
+            ActorId(winner.holder_subject.0),
+            now
         )
         .await
         .unwrap()
@@ -162,6 +201,27 @@ async fn hundred_concurrent_contenders_exactly_one_wins_lease() {
     .await
     .unwrap();
     assert_eq!(second.holder_subject, next_sub);
+
+    // Exact expires_at boundary MUST expire immediately (catches > vs >= mutant)
+    assert!(
+        ControlLeaseService::expire_if_stale(
+            &*scope,
+            sandbox_id,
+            ActorId(next_sub.0),
+            second.expires_at
+        )
+        .await
+        .unwrap()
+    );
+
+    let audit_rows = scope.audit().list_from(1).await.unwrap();
+    for row in audit_rows
+        .iter()
+        .filter(|r| r.action_class.starts_with("lease."))
+    {
+        assert_ne!(row.payload_hmac, [0u8; 32]);
+        assert_ne!(row.payload_hmac, [1u8; 32]);
+    }
 }
 
 #[derive(Debug, Clone)]
@@ -350,7 +410,14 @@ async fn taking_lease_pauses_agent_and_releasing_resumes_cleanly() {
     let msg_enc = scope.seal_interim(b"Open dashboard").unwrap();
     scope
         .messages()
-        .append(session_id, human, MessageRole::User, msg_enc, "interim-v1", false)
+        .append(
+            session_id,
+            human,
+            MessageRole::User,
+            msg_enc,
+            "interim-v1",
+            false,
+        )
         .await
         .unwrap();
 
@@ -490,8 +557,16 @@ async fn taking_lease_pauses_agent_and_releasing_resumes_cleanly() {
     );
 
     let audit_rows = scope.audit().list_from(1).await.unwrap();
-    assert!(audit_rows.iter().any(|r| r.action_class == "lease.acquired"));
-    assert!(audit_rows.iter().any(|r| r.action_class == "lease.released"));
+    assert!(
+        audit_rows
+            .iter()
+            .any(|r| r.action_class == "lease.acquired")
+    );
+    assert!(
+        audit_rows
+            .iter()
+            .any(|r| r.action_class == "lease.released")
+    );
 }
 
 #[tokio::test]

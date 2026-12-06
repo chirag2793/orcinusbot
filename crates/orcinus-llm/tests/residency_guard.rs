@@ -191,4 +191,36 @@ async fn fallback_switches_between_calls_on_pre_call_rate_limit_and_never_mid_st
         Err(LlmError::StreamParse(_))
     ));
     assert_eq!(secondary.recorded_calls().await.len(), 1);
+
+    // Non-retryable pre-call error stops immediately without calling secondary
+    let p_non_retry = Arc::new(
+        FakeProvider::new(Some(ProviderZdrMetadata {
+            region: Region::EuCentral1,
+            zdr_status: ZdrStatus::PlatformManagedZdr,
+        }))
+        .with_kind(ProviderKind::Anthropic),
+    );
+    let sec_non_retry = Arc::new(
+        FakeProvider::new(Some(ProviderZdrMetadata {
+            region: Region::EuCentral1,
+            zdr_status: ZdrStatus::PlatformManagedZdr,
+        }))
+        .with_kind(ProviderKind::OpenAi),
+    );
+    p_non_retry
+        .push_response(FakeResponse::FailBeforeStream(LlmError::InvalidConfig(
+            "bad model config".into(),
+        )))
+        .await;
+    let err_non_retry = stream_with_fallback(
+        &[p_non_retry, sec_non_retry.clone()],
+        &ctx,
+        basic_req(),
+        CancellationToken::new(),
+    )
+    .await
+    .err()
+    .expect("non-retryable error must fail without fallback");
+    assert!(matches!(err_non_retry, LlmError::InvalidConfig(_)));
+    assert!(sec_non_retry.recorded_calls().await.is_empty());
 }

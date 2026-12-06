@@ -1,57 +1,59 @@
 #!/usr/bin/env bash
 set -euo pipefail
 
-# FR-032 / SC-012:
-# Verify every FR-XXX and SC-XXX in spec.md is mapped in traceability.md
-# and every local file path referenced in traceability.md exists in the repository.
+# Verify every FR-XXX and SC-XXX across active feature specs is mapped in
+# that feature's traceability.md, and every local file path referenced there exists.
 
 ROOT_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)"
-SPEC="$ROOT_DIR/specs/001-core-platform-foundation/spec.md"
-TRACE="$ROOT_DIR/specs/001-core-platform-foundation/traceability.md"
-
-if [[ ! -f "$SPEC" || ! -f "$TRACE" ]]; then
-  echo "ERROR: spec.md or traceability.md missing" >&2
-  exit 1
-fi
-
 missing=0
 
-# 1. Every FR-XXX and SC-XXX in spec.md must appear in traceability.md
-while IFS= read -r id; do
-  if ! grep -qE "\|\s*${id}\s*\|" "$TRACE"; then
-    echo "ERROR: Orphan requirement/criterion in spec.md missing from traceability.md: $id" >&2
+check_feature() {
+  local feature_dir="$1"
+  local spec="$feature_dir/spec.md"
+  local trace="$feature_dir/traceability.md"
+
+  if [[ ! -f "$spec" || ! -f "$trace" ]]; then
+    echo "ERROR: spec.md or traceability.md missing in $feature_dir" >&2
     missing=1
-  fi
-done < <(grep -oE '\*\*(FR|SC)-[0-9]{3}\*\*' "$SPEC" | tr -d '*' | sort -u)
-
-# 2. Every concrete test/script/policy path referenced in traceability.md must exist
-#    (expand simple globs and `crates/` shorthand like `orcinus-core/tests/policy_lock.rs`).
-while IFS= read -r ref; do
-  # Skip CI job / non-path tokens
-  if [[ "$ref" != */* ]]; then
-    continue
-  fi
-  if [[ "$ref" == *"{pg,sqlite}"* ]]; then
-    ref="${ref/\{pg,sqlite\}/pg}"
+    return
   fi
 
-  candidate="$ROOT_DIR/$ref"
-  if [[ "$ref" == orcinus-* ]]; then
-    candidate="$ROOT_DIR/crates/$ref"
-  fi
+  while IFS= read -r id; do
+    if ! grep -qE "\|\s*${id}\s*\|" "$trace"; then
+      echo "ERROR: Orphan requirement/criterion in $spec missing from $trace: $id" >&2
+      missing=1
+    fi
+  done < <(grep -oE '\*\*(FR|SC)-[0-9]{3}\*\*' "$spec" | tr -d '*' | sort -u)
 
-  # Handle glob patterns or exact files/dirs
-  shopt -s nullglob
-  matches=($candidate)
-  shopt -u nullglob
-  if [[ ${#matches[@]} -eq 0 && ! -e "$candidate" ]]; then
-    echo "ERROR: traceability.md references missing path: $ref (resolved: $candidate)" >&2
-    missing=1
-  fi
-done < <(grep -oE '`[^`]+`' "$TRACE" | tr -d '`' | grep -E '(\.rs|\.sh|\.yml|\.rego|/)' | sort -u)
+  while IFS= read -r ref; do
+    if [[ "$ref" != */* ]]; then
+      continue
+    fi
+    if [[ "$ref" == *"{pg,sqlite}"* ]]; then
+      ref="${ref/\{pg,sqlite\}/pg}"
+    fi
+
+    local candidate="$ROOT_DIR/$ref"
+    if [[ "$ref" == orcinus-* ]]; then
+      candidate="$ROOT_DIR/crates/$ref"
+    fi
+
+    shopt -s nullglob
+    local matches=($candidate)
+    shopt -u nullglob
+    if [[ ${#matches[@]} -eq 0 && ! -e "$candidate" ]]; then
+      echo "ERROR: $trace references missing path: $ref (resolved: $candidate)" >&2
+      missing=1
+    fi
+  done < <(grep -oE '`[^`]+`' "$trace" | tr -d '`' | grep -E '(\.rs|\.sh|\.yml|\.rego|\.md|\.json|/)' | sort -u)
+}
+
+for feat in "$ROOT_DIR/specs/001-core-platform-foundation" "$ROOT_DIR/specs/002-agent-core"; do
+  check_feature "$feat"
+done
 
 if [[ "$missing" -ne 0 ]]; then
   exit 1
 fi
 
-echo "OK: 100% of FR/SC entries trace to existing tests/policies."
+echo "OK: 100% of FR/SC entries across 001 and 002 trace to existing tests/policies."

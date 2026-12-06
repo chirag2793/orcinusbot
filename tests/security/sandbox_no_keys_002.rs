@@ -170,7 +170,10 @@ async fn sc007_no_provider_keys_in_sandbox_filesystem_env_or_derived_creds() {
         assert!(!guest_env_text.contains(canary));
         assert!(!derived_tok.contains(canary));
         for content in &fs_blobs {
-            assert!(!content.contains(canary), "sandbox file leaked provider canary!");
+            assert!(
+                !content.contains(canary),
+                "sandbox file leaked provider canary!"
+            );
         }
     }
 }

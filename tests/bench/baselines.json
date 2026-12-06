@@ -1,0 +1,17 @@
+{
+  "regression_threshold_pct": 20.0,
+  "benchmarks": {
+    "checkpoint_write_latency": {
+      "point_estimate_ns": 1647300.0,
+      "unit": "ns"
+    },
+    "stream_relay_overhead": {
+      "point_estimate_ns": 641.65,
+      "unit": "ns"
+    },
+    "lease_acquisition_contention": {
+      "point_estimate_ns": 6660400.0,
+      "unit": "ns"
+    }
+  }
+}

@@ -107,10 +107,14 @@ impl DerivedCredentialAuthority {
         let claims: DerivedCredentialClaims = serde_json::from_slice(&payload)
             .map_err(|_| CredError::VerificationFailed("corrupt claims".into()))?;
         if now_unix < claims.issued_at_unix || now_unix > claims.expires_at_unix {
-            return Err(CredError::VerificationFailed("token expired or not yet active".into()));
+            return Err(CredError::VerificationFailed(
+                "token expired or not yet active".into(),
+            ));
         }
         if claims.bot_id != expected_bot || claims.sandbox_id != expected_sandbox {
-            return Err(CredError::VerificationFailed("bot/sandbox binding mismatch".into()));
+            return Err(CredError::VerificationFailed(
+                "bot/sandbox binding mismatch".into(),
+            ));
         }
         if !claims.scopes.iter().any(|s| s == required_scope) {
             return Err(CredError::ForbiddenScope(required_scope.to_string()));

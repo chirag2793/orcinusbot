@@ -344,3 +344,120 @@ async fn openai_compat_streams_over_local_mock_endpoint_and_gemini_never_puts_ke
     );
     rl_srv.await.unwrap();
 }
+
+#[tokio::test]
+async fn anthropic_openai_and_deepseek_adapters_stream_usage_and_limits() {
+    #[allow(deprecated)]
+    let _ = rustls::crypto::ring::default_provider().install_default();
+
+    async fn serve_once(body: &'static str) -> String {
+        let listener = TcpListener::bind("127.0.0.1:0").await.unwrap();
+        let addr = listener.local_addr().unwrap();
+        tokio::spawn(async move {
+            let (mut sock, _) = listener.accept().await.unwrap();
+            let mut buf = vec![0u8; 4096];
+            let _ = sock.read(&mut buf).await;
+            let hdr = format!(
+                "HTTP/1.1 200 OK\r\nContent-Type: text/event-stream\r\nContent-Length: {}\r\nConnection: close\r\n\r\n",
+                body.len()
+            );
+            sock.write_all(hdr.as_bytes()).await.unwrap();
+            sock.write_all(body.as_bytes()).await.unwrap();
+        });
+        format!("http://{addr}")
+    }
+
+    let req = CompletionRequest {
+        model: "m1".into(),
+        system: Some("sys".into()),
+        messages: vec![ChatMessage {
+            role: Role::User,
+            content: "hi".into(),
+            tool_call_id: None,
+            tool_calls: vec![],
+        }],
+        tools: vec![orcinus_llm::ToolDefinition {
+            name: "ping".into(),
+            description: "Ping".into(),
+            input_schema: serde_json::json!({"type":"object"}),
+        }],
+        max_tokens: Some(64),
+        temperature: Some(0.0),
+        enable_vision: false,
+    };
+    let table = orcinus_llm::PriceTable::embedded_v1();
+
+    // Anthropic HTTP stream
+    let a_url = serve_once(include_str!("fixtures/anthropic_stream.sse")).await;
+    let anth = AnthropicAdapter::new(AdapterConfig {
+        api_key: Some(SecretString::from("sk-ant-test")),
+        base_url: a_url,
+        zdr_metadata: Some(meta_eu()),
+        allow_insecure_localhost: true,
+        extra_version_header: None,
+    })
+    .unwrap();
+    let _ = anth.capabilities();
+    let mut a_s = anth
+        .stream(req.clone(), CancellationToken::new())
+        .await
+        .unwrap();
+    while let Some(ev) = a_s.next().await {
+        ev.unwrap();
+    }
+    let _ = anth.usage_of(
+        &serde_json::json!({"usage":{"input_tokens":5,"output_tokens":3}}),
+        "claude-sonnet-4-5",
+        &table,
+    );
+    let _ = anth.limits_of(&http::HeaderMap::new());
+
+    // OpenAI HTTP stream
+    let o_url = serve_once(include_str!("fixtures/openai_stream.sse")).await;
+    let oai = OpenAiAdapter::new(AdapterConfig {
+        api_key: Some(SecretString::from("sk-oai-test")),
+        base_url: format!("{o_url}/v1"),
+        zdr_metadata: Some(meta_eu()),
+        allow_insecure_localhost: true,
+        extra_version_header: None,
+    })
+    .unwrap();
+    let _ = oai.capabilities();
+    let mut o_s = oai
+        .stream(req.clone(), CancellationToken::new())
+        .await
+        .unwrap();
+    while let Some(ev) = o_s.next().await {
+        ev.unwrap();
+    }
+    let _ = oai.usage_of(
+        &serde_json::json!({"usage":{"prompt_tokens":5,"completion_tokens":3}}),
+        "gpt-5-mini",
+        &table,
+    );
+    let _ = oai.limits_of(&http::HeaderMap::new());
+
+    // DeepSeek HTTP stream
+    let d_url = serve_once(include_str!("fixtures/deepseek_stream.sse")).await;
+    let dsk = DeepSeekAdapter::new(AdapterConfig {
+        api_key: Some(SecretString::from("sk-dsk-test")),
+        base_url: format!("{d_url}/v1"),
+        zdr_metadata: Some(meta_eu()),
+        allow_insecure_localhost: true,
+        extra_version_header: None,
+    })
+    .unwrap();
+    let _ = dsk.kind();
+    let _ = dsk.capabilities();
+    let _ = dsk.metadata();
+    let mut d_s = dsk.stream(req, CancellationToken::new()).await.unwrap();
+    while let Some(ev) = d_s.next().await {
+        ev.unwrap();
+    }
+    let _ = dsk.usage_of(
+        &serde_json::json!({"usage":{"prompt_tokens":5,"completion_tokens":3}}),
+        "deepseek-chat",
+        &table,
+    );
+    let _ = dsk.limits_of(&http::HeaderMap::new());
+}

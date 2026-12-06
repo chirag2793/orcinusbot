@@ -46,7 +46,7 @@ tracing.workspace = true
 uuid.workspace = true
 
 [dev-dependencies]
-orcinus-guest = { path = "../orcinus-guest" }
+orcinus-guest.workspace = true
 proptest.workspace = true
 rcgen.workspace = true
 tempfile.workspace = true

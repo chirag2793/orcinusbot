@@ -540,3 +540,150 @@ async fn non_idempotent_in_flight_step_pauses_in_needs_attention() {
         RunState::NeedsAttention
     );
 }
+
+#[tokio::test]
+async fn soak_50_concurrent_runs_on_fake_provider_completes_without_leaks() {
+    let soak_secs: u64 = std::env::var("ORCINUS_SOAK_SECS")
+        .ok()
+        .and_then(|s| s.parse().ok())
+        .unwrap_or(0);
+    let dir = tempfile::tempdir().unwrap();
+    let store = Arc::new(
+        SqliteStore::open(SqliteStoreConfig {
+            db_path: dir.path().join("soak50.db"),
+            key_source: SqliteKeySource::RawKey(Zeroizing::new([0x59u8; 32])),
+            audit_kek: Some([0x69u8; 32]),
+            max_connections: 8,
+        })
+        .await
+        .unwrap(),
+    );
+    store.migrate().await.unwrap();
+    sqlx::query("PRAGMA synchronous = OFF;")
+        .execute(store.pool())
+        .await
+        .unwrap();
+    let org = orcinus_core::LOCAL_ORG_ID;
+    store.ensure_org(org, OrgResidency::Other).await.unwrap();
+    let scope = store.scope(org).await.unwrap();
+    let now = Utc::now();
+    let owner = SubjectId::new();
+    let bot_id = Uuid::new_v4();
+    scope
+        .bots()
+        .upsert(BotRecord {
+            id: bot_id,
+            org_id: org,
+            name: "soak-bot".into(),
+            owner_subject: owner,
+            config: serde_json::json!({}),
+            state: BotState::Active,
+            created_at: now,
+            updated_at: now,
+        })
+        .await
+        .unwrap();
+    let sess_id = Uuid::new_v4();
+    scope
+        .sessions()
+        .create(SessionRecord {
+            id: sess_id,
+            org_id: org,
+            bot_id,
+            subject_id: owner,
+            title: Some("Soak 50".into()),
+            created_at: now,
+        })
+        .await
+        .unwrap();
+    let msg_enc = scope.seal_interim(b"soak prompt").unwrap();
+    scope
+        .messages()
+        .append(
+            sess_id,
+            owner,
+            MessageRole::User,
+            msg_enc,
+            "interim-v1",
+            false,
+        )
+        .await
+        .unwrap();
+
+    let deadline = tokio::time::Instant::now() + Duration::from_secs(soak_secs);
+    let mut wave = 0usize;
+    loop {
+        wave += 1;
+        let mut tasks = Vec::with_capacity(50);
+        for w in 0..50 {
+            let store_c = Arc::clone(&store);
+            tasks.push(tokio::spawn(async move {
+                let s = store_c.scope(org).await.unwrap();
+                let run_id = Uuid::new_v4();
+                s.runs()
+                    .create(RunRecord {
+                        id: run_id,
+                        org_id: org,
+                        session_id: sess_id,
+                        bot_id,
+                        state: RunState::Queued,
+                        claimed_by: None,
+                        claim_expires_at: None,
+                        tainted: false,
+                        created_at: Utc::now(),
+                        finished_at: None,
+                    })
+                    .await
+                    .unwrap();
+                let provider = FakeProvider::new(Some(ProviderZdrMetadata {
+                    region: Region::EuCentral1,
+                    zdr_status: ZdrStatus::PlatformManagedZdr,
+                }));
+                provider
+                    .push_response(FakeResponse::Stream {
+                        deltas: vec![
+                            Delta::Text(format!("soak wave {wave} worker {w}")),
+                            Delta::Done(FinishReason::Stop),
+                        ],
+                        per_delta_delay: Duration::from_millis(0),
+                    })
+                    .await;
+                let tools = ChaosToolExecutor {
+                    ledger: Arc::new(ChaosEffectLedger::default()),
+                };
+                let cfg = RunConfig {
+                    worker_id: format!("soak-{wave}-{w}"),
+                    provider_ctx: ProviderCallContext {
+                        org_residency: OrgResidency::Other,
+                        waiver: None,
+                        now: Utc::now(),
+                    },
+                    model: "fake-model".into(),
+                    system_prompt: None,
+                    max_steps: 2,
+                    sandbox_id: None,
+                };
+                let st = execute_or_resume_run(
+                    s.as_ref(),
+                    &provider,
+                    &tools,
+                    run_id,
+                    &cfg,
+                    &PriceTable::embedded_v1(),
+                    None,
+                    CancellationToken::new(),
+                )
+                .await
+                .unwrap();
+                assert_eq!(st, RunState::Completed);
+            }));
+        }
+        for t in tasks {
+            t.await.unwrap();
+        }
+        if tokio::time::Instant::now() >= deadline {
+            break;
+        }
+    }
+    assert!(wave >= 1);
+}

@@ -11,7 +11,9 @@ use axum::{Json, Router};
 use chrono::Utc;
 use futures_util::{SinkExt, StreamExt};
 use hmac::{Hmac, Mac};
-use orcinus_core::{ActorId, Edition, OrgId, OrgResidency, ProviderZdrMetadata, SandboxId, SubjectId};
+use orcinus_core::{
+    ActorId, Edition, OrgId, OrgResidency, ProviderZdrMetadata, SandboxId, SubjectId,
+};
 use orcinus_llm::{
     CompletionRequest, DeltaStream, LabelledFigure, LlmError, LlmProvider, PriceTable,
     ProviderCallContext, ProviderCapabilities, ProviderKind, TokenUsage, ToolCall, ToolDefinition,
@@ -408,7 +410,12 @@ pub fn build_default_server_router(store: Arc<dyn Store>, edition: Edition) -> R
                 .filter(|s| !s.is_empty())
                 .collect()
         })
-        .unwrap_or_else(|_| vec!["http://127.0.0.1:8080".into(), "http://127.0.0.1:8081".into()]);
+        .unwrap_or_else(|_| {
+            vec![
+                "http://127.0.0.1:8080".into(),
+                "http://127.0.0.1:8081".into(),
+            ]
+        });
 
     build_api_router(ApiState {
         store,
@@ -516,7 +523,11 @@ async fn create_bot(
     } else {
         req.config
     };
-    if let Some(model) = req.model.as_deref().map(str::trim).filter(|m| !m.is_empty())
+    if let Some(model) = req
+        .model
+        .as_deref()
+        .map(str::trim)
+        .filter(|m| !m.is_empty())
         && let Some(obj) = config.as_object_mut()
     {
         obj.insert("model".into(), json!(model));
@@ -609,7 +620,9 @@ async fn create_session(
         .await?
         .ok_or_else(|| ApiError::not_found("bot not found"))?;
     if bot.state == BotState::Deleting {
-        return Err(ApiError::bad_request("cannot create session on deleting bot"));
+        return Err(ApiError::bad_request(
+            "cannot create session on deleting bot",
+        ));
     }
     let session = SessionRecord {
         id: Uuid::new_v4(),
@@ -620,7 +633,13 @@ async fn create_session(
         created_at: Utc::now(),
     };
     scope.sessions().create(session.clone()).await?;
-    append_audit(&*scope, &principal, "session.create", &session.id.to_string()).await?;
+    append_audit(
+        &*scope,
+        &principal,
+        "session.create",
+        &session.id.to_string(),
+    )
+    .await?;
     Ok((StatusCode::CREATED, Json(session)))
 }
 
@@ -663,7 +682,9 @@ async fn start_session_run(
     model: &str,
 ) -> Result<PostMessageResp, ApiError> {
     if model.trim().is_empty() {
-        return Err(ApiError::bad_request("explicit non-empty model is required"));
+        return Err(ApiError::bad_request(
+            "explicit non-empty model is required",
+        ));
     }
     let content_enc = scope
         .seal_interim(content.as_bytes())
@@ -892,7 +913,9 @@ async fn acquire_lease(
         principal.subject_id,
         ActorId(principal.subject_id.0),
         Utc::now(),
-        req.ttl_secs.unwrap_or(DEFAULT_LEASE_TTL_SECS).clamp(5, 3600),
+        req.ttl_secs
+            .unwrap_or(DEFAULT_LEASE_TTL_SECS)
+            .clamp(5, 3600),
     )
     .await?;
     publish_lease_state(&state, &*scope, sandbox_id, Some(&lease)).await;
@@ -908,12 +931,14 @@ async fn release_lease(
     let (principal, scope) = authenticate(&state, &headers).await?;
     let lease_id = match query.lease_id {
         Some(id) => id,
-        None => scope
-            .leases()
-            .active_for_sandbox(SandboxId(sandbox_id), Utc::now())
-            .await?
-            .ok_or_else(|| ApiError::not_found("no active control lease for sandbox"))?
-            .id,
+        None => {
+            scope
+                .leases()
+                .active_for_sandbox(SandboxId(sandbox_id), Utc::now())
+                .await?
+                .ok_or_else(|| ApiError::not_found("no active control lease for sandbox"))?
+                .id
+        }
     };
     let released = ControlLeaseService::release(
         &*scope,
@@ -962,10 +987,7 @@ impl LeaseAuthorizer for StoreLeaseAuthorizer {
     }
 }
 
-async fn authenticate_ws(
-    state: &ApiState,
-    headers: &HeaderMap,
-) -> Result<AuthPrincipal, ApiError> {
+async fn authenticate_ws(state: &ApiState, headers: &HeaderMap) -> Result<AuthPrincipal, ApiError> {
     if !origin_allowed(headers.get(header::ORIGIN), &state.allowed_origins) {
         return Err(ApiError::forbidden("origin not permitted"));
     }
@@ -1036,17 +1058,19 @@ async fn handle_sandbox_stream(
                 let reply = match parsed {
                     Ok(StreamClientMessage::Close) => break,
                     Ok(StreamClientMessage::Ping) => StreamServerMessage::Pong,
-                    Ok(client_msg) => match gw.authorize_input(sandbox_id, &mode, &client_msg).await {
-                        Ok(()) => match client_msg {
-                            StreamClientMessage::TerminalInput { session_id, data } => {
-                                StreamServerMessage::TerminalOutput { session_id, data }
-                            }
-                            _ => StreamServerMessage::Pong,
-                        },
-                        Err(e) => StreamServerMessage::Error {
-                            message: e.to_string(),
-                        },
-                    },
+                    Ok(client_msg) => {
+                        match gw.authorize_input(sandbox_id, &mode, &client_msg).await {
+                            Ok(()) => match client_msg {
+                                StreamClientMessage::TerminalInput { session_id, data } => {
+                                    StreamServerMessage::TerminalOutput { session_id, data }
+                                }
+                                _ => StreamServerMessage::Pong,
+                            },
+                            Err(e) => StreamServerMessage::Error {
+                                message: e.to_string(),
+                            },
+                        }
+                    }
                     Err(e) => StreamServerMessage::Error {
                         message: format!("invalid stream frame: {e}"),
                     },
@@ -1068,9 +1092,11 @@ fn origin_allowed(origin_hdr: Option<&HeaderValue>, allowed: &[String]) -> bool 
         return false;
     };
     let normalized = val.trim().trim_end_matches('/');
-    allowed
-        .iter()
-        .any(|a| a.trim().trim_end_matches('/').eq_ignore_ascii_case(normalized))
+    allowed.iter().any(|a| {
+        a.trim()
+            .trim_end_matches('/')
+            .eq_ignore_ascii_case(normalized)
+    })
 }
 
 async fn ws_upgrade(

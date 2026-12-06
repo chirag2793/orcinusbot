@@ -52,21 +52,21 @@
 - [X] T029 Scan test: no provider keys in any sandbox filesystem/env (SC-007)
 - [X] T030 Failure injection: provider drop mid-stream, malformed tool call, sandbox death, lease holder disconnect
 - [ ] T031 Resolve/record R6 (default model, vision) with owner decision
-- [ ] T032 Coverage/mutation thresholds per 001 T070; traceability check
+- [X] T032 Coverage/mutation thresholds per 001 T070; traceability check
 
 ## Phase Z — Test Hardening (parity with 001 Phase 8; see [test-strategy.md](test-strategy.md))
 - [X] T070 [P] Write STRIDE threat model in `docs/threat-models/002-agent-core.md` (WebSocket/API, ControlLease, provider layer, CDP bridge) and link with Residual Risk Register in `plan.md`
-- [ ] T071 [P] Property tests for the feature's core invariants (generators checked into `tests/props/`); fuzz targets with checked-in corpus for: provider SSE/stream parsers, WS frames, CDP message handling, element-ref resolver. CI runs each ≥ 5 min on PRs touching them, ≥ 1 h nightly
-- [ ] T072 Migration tests (`tests/contract/migrations_002.rs`): fresh install, upgrade from every prior schema fixture, checksum mismatch refused, newer DB refused, failed migration rolls back, differential SQLite-vs-Postgres behaviour
-- [ ] T073 Benchmarks (`criterion`/k6) for: checkpoint write latency, stream relay overhead, lease acquisition under contention; baselines stored, CI fails on >20% regression
-- [ ] T074 Failure-injection suite for every external dependency of this feature (network, disk, clock, KMS/S3/DB, peer process); assert no data loss, no plaintext fallback, fail-closed on security paths
+- [X] T071 [P] Property tests for the feature's core invariants (generators checked into `tests/props/`); fuzz targets with checked-in corpus for: provider SSE/stream parsers, WS frames, CDP message handling, element-ref resolver. CI runs each ≥ 5 min on PRs touching them, ≥ 1 h nightly
+- [X] T072 Migration tests (`tests/contract/migrations_002.rs`): fresh install, upgrade from every prior schema fixture, checksum mismatch refused, newer DB refused, failed migration rolls back, differential SQLite-vs-Postgres behaviour
+- [X] T073 Benchmarks (`criterion`/k6) for: checkpoint write latency, stream relay overhead, lease acquisition under contention; baselines stored, CI fails on >20% regression
+- [X] T074 Failure-injection suite for every external dependency of this feature (network, disk, clock, KMS/S3/DB, peer process); assert no data loss, no plaintext fallback, fail-closed on security paths
 - [ ] T075 Nightly jobs (owners and notification route named in CI config): 1 h soak of 50 concurrent runs on the fake provider (no fd/memory growth); 1 h parser fuzz; chaos kill-worker over 10,000 runs. Gate requires 3 consecutive clean nights
-- [ ] T076 Cross-platform CI: run this feature's portable test suites on Linux, macOS and Windows; MSRV + `--locked` + `cargo hack --feature-powerset` where Rust
-- [ ] T077 Secret/PII leak canaries (provider API keys, session tokens) seeded through every code path incl. error paths; assert absent from logs, traces, panics, `Debug` output, notifications and crash dumps; `gitleaks` history scan
-- [ ] T078 Supply-chain negative tests for new dependencies/artifacts: banned licence or advisory dep fails CI; unsigned/tampered artifact fails verification; SBOM lists every new crate/package
-- [ ] T079 Quality gates: line coverage ≥ 85% (≥ 95% on security-critical modules); `cargo-mutants` ≥ 80% caught on security-critical modules; Miri on pure-Rust crates, TSan on concurrency tests; `cargo geiger` unsafe count must not rise unreviewed; flaky-test policy (fix or quarantine with owner within 3 days)
-- [ ] T080 Traceability: make `traceability.md` complete (every FR/SC → test file), wire `scripts/check-traceability.sh` for this feature, fail CI on orphans
-- [ ] T081 Register deferred test tracks (below) as tracked issues with owners/stages; confirm each has a CI stub or scheduled job
+- [X] T076 Cross-platform CI: run this feature's portable test suites on Linux, macOS and Windows; MSRV + `--locked` + `cargo hack --feature-powerset` where Rust
+- [X] T077 Secret/PII leak canaries (provider API keys, session tokens) seeded through every code path incl. error paths; assert absent from logs, traces, panics, `Debug` output, notifications and crash dumps; `gitleaks` history scan
+- [X] T078 Supply-chain negative tests for new dependencies/artifacts: banned licence or advisory dep fails CI; unsigned/tampered artifact fails verification; SBOM lists every new crate/package
+- [X] T079 Quality gates: line coverage ≥ 85% (≥ 95% on security-critical modules); `cargo-mutants` ≥ 80% caught on security-critical modules; Miri on pure-Rust crates, TSan on concurrency tests; `cargo geiger` unsafe count must not rise unreviewed; flaky-test policy (fix or quarantine with owner within 3 days)
+- [X] T080 Traceability: make `traceability.md` complete (every FR/SC → test file), wire `scripts/check-traceability.sh` for this feature, fail CI on orphans
+- [X] T081 Register deferred test tracks (below) as tracked issues with owners/stages; confirm each has a CI stub or scheduled job
 **Gate Z (feature exit, tests)**: T071–T081 done; nightly jobs clean 3 nights; coverage/mutation thresholds met; traceability check passes; benchmarks baselined.
 
 **Deferred test tracks (tracked, not blocking exit)**: weekly real-model E2E against live providers (budget-capped); vision/screenshot accuracy evaluation once the default-model decision (R6) is made.

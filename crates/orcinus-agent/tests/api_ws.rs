@@ -5,19 +5,24 @@ use std::time::Duration;
 use async_trait::async_trait;
 use futures_util::{SinkExt, StreamExt};
 use orcinus_agent::{
-    ApiState, AuthPrincipal, StaticTokenVerifier, ToolExecutor, ToolOutput, WsHub, build_api_router,
-    openapi_spec,
+    ApiState, AuthPrincipal, StaticTokenVerifier, ToolExecutor, ToolOutput, WsHub,
+    build_api_router, openapi_spec,
 };
-use orcinus_core::{Edition, OrgId, OrgResidency, ProviderZdrMetadata, Region, SubjectId, ZdrStatus};
-use orcinus_llm::{Delta, FakeProvider, FakeResponse, FinishReason, PriceTable, ProviderKind, TokenUsage, ToolCall, ToolDefinition};
+use orcinus_core::{
+    Edition, OrgId, OrgResidency, ProviderZdrMetadata, Region, SubjectId, ZdrStatus,
+};
+use orcinus_llm::{
+    Delta, FakeProvider, FakeResponse, FinishReason, PriceTable, ProviderKind, TokenUsage,
+    ToolCall, ToolDefinition,
+};
 use orcinus_store::{BotRecord, RunState, Store};
 use orcinus_store_sqlite::{SqliteKeySource, SqliteStore, SqliteStoreConfig};
 use reqwest::Client;
 use serde_json::json;
 use tokio::net::TcpListener;
 use tokio::sync::Mutex;
-use tokio_tungstenite::tungstenite::client::IntoClientRequest;
 use tokio_tungstenite::tungstenite::Message as WsMsg;
+use tokio_tungstenite::tungstenite::client::IntoClientRequest;
 use uuid::Uuid;
 use zeroize::Zeroizing;
 
@@ -37,7 +42,11 @@ impl ToolExecutor for FakeToolExec {
         name == "web_open"
     }
 
-    async fn execute(&self, call: &ToolCall, _idempotency_key: &str) -> Result<ToolOutput, orcinus_agent::AgentError> {
+    async fn execute(
+        &self,
+        call: &ToolCall,
+        _idempotency_key: &str,
+    ) -> Result<ToolOutput, orcinus_agent::AgentError> {
         Ok(ToolOutput {
             summary: format!("opened {} cleanly", redact_check(&call.arguments_json)),
             raw_json: json!({"title":"Example Domain"}),
@@ -210,7 +219,9 @@ async fn rest_bots_sessions_messages_runs_usage_and_openapi_work() {
                 },
                 Delta::ToolCallArgsDelta {
                     index: 0,
-                    json_fragment: "{\"url\":\"https://example.org\",\"api_key\":\"sk-rest-canary-secret\"}".into(),
+                    json_fragment:
+                        "{\"url\":\"https://example.org\",\"api_key\":\"sk-rest-canary-secret\"}"
+                            .into(),
                 },
                 Delta::Usage(TokenUsage {
                     input_tokens: 15,
@@ -282,7 +293,10 @@ async fn rest_bots_sessions_messages_runs_usage_and_openapi_work() {
         .json()
         .await
         .unwrap();
-    assert!(msgs.iter().any(|m| m.content.contains("Example Domain summary text.")));
+    assert!(
+        msgs.iter()
+            .any(|m| m.content.contains("Example Domain summary text."))
+    );
 
     let usage: Vec<orcinus_store::UsageRecord> = client
         .get(format!("{}/v1/usage", h.base_url))
@@ -305,6 +319,42 @@ async fn rest_bots_sessions_messages_runs_usage_and_openapi_work() {
         .unwrap();
     assert_eq!(del_resp.status().as_u16(), 204);
 
+    // Additional API validation, cancellation, and default server router checks
+    let empty_bot = client
+        .post(format!("{}/v1/bots", h.base_url))
+        .bearer_auth(&h.token)
+        .json(&json!({"name":"   ","config":{}}))
+        .send()
+        .await
+        .unwrap();
+    assert_eq!(empty_bot.status().as_u16(), 400);
+
+    let missing_bot = client
+        .get(format!("{}/v1/bots/{}", h.base_url, Uuid::new_v4()))
+        .bearer_auth(&h.token)
+        .send()
+        .await
+        .unwrap();
+    assert_eq!(missing_bot.status().as_u16(), 404);
+
+    let cancel_resp = client
+        .post(format!("{}/v1/runs/{}/cancel", h.base_url, final_run.id))
+        .bearer_auth(&h.token)
+        .send()
+        .await
+        .unwrap();
+    assert_eq!(cancel_resp.status().as_u16(), 200);
+
+    let healthz = client
+        .get(format!("{}/healthz", h.base_url))
+        .send()
+        .await
+        .unwrap();
+    assert_eq!(healthz.status().as_u16(), 200);
+
+    let _default_router =
+        orcinus_agent::build_default_server_router(h.store.clone(), Edition::Local);
+
     let scope = h.store.scope(h.org_id).await.unwrap();
     let audit_rows = scope.audit().list_from(1).await.unwrap();
     assert!(audit_rows.len() >= 2);
@@ -319,9 +369,10 @@ async fn ws_rejects_bad_origin_auth_and_replays_exact_missed_events() {
     bad_origin_req
         .headers_mut()
         .insert("Origin", "https://evil.attacker".parse().unwrap());
-    bad_origin_req
-        .headers_mut()
-        .insert("Authorization", format!("Bearer {}", h.token).parse().unwrap());
+    bad_origin_req.headers_mut().insert(
+        "Authorization",
+        format!("Bearer {}", h.token).parse().unwrap(),
+    );
     let err = tokio_tungstenite::connect_async(bad_origin_req)
         .await
         .expect_err("disallowed origin must be rejected");
@@ -381,8 +432,10 @@ async fn ws_rejects_bad_origin_auth_and_replays_exact_missed_events() {
     let mut req = h.ws_url.as_str().into_client_request().unwrap();
     req.headers_mut()
         .insert("Origin", "https://app.orcinus.local".parse().unwrap());
-    req.headers_mut()
-        .insert("Authorization", format!("Bearer {}", h.token).parse().unwrap());
+    req.headers_mut().insert(
+        "Authorization",
+        format!("Bearer {}", h.token).parse().unwrap(),
+    );
     let (mut ws_stream, _) = tokio_tungstenite::connect_async(req).await.unwrap();
 
     ws_stream
@@ -417,7 +470,10 @@ async fn ws_rejects_bad_origin_auth_and_replays_exact_missed_events() {
                 "WS event leaked tool secret canary: {txt}"
             );
             let v: serde_json::Value = serde_json::from_str(&txt).unwrap();
-            let is_done = v.get("run_state").and_then(|r| r.get("state")).and_then(|s| s.as_str())
+            let is_done = v
+                .get("run_state")
+                .and_then(|r| r.get("state"))
+                .and_then(|s| s.as_str())
                 == Some("completed");
             received.push(v);
             if is_done {
@@ -425,7 +481,10 @@ async fn ws_rejects_bad_origin_auth_and_replays_exact_missed_events() {
             }
         }
     }
-    assert!(received.len() >= 3, "expected streamed events, got {received:?}");
+    assert!(
+        received.len() >= 3,
+        "expected streamed events, got {received:?}"
+    );
 
     // Verify strictly monotonic event_seq
     let seqs: Vec<u64> = received
@@ -440,8 +499,10 @@ async fn ws_rejects_bad_origin_auth_and_replays_exact_missed_events() {
     let mut req2 = h.ws_url.as_str().into_client_request().unwrap();
     req2.headers_mut()
         .insert("Origin", "https://app.orcinus.local".parse().unwrap());
-    req2.headers_mut()
-        .insert("Authorization", format!("Bearer {}", h.token).parse().unwrap());
+    req2.headers_mut().insert(
+        "Authorization",
+        format!("Bearer {}", h.token).parse().unwrap(),
+    );
     let (mut ws2, _) = tokio_tungstenite::connect_async(req2).await.unwrap();
     ws2.send(WsMsg::Text(
         json!({"type":"subscribe","session_id":sess.id,"last_seq":pivot})
@@ -509,7 +570,10 @@ async fn ws_hub_handles_slow_subscriber_backpressure_without_blocking() {
     // Slow subscriber gets Lagged or latest buffered item without blocking publishers
     let first = rx.recv().await;
     assert!(
-        matches!(first, Err(tokio::sync::broadcast::error::RecvError::Lagged(_)) | Ok(_)),
+        matches!(
+            first,
+            Err(tokio::sync::broadcast::error::RecvError::Lagged(_)) | Ok(_)
+        ),
         "expected bounded channel behavior, got {first:?}"
     );
     let missed = hub.replay_since(session_id, 0).await;

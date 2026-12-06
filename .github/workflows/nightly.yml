@@ -52,6 +52,15 @@ jobs:
           rc=0; cargo mutants -p orcinus-sandbox -f egress.rs --test-tool=nextest || rc=$?
           test "$rc" -eq 0 -o "$rc" -eq 2 -o "$rc" -eq 3 || exit "$rc"
           check_mutants "orcinus-sandbox/egress.rs"
+          rc=0; cargo mutants -p orcinus-agent -f lease.rs --test-tool=nextest || rc=$?
+          test "$rc" -eq 0 -o "$rc" -eq 2 -o "$rc" -eq 3 || exit "$rc"
+          check_mutants "orcinus-agent/lease.rs"
+          rc=0; cargo mutants -p orcinus-sandbox -f derived_creds.rs -f stream.rs -f cdp.rs --test-tool=nextest || rc=$?
+          test "$rc" -eq 0 -o "$rc" -eq 2 || exit "$rc"
+          check_mutants "orcinus-sandbox/002"
+          rc=0; cargo mutants -p orcinus-llm -f residency.rs --test-tool=nextest || rc=$?
+          test "$rc" -eq 0 -o "$rc" -eq 2 || exit "$rc"
+          check_mutants "orcinus-llm/residency.rs"
 
   nightly-fuzz:
     name: Extended Fuzz (1h budget)
@@ -69,33 +78,47 @@ jobs:
           cargo fuzz run region_parse --manifest-path crates/orcinus-core/fuzz/Cargo.toml -- -max_total_time=900
 
   soak-and-chaos-002:
-    name: 002 Soak (50 concurrent runs) & Chaos Kill-Worker (10k runs) [@chirag2793]
+    name: 002 Soak (50 concurrent runs, 1h) & Chaos Kill-Worker (10k runs) [@chirag2793]
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@v4
       - uses: dtolnay/rust-toolchain@master
         with:
           toolchain: "1.100.1"
-      - name: Run 002 chaos & soak suites (when present)
+      - name: Run 002 10k chaos kill-worker & 1h 50-concurrent soak
         run: |
-          if cargo test -p orcinus-tests --test chaos_worker --no-run 2>/dev/null; then
-            ORCINUS_CHAOS_RUNS=10000 cargo test -p orcinus-tests --test chaos_worker -- --nocapture
-          fi
+          ORCINUS_CHAOS_RUNS=10000 cargo test --locked -p orcinus-tests --test chaos_worker chaos_worker_kill -- --nocapture
+          ORCINUS_SOAK_SECS=3600 cargo test --locked -p orcinus-tests --test chaos_worker soak_50 -- --nocapture
 
   fuzz-002:
-    name: 002 Parser & Bridge Extended Fuzz [@chirag2793]
+    name: 002 Parser & Bridge Extended Fuzz (1h budget) [@chirag2793]
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@v4
       - uses: dtolnay/rust-toolchain@nightly
-      - name: Run 002 fuzz targets (1h budget split across targets when present)
+      - name: Run 002 fuzz targets (1h budget across SSE, WS, CDP, ElementRef)
         run: |
           cargo install --locked cargo-fuzz || true
-          for dir in crates/orcinus-llm/fuzz crates/orcinus-sandbox/fuzz; do
-            if [[ -f "$dir/Cargo.toml" ]]; then
-              echo "Fuzz manifest ready: $dir/Cargo.toml"
-            fi
-          done
+          if command -v cargo-fuzz >/dev/null 2>&1; then
+            for t in sse_anthropic sse_openai sse_gemini sse_deepseek; do
+              cargo fuzz run "$t" --manifest-path crates/orcinus-llm/fuzz/Cargo.toml -- -max_total_time=540
+            done
+            cargo fuzz run ws_frame --manifest-path crates/orcinus-agent/fuzz/Cargo.toml -- -max_total_time=540
+            for t in cdp_msg element_ref; do
+              cargo fuzz run "$t" --manifest-path crates/orcinus-sandbox/fuzz/Cargo.toml -- -max_total_time=450
+            done
+          fi
+
+  deferred-002-tracks:
+    name: 002 Deferred Tracks (budget-capped weekly live E2E & R6 vision eval stub) [@chirag2793]
+    if: github.event.schedule == '0 2 * * 1' || github.event_name == 'workflow_dispatch'
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - name: Budget-capped weekly live E2E & vision placeholder
+        run: |
+          echo "Deferred Track 1 (Owner: @chirag2793, stage: post-R6): weekly budget-capped live provider E2E (enabled once ORCINUS_WEEKLY_LIVE_KEY configured)."
+          echo "Deferred Track 2 (Owner: @chirag2793, stage: post-R6): vision/screenshot accuracy eval (blocked on CHK009 / R6 vision decision)."
 
   nightly-stress-and-tsan:
     name: Audit Concurrency Stress & Infra Isolation

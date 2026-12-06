@@ -91,6 +91,9 @@ pub fn build_tls13_client_config(ca_pem: &[u8]) -> Result<Arc<rustls::ClientConf
     let certs: Vec<CertificateDer<'static>> = CertificateDer::pem_slice_iter(ca_pem)
         .collect::<Result<Vec<_>, _>>()
         .map_err(|e| StreamError::TlsConfig(format!("invalid CA PEM: {e}")))?;
+    if certs.is_empty() {
+        return Err(StreamError::TlsConfig("no CA certificate found".into()));
+    }
     for c in certs {
         roots
             .add(c)
