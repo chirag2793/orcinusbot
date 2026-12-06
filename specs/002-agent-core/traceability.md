@@ -19,7 +19,7 @@ Read by `scripts/check-traceability.sh` (001 T069 pattern). Every FR/SC must lis
 | FR-011 | The sandbox terminal MUST be viewable; typing requires the lease. | T023 | `crates/orcinus-sandbox/tests/live_pty.rs`, `crates/orcinus-agent/tests/lease_props.rs` |
 | FR-012 | Idle suspend (layered timers), browser/tab caps and host admission control MUST be configurable and enforced. | T026 | `crates/orcinus-agent/tests/resource_caps.rs` |
 | FR-013 | Derived credentials MUST scope per-bot access to platform services without exposing LLM keys to sandboxes. | T027 | `crates/orcinus-sandbox/tests/cdp_refs.rs` |
-| FR-014 | LLM calls MUST run only in the control plane; sandboxes receive no provider keys (001 FR-028). | T010, T029 | `tests/security/store_security.rs` |
+| FR-014 | LLM calls MUST run only in the control plane; sandboxes receive no provider keys (001 FR-028). | T010, T029 | `tests/security/store_security.rs`, `tests/security/sandbox_no_keys_002.rs` |
 | FR-015 | All tool output MUST be tagged untrusted (taint metadata recorded now; enforcement arrives in 003). | T019 | `crates/orcinus-agent/tests/api_ws.rs`, `crates/orcinus-agent/tests/checkpoint_props.rs` |
 | FR-016 | Default model and vision support: [NEEDS CLARIFICATION: default model per provider and whether screenshot/visi | T031 | `tests/002/…` (name when written) |
 | FR-017 | Tests MUST be written first and map to this spec in a traceability matrix (Constitution X); parsers of provide | T004, T032 | `crates/orcinus-llm/fuzz/fuzz_targets/`, `crates/orcinus-agent/fuzz/fuzz_targets/ws_frame.rs`, `crates/orcinus-agent/tests/api_ws.rs` |
@@ -28,13 +28,13 @@ Read by `scripts/check-traceability.sh` (001 T069 pattern). Every FR/SC must lis
 
 | Req | Summary | Tasks | Planned test location |
 | --- | --- | --- | --- |
-| SC-001 | S1 exit scenario passes on hosted and local models: bot opens a site and returns a summary. | T028, T015, T020, T005, T004/T016, T024, T029 | `tests/002/…` (name when written) |
+| SC-001 | S1 exit scenario passes on hosted and local models: bot opens a site and returns a summary. | T028, T015, T020, T005, T004/T016, T024, T029 | `tests/integration/s1_agent_exit.rs` |
 | SC-002 | Killing a worker at any step (property/chaos test over 1,000 runs) never duplicates a completed side effect an | T011–T015 | `tests/chaos/worker_kill.rs`, `crates/orcinus-agent/tests/checkpoint_props.rs` |
 | SC-003 | Lease exclusivity holds under 100 concurrent contenders with zero double grants. | T020, T021 | `crates/orcinus-agent/tests/lease_props.rs` |
 | SC-004 | 100% of usage figures in API responses carry a label. | T005 | `crates/orcinus-llm/tests/pricing_usage.rs` |
-| SC-005 | Streaming first token reaches the client ≤ 500 ms after provider first token (p95, excluding provider latency) | see tasks.md Traceability | `tests/002/…` (name when written) |
+| SC-005 | Streaming first token reaches the client ≤ 500 ms after provider first token (p95, excluding provider latency) | T016, T018, T028 | `tests/integration/s1_agent_exit.rs` |
 | SC-006 | Stale or foreign element refs are rejected in 100% of test cases. | T024, T025 | `crates/orcinus-sandbox/tests/cdp_refs.rs` |
-| SC-007 | Zero provider keys present in any sandbox filesystem/environment (scan test). | see tasks.md Traceability | `tests/002/…` (name when written) |
+| SC-007 | Zero provider keys present in any sandbox filesystem/environment (scan test). | T010, T029 | `tests/security/sandbox_no_keys_002.rs`, `tests/security/store_security.rs` |
 
 ## Added by Phase Z (test hardening)
 Tasks T071–T081 apply cross-cutting to all rows: fuzz/property (T071), migrations (T072), performance (T073), failure injection (T074), nightly (T075), cross-platform (T076), leak canaries (T077), supply chain (T078), quality gates (T079), traceability (T080), deferred tracks (T081).

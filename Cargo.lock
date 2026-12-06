@@ -2211,6 +2211,7 @@ dependencies = [
  "regex",
  "rustls",
  "serde",
+ "serde_json",
  "sha2",
  "subtle",
  "tempfile",
@@ -2292,7 +2293,9 @@ name = "orcinus-tests"
 version = "0.1.0"
 dependencies = [
  "async-trait",
+ "axum",
  "chrono",
+ "futures-util",
  "hex",
  "orcinus-agent",
  "orcinus-core",
@@ -2304,6 +2307,7 @@ dependencies = [
  "orcinus-store-sqlite",
  "rand 0.8.8",
  "rcgen",
+ "reqwest",
  "rustls",
  "secrecy",
  "serde_json",
@@ -2312,6 +2316,7 @@ dependencies = [
  "testcontainers",
  "tokio",
  "tokio-rustls",
+ "tokio-tungstenite 0.30.0",
  "tokio-util",
  "tracing",
  "tracing-subscriber",

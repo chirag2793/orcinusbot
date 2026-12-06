@@ -48,9 +48,9 @@
 - **Gate F**: SC-006 met.
 
 ## Phase G — Exit & hardening
-- [ ] T028 S1 exit scenario on hosted-fake and local-model (Docker) — SC-001
-- [ ] T029 Scan test: no provider keys in any sandbox filesystem/env (SC-007)
-- [ ] T030 Failure injection: provider drop mid-stream, malformed tool call, sandbox death, lease holder disconnect
+- [X] T028 S1 exit scenario on hosted-fake and local-model (Docker) — SC-001
+- [X] T029 Scan test: no provider keys in any sandbox filesystem/env (SC-007)
+- [X] T030 Failure injection: provider drop mid-stream, malformed tool call, sandbox death, lease holder disconnect
 - [ ] T031 Resolve/record R6 (default model, vision) with owner decision
 - [ ] T032 Coverage/mutation thresholds per 001 T070; traceability check
 
