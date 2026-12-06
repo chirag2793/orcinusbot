@@ -13,10 +13,10 @@ Read by `scripts/check-traceability.sh` (001 T069 pattern). Every FR/SC must lis
 | FR-005 | Every usage figure MUST carry a label: provider-reported, computed or estimated; price tables MUST be versione | T005 | `crates/orcinus-llm/tests/pricing_usage.rs` |
 | FR-006 | The agent loop MUST checkpoint after every step and resume from the last checkpoint on another worker; complet | T011–T015 | `crates/orcinus-agent/tests/checkpoint_props.rs`, `tests/chaos/worker_kill.rs` |
 | FR-007 | Chat MUST be available over REST and WebSocket with streaming, cancellation and reconnect-with-replay. | T016–T018 | `crates/orcinus-agent/tests/api_ws.rs` |
-| FR-008 | A `ControlLease` MUST ensure at most one controller per sandbox; taking it pauses the agent; all grants, relea | T020, T021 | `tests/002/…` (name when written) |
-| FR-009 | Live view MUST be available in view-only and control modes through an authenticated stream proxy; control requ | T022 | `tests/002/…` (name when written) |
+| FR-008 | A `ControlLease` MUST ensure at most one controller per sandbox; taking it pauses the agent; all grants, relea | T020, T021 | `crates/orcinus-agent/tests/lease_props.rs`, `tests/contract/{pg,sqlite}.rs` |
+| FR-009 | Live view MUST be available in view-only and control modes through an authenticated stream proxy; control requ | T022 | `crates/orcinus-sandbox/tests/live_pty.rs`, `crates/orcinus-agent/tests/lease_props.rs` |
 | FR-010 | CDP accessibility snapshots MUST expose element refs that are validated for page/frame/version before each act | T024, T025 | `tests/002/…` (name when written) |
-| FR-011 | The sandbox terminal MUST be viewable; typing requires the lease. | T023 | `tests/002/…` (name when written) |
+| FR-011 | The sandbox terminal MUST be viewable; typing requires the lease. | T023 | `crates/orcinus-sandbox/tests/live_pty.rs`, `crates/orcinus-agent/tests/lease_props.rs` |
 | FR-012 | Idle suspend (layered timers), browser/tab caps and host admission control MUST be configurable and enforced. | T026 | `tests/002/…` (name when written) |
 | FR-013 | Derived credentials MUST scope per-bot access to platform services without exposing LLM keys to sandboxes. | T027 | `tests/002/…` (name when written) |
 | FR-014 | LLM calls MUST run only in the control plane; sandboxes receive no provider keys (001 FR-028). | T010, T029 | `tests/security/store_security.rs` |
@@ -30,7 +30,7 @@ Read by `scripts/check-traceability.sh` (001 T069 pattern). Every FR/SC must lis
 | --- | --- | --- | --- |
 | SC-001 | S1 exit scenario passes on hosted and local models: bot opens a site and returns a summary. | T028, T015, T020, T005, T004/T016, T024, T029 | `tests/002/…` (name when written) |
 | SC-002 | Killing a worker at any step (property/chaos test over 1,000 runs) never duplicates a completed side effect an | T011–T015 | `tests/chaos/worker_kill.rs`, `crates/orcinus-agent/tests/checkpoint_props.rs` |
-| SC-003 | Lease exclusivity holds under 100 concurrent contenders with zero double grants. | see tasks.md Traceability | `tests/002/…` (name when written) |
+| SC-003 | Lease exclusivity holds under 100 concurrent contenders with zero double grants. | T020, T021 | `crates/orcinus-agent/tests/lease_props.rs` |
 | SC-004 | 100% of usage figures in API responses carry a label. | T005 | `crates/orcinus-llm/tests/pricing_usage.rs` |
 | SC-005 | Streaming first token reaches the client ≤ 500 ms after provider first token (p95, excluding provider latency) | see tasks.md Traceability | `tests/002/…` (name when written) |
 | SC-006 | Stale or foreign element refs are rejected in 100% of test cases. | see tasks.md Traceability | `tests/002/…` (name when written) |

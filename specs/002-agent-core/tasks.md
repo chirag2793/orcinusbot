@@ -34,10 +34,10 @@
 - **Gate D**: SC-001 on fake provider; reconnect replays exactly the missed events.
 
 ## Phase E — Lease, live view, terminal (US3)
-- [ ] T020 Tests: lease state machine property test (random interleavings), 100-contender exclusivity test
-- [ ] T021 `lease.rs` with heartbeat/expiry and audit entries; agent pause/resume on lease
-- [ ] T022 Stream gateway proxy (view-only vs control), auth, TLS 1.3
-- [ ] T023 [P] Guest PTY handler + terminal WS; typing requires lease
+- [X] T020 Tests: lease state machine property test (random interleavings), 100-contender exclusivity test
+- [X] T021 `lease.rs` with heartbeat/expiry and audit entries; agent pause/resume on lease
+- [X] T022 Stream gateway proxy (view-only vs control), auth, TLS 1.3
+- [X] T023 [P] Guest PTY handler + terminal WS; typing requires lease
 - **Gate E**: SC-003 met; human takes control and hands back in integration test.
 
 ## Phase F — Page understanding & resources (US5, US6)

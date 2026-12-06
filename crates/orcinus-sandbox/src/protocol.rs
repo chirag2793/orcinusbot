@@ -101,6 +101,33 @@ pub enum Message {
     ScreenshotResult {
         png: Vec<u8>,
     },
+    PtyOpen {
+        session_id: uuid::Uuid,
+        cols: u16,
+        rows: u16,
+    },
+    PtyOpened {
+        session_id: uuid::Uuid,
+    },
+    PtyInput {
+        session_id: uuid::Uuid,
+        data: Vec<u8>,
+    },
+    PtyResize {
+        session_id: uuid::Uuid,
+        cols: u16,
+        rows: u16,
+    },
+    PtyRead {
+        session_id: uuid::Uuid,
+    },
+    PtyOutput {
+        session_id: uuid::Uuid,
+        data: Vec<u8>,
+    },
+    PtyClose {
+        session_id: uuid::Uuid,
+    },
     Health,
     HealthResult(HealthResult),
     Telemetry {

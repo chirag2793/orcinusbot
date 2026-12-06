@@ -17,6 +17,9 @@ use orcinus_llm::{
     ProviderCallContext, ProviderCapabilities, ProviderKind, TokenUsage, ToolCall, ToolDefinition,
     UsageSummary,
 };
+use orcinus_sandbox::stream::{
+    LeaseAuthorizer, StreamClientMessage, StreamGateway, StreamMode, StreamServerMessage,
+};
 use orcinus_store::{
     BotRecord, BotState, ControlLeaseRecord, MessageRole, NewAudit, OrgScope, RunRecord, RunState,
     SessionRecord, Store, StoreError, UsageRecord,
@@ -257,6 +260,12 @@ pub fn openapi_spec() -> serde_json::Value {
                 "post": {"summary": "Acquire exclusive ControlLease"},
                 "delete": {"summary": "Release held ControlLease"}
             },
+            "/v1/sandboxes/{id}/stream": {
+                "get": {"summary": "Authenticated sandbox stream WS (view-only or lease control)"}
+            },
+            "/v1/sandboxes/{id}/terminal": {
+                "get": {"summary": "Authenticated sandbox terminal WS (typing requires ControlLease)"}
+            },
             "/v1/ws": {
                 "get": {"summary": "Authenticated WebSocket stream with monotonic replay"}
             }
@@ -285,6 +294,8 @@ pub fn build_api_router(state: ApiState) -> Router {
             "/v1/sandboxes/{id}/lease",
             post(acquire_lease).delete(release_lease),
         )
+        .route("/v1/sandboxes/{id}/stream", get(sandbox_stream_upgrade))
+        .route("/v1/sandboxes/{id}/terminal", get(sandbox_terminal_upgrade))
         .route("/v1/ws", get(ws_upgrade))
         .with_state(state)
 }
@@ -840,6 +851,34 @@ async fn list_usage(
     Ok(Json(rows))
 }
 
+async fn publish_lease_state(
+    state: &ApiState,
+    scope: &dyn OrgScope,
+    sandbox_id: Uuid,
+    lease: Option<&ControlLeaseRecord>,
+) {
+    let Ok(Some(sbx)) = scope.sandboxes().get(SandboxId(sandbox_id)).await else {
+        return;
+    };
+    let Ok(sessions) = scope.sessions().list_by_bot(sbx.bot_id, 50, 0).await else {
+        return;
+    };
+    for s in sessions {
+        let _ = state
+            .ws_hub
+            .publish(
+                s.id,
+                AgentEvent::LeaseState {
+                    sandbox_id,
+                    lease_id: lease.map(|l| l.id),
+                    holder_subject: lease.map(|l| l.holder_subject.0),
+                    expires_at: lease.map(|l| l.expires_at.to_rfc3339()),
+                },
+            )
+            .await;
+    }
+}
+
 async fn acquire_lease(
     State(state): State<ApiState>,
     headers: HeaderMap,
@@ -856,6 +895,7 @@ async fn acquire_lease(
         req.ttl_secs.unwrap_or(DEFAULT_LEASE_TTL_SECS).clamp(5, 3600),
     )
     .await?;
+    publish_lease_state(&state, &*scope, sandbox_id, Some(&lease)).await;
     Ok(Json(lease))
 }
 
@@ -888,7 +928,139 @@ async fn release_lease(
     if !released {
         return Err(ApiError::forbidden("lease not held by caller"));
     }
+    publish_lease_state(&state, &*scope, sandbox_id, None).await;
     Ok(StatusCode::NO_CONTENT)
+}
+
+#[derive(Debug, Deserialize)]
+struct SandboxStreamQuery {
+    #[serde(default)]
+    mode: String,
+    lease_id: Option<Uuid>,
+}
+
+struct StoreLeaseAuthorizer {
+    store: Arc<dyn Store>,
+    org_id: OrgId,
+}
+
+#[async_trait]
+impl LeaseAuthorizer for StoreLeaseAuthorizer {
+    async fn is_holder_active(
+        &self,
+        sandbox_id: SandboxId,
+        lease_id: Uuid,
+        holder_subject: SubjectId,
+    ) -> bool {
+        let Ok(scope) = self.store.scope(self.org_id).await else {
+            return false;
+        };
+        matches!(
+            ControlLeaseService::active_holder(&*scope, sandbox_id, Utc::now()).await,
+            Ok(Some(lease)) if lease.id == lease_id && lease.holder_subject == holder_subject
+        )
+    }
+}
+
+async fn authenticate_ws(
+    state: &ApiState,
+    headers: &HeaderMap,
+) -> Result<AuthPrincipal, ApiError> {
+    if !origin_allowed(headers.get(header::ORIGIN), &state.allowed_origins) {
+        return Err(ApiError::forbidden("origin not permitted"));
+    }
+    let (principal, _scope) = authenticate(state, headers).await?;
+    Ok(principal)
+}
+
+async fn sandbox_stream_upgrade(
+    State(state): State<ApiState>,
+    headers: HeaderMap,
+    Path(sandbox_id): Path<Uuid>,
+    Query(query): Query<SandboxStreamQuery>,
+    ws: WebSocketUpgrade,
+) -> Result<Response, ApiError> {
+    let principal = authenticate_ws(&state, &headers).await?;
+    let mode = if query.mode.eq_ignore_ascii_case("control") {
+        let lease_id = query
+            .lease_id
+            .ok_or_else(|| ApiError::bad_request("lease_id required for control stream"))?;
+        StreamMode::Control {
+            lease_id,
+            holder_subject: principal.subject_id,
+        }
+    } else {
+        StreamMode::ViewOnly
+    };
+    Ok(ws.on_upgrade(move |socket| {
+        handle_sandbox_stream(state, principal, SandboxId(sandbox_id), mode, socket)
+    }))
+}
+
+async fn sandbox_terminal_upgrade(
+    State(state): State<ApiState>,
+    headers: HeaderMap,
+    Path(sandbox_id): Path<Uuid>,
+    Query(query): Query<SandboxStreamQuery>,
+    ws: WebSocketUpgrade,
+) -> Result<Response, ApiError> {
+    let principal = authenticate_ws(&state, &headers).await?;
+    let mode = match query.lease_id {
+        Some(lease_id) => StreamMode::Control {
+            lease_id,
+            holder_subject: principal.subject_id,
+        },
+        None => StreamMode::ViewOnly,
+    };
+    Ok(ws.on_upgrade(move |socket| {
+        handle_sandbox_stream(state, principal, SandboxId(sandbox_id), mode, socket)
+    }))
+}
+
+async fn handle_sandbox_stream(
+    state: ApiState,
+    principal: AuthPrincipal,
+    sandbox_id: SandboxId,
+    mode: StreamMode,
+    socket: WebSocket,
+) {
+    let gw = StreamGateway::new(Arc::new(StoreLeaseAuthorizer {
+        store: Arc::clone(&state.store),
+        org_id: principal.org_id,
+    }));
+    let (mut sender, mut receiver) = socket.split();
+    while let Some(Ok(msg)) = receiver.next().await {
+        match msg {
+            AxumWsMsg::Text(txt) => {
+                let parsed: Result<StreamClientMessage, _> = serde_json::from_str(&txt);
+                let reply = match parsed {
+                    Ok(StreamClientMessage::Close) => break,
+                    Ok(StreamClientMessage::Ping) => StreamServerMessage::Pong,
+                    Ok(client_msg) => match gw.authorize_input(sandbox_id, &mode, &client_msg).await {
+                        Ok(()) => match client_msg {
+                            StreamClientMessage::TerminalInput { session_id, data } => {
+                                StreamServerMessage::TerminalOutput { session_id, data }
+                            }
+                            _ => StreamServerMessage::Pong,
+                        },
+                        Err(e) => StreamServerMessage::Error {
+                            message: e.to_string(),
+                        },
+                    },
+                    Err(e) => StreamServerMessage::Error {
+                        message: format!("invalid stream frame: {e}"),
+                    },
+                };
+                if let Ok(raw) = serde_json::to_string(&reply)
+                    && sender.send(AxumWsMsg::Text(raw.into())).await.is_err()
+                {
+                    break;
+                }
+            }
+            AxumWsMsg::Close(_) => break,
+            _ => {}
+        }
+    }
 }
 
 fn origin_allowed(origin_hdr: Option<&HeaderValue>, allowed: &[String]) -> bool {
@@ -906,10 +1078,7 @@ async fn ws_upgrade(
     headers: HeaderMap,
     ws: WebSocketUpgrade,
 ) -> Result<Response, ApiError> {
-    if !origin_allowed(headers.get(header::ORIGIN), &state.allowed_origins) {
-        return Err(ApiError::forbidden("origin not permitted"));
-    }
-    let (principal, _scope) = authenticate(&state, &headers).await?;
+    let principal = authenticate_ws(&state, &headers).await?;
     Ok(ws.on_upgrade(move |socket| handle_ws_socket(state, principal, socket)))
 }
 
@@ -1016,21 +1185,24 @@ async fn handle_ws_socket(state: ApiState, principal: AuthPrincipal, socket: Web
                                 }
                             }
                             Ok(WsClientFrame::LeaseAcquire { sandbox_id }) => {
-                                if let Err(err) = ControlLeaseService::acquire(
+                                match ControlLeaseService::acquire(
                                     &*scope,
                                     SandboxId(sandbox_id),
                                     principal.subject_id,
                                     ActorId(principal.subject_id.0),
                                     Utc::now(),
                                     DEFAULT_LEASE_TTL_SECS,
-                                ).await
-                                    && !send_ws_error(&mut sender, current_session, Uuid::nil(), err.to_string()).await
-                                {
-                                    return;
+                                ).await {
+                                    Ok(lease) => publish_lease_state(&state, &*scope, sandbox_id, Some(&lease)).await,
+                                    Err(err) => {
+                                        if !send_ws_error(&mut sender, current_session, Uuid::nil(), err.to_string()).await {
+                                            return;
+                                        }
+                                    }
                                 }
                             }
                             Ok(WsClientFrame::LeaseRelease { sandbox_id, lease_id }) => {
-                                if let Err(err) = ControlLeaseService::release(
+                                match ControlLeaseService::release(
                                     &*scope,
                                     lease_id,
                                     SandboxId(sandbox_id),
@@ -1038,10 +1210,18 @@ async fn handle_ws_socket(state: ApiState, principal: AuthPrincipal, socket: Web
                                     ActorId(principal.subject_id.0),
                                     "ws_release",
                                     Utc::now(),
-                                ).await
-                                    && !send_ws_error(&mut sender, current_session, Uuid::nil(), err.to_string()).await
-                                {
-                                    return;
+                                ).await {
+                                    Ok(true) => publish_lease_state(&state, &*scope, sandbox_id, None).await,
+                                    Ok(false) => {
+                                        if !send_ws_error(&mut sender, current_session, Uuid::nil(), "lease not held by caller").await {
+                                            return;
+                                        }
+                                    }
+                                    Err(err) => {
+                                        if !send_ws_error(&mut sender, current_session, Uuid::nil(), err.to_string()).await {
+                                            return;
+                                        }
+                                    }
                                 }
                             }
                             Ok(WsClientFrame::Input { sandbox_id, .. }) => {

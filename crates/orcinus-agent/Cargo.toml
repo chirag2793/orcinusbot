@@ -17,6 +17,7 @@ hmac.workspace = true
 http.workspace = true
 orcinus-core.workspace = true
 orcinus-llm.workspace = true
+orcinus-sandbox.workspace = true
 orcinus-store.workspace = true
 regex.workspace = true
 serde.workspace = true

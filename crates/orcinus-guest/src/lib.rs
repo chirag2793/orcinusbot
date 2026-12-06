@@ -16,6 +16,7 @@ use orcinus_sandbox::protocol::{
     ExecResult, Frame, HealthResult, MAX_EXEC_OUTPUT_BYTES, Message, PROTO_VERSION,
     ProtocolErrorCode, TelemetrySpan, compute_hello_mac, read_frame, write_frame,
 };
+use orcinus_sandbox::term::{PtyError, PtyManager};
 use rand::RngCore;
 use thiserror::Error;
 use tokio::io::{AsyncRead, AsyncSeekExt, AsyncWrite, AsyncWriteExt};
@@ -99,6 +100,8 @@ where
         }
     }
 
+    let mut ptys = PtyManager::new();
+
     loop {
         let req = match read_frame(&mut stream).await {
             Ok(f) => f,
@@ -111,7 +114,7 @@ where
         };
 
         let req_id = req.id;
-        let (response, maybe_span) = handle_message(&cfg, started, req.message).await;
+        let (response, maybe_span) = handle_message(&cfg, started, &mut ptys, req.message).await;
 
         if let Some(span) = maybe_span {
             write_frame(
@@ -140,6 +143,7 @@ where
 async fn handle_message(
     cfg: &GuestConfig,
     started: Instant,
+    ptys: &mut PtyManager,
     msg: Message,
 ) -> (Message, Option<TelemetrySpan>) {
     match msg {
@@ -211,6 +215,68 @@ async fn handle_message(
             }),
             None,
         ),
+        Message::PtyOpen {
+            session_id,
+            cols,
+            rows,
+        } => match ptys.open(session_id, cols, rows) {
+            Ok(()) => (Message::PtyOpened { session_id }, None),
+            Err(e) => (pty_err_msg(e), None),
+        },
+        Message::PtyInput { session_id, data } => {
+            match ptys
+                .write_input(session_id, &data)
+                .and_then(|()| ptys.read_output(session_id, Duration::from_millis(30)))
+            {
+                Ok(out) => (
+                    Message::PtyOutput {
+                        session_id,
+                        data: out,
+                    },
+                    None,
+                ),
+                Err(e) => (pty_err_msg(e), None),
+            }
+        }
+        Message::PtyResize {
+            session_id,
+            cols,
+            rows,
+        } => match ptys
+            .resize(session_id, cols, rows)
+            .and_then(|()| ptys.read_output(session_id, Duration::from_millis(10)))
+        {
+            Ok(out) => (
+                Message::PtyOutput {
+                    session_id,
+                    data: out,
+                },
+                None,
+            ),
+            Err(e) => (pty_err_msg(e), None),
+        },
+        Message::PtyRead { session_id } => {
+            match ptys.read_output(session_id, Duration::from_millis(30)) {
+                Ok(out) => (
+                    Message::PtyOutput {
+                        session_id,
+                        data: out,
+                    },
+                    None,
+                ),
+                Err(e) => (pty_err_msg(e), None),
+            }
+        }
+        Message::PtyClose { session_id } => match ptys.close(session_id) {
+            Ok(()) => (
+                Message::PtyOutput {
+                    session_id,
+                    data: Vec::new(),
+                },
+                None,
+            ),
+            Err(e) => (pty_err_msg(e), None),
+        },
         other => (
             Message::Error {
                 code: ProtocolErrorCode::ProtocolMismatch,
@@ -218,6 +284,13 @@ async fn handle_message(
             },
             None,
         ),
+    }
+}
+
+fn pty_err_msg(err: PtyError) -> Message {
+    Message::Error {
+        code: ProtocolErrorCode::Io,
+        message: err.to_string(),
     }
 }
 

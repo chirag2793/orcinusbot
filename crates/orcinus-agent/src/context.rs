@@ -30,6 +30,12 @@ pub enum AgentEvent {
         state: RunState,
         reason: Option<String>,
     },
+    LeaseState {
+        sandbox_id: Uuid,
+        lease_id: Option<Uuid>,
+        holder_subject: Option<Uuid>,
+        expires_at: Option<String>,
+    },
     Usage {
         run_id: Uuid,
         summary: UsageSummary,
