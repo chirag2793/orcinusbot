@@ -79,7 +79,9 @@ impl ErasureService {
         let key_ids: Vec<Uuid> = envelopes.iter().map(|e| e.key_id).collect();
 
         // Step 1: Write WORM S3 Object Lock tombstone FIRST (idempotent before DB mutation)
-        let tombstone_key = tombstones.put_tombstone(subject_id, &key_ids, norm_now).await?;
+        let tombstone_key = tombstones
+            .put_tombstone(subject_id, &key_ids, norm_now)
+            .await?;
         let request_id = Uuid::new_v4();
         scope
             .erasures()
@@ -129,11 +131,18 @@ impl ErasureService {
         let mut receipts = Vec::new();
         for req in incomplete {
             if matches!(req.state.as_str(), "tombstoned" | "shredded") {
-                let envelopes = scope.dek_envelopes().list_by_subject(req.subject_id).await?;
+                let envelopes = scope
+                    .dek_envelopes()
+                    .list_by_subject(req.subject_id)
+                    .await?;
                 let key_ids: Vec<Uuid> = envelopes.iter().map(|e| e.key_id).collect();
                 let tk = match req.tombstone_key {
                     Some(k) => k,
-                    None => tombstones.put_tombstone(req.subject_id, &key_ids, norm_now).await?,
+                    None => {
+                        tombstones
+                            .put_tombstone(req.subject_id, &key_ids, norm_now)
+                            .await?
+                    }
                 };
                 let rec = Self::drive_from_state(
                     scope,

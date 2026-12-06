@@ -12,6 +12,22 @@
     "lease_acquisition_contention": {
       "point_estimate_ns": 6660400.0,
       "unit": "ns"
+    },
+    "policy_eval": {
+      "point_estimate_ns": 3232.43,
+      "unit": "ns"
+    },
+    "tokenization_throughput": {
+      "point_estimate_ns": 3185.39,
+      "unit": "ns"
+    },
+    "budget_reserve_contention": {
+      "point_estimate_ns": 3418131.18,
+      "unit": "ns"
+    },
+    "erasure_latency": {
+      "point_estimate_ns": 10227834.43,
+      "unit": "ns"
     }
   }
 }

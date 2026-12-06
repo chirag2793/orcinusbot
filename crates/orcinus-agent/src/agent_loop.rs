@@ -769,7 +769,9 @@ pub async fn execute_or_resume_run_governed(
                             let existing_approvals = scope.approvals().list_by_run(run_id).await?;
                             let approved = existing_approvals
                                 .iter()
-                                .rfind(|a| a.step_no == step_no as i32 && a.request_hash == req_hash)
+                                .rfind(|a| {
+                                    a.step_no == step_no as i32 && a.request_hash == req_hash
+                                })
                                 .is_some_and(|a| a.state == "approved");
                             if !approved {
                                 for rid in &held_reservations {

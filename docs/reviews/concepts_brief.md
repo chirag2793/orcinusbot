@@ -5,7 +5,7 @@
 
 ## Overview
 
-This brief evaluates [README.md](README.md) against the defense-in-depth checklist in [enterprise_sw_ai_security.md](enterprise_sw_ai_security.md), with European GDPR compliance as a hard launch requirement. It also stress-tests whether the current v0.1.0 scope (hosted multi-tenant SaaS, 3-OS self-host installers, iOS and Android apps, public marketplace/skill store, local-PC mode, Chrome-extension driver, Windows/macOS guest desktops, and guest GPU passthrough) can ship with 5 engineers in 46–54 weeks once these security and compliance requirements are included.
+This brief evaluates [README.md](../../README.md) against the defense-in-depth checklist in [enterprise_sw_ai_security.md](../../enterprise_sw_ai_security.md), with European GDPR compliance as a hard launch requirement. It also stress-tests whether the current v0.1.0 scope (hosted multi-tenant SaaS, 3-OS self-host installers, iOS and Android apps, public marketplace/skill store, local-PC mode, Chrome-extension driver, Windows/macOS guest desktops, and guest GPU passthrough) can ship with 5 engineers in 46–54 weeks once these security and compliance requirements are included.
 
 ## Analysis
 

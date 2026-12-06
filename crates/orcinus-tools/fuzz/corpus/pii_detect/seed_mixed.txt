@@ -1,0 +1,1 @@
+Email alice@example.com, IBAN DE89370400440532013000, Key sk-proj-abcdefghijklmnopqrstuvwxyz123456, Phone +49 30 12345678

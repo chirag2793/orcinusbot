@@ -74,7 +74,10 @@ impl TombstoneStore for InMemoryTombstoneStore {
         let manifest_key = format!("subject/{}/manifest.json", subject_id.as_uuid());
         g.insert(manifest_key.clone(), rec.clone());
         for kid in key_ids {
-            g.insert(format!("subject/{}/{}.json", subject_id.as_uuid(), kid), rec.clone());
+            g.insert(
+                format!("subject/{}/{}.json", subject_id.as_uuid(), kid),
+                rec.clone(),
+            );
         }
         Ok(manifest_key)
     }
@@ -134,7 +137,12 @@ impl S3TombstoneStore {
         })
     }
 
-    async fn put_locked_json(&self, key: &str, payload: &[u8], now: DateTime<Utc>) -> Result<(), VaultError> {
+    async fn put_locked_json(
+        &self,
+        key: &str,
+        payload: &[u8],
+        now: DateTime<Utc>,
+    ) -> Result<(), VaultError> {
         let mode = if self.object_lock_compliance {
             ObjectLockMode::Compliance
         } else {
@@ -199,15 +207,12 @@ impl TombstoneStore for S3TombstoneStore {
             if let Some(t) = token.take() {
                 req = req.continuation_token(t);
             }
-            let resp = req
-                .send()
-                .await
-                .map_err(|e| {
-                    VaultError::BackendUnavailable(format!(
-                        "s3 list tombstones: {}",
-                        aws_sdk_s3::error::DisplayErrorContext(&e)
-                    ))
-                })?;
+            let resp = req.send().await.map_err(|e| {
+                VaultError::BackendUnavailable(format!(
+                    "s3 list tombstones: {}",
+                    aws_sdk_s3::error::DisplayErrorContext(&e)
+                ))
+            })?;
             for obj in resp.contents() {
                 if let Some(key) = obj.key() {
                     let obj_resp = self
@@ -223,7 +228,8 @@ impl TombstoneStore for S3TombstoneStore {
                     let bytes = obj_resp.body.collect().await.map_err(|e| {
                         VaultError::BackendUnavailable(format!("s3 read tombstone {key}: {e}"))
                     })?;
-                    if let Ok(rec) = serde_json::from_slice::<TombstoneRecord>(&bytes.into_bytes()) {
+                    if let Ok(rec) = serde_json::from_slice::<TombstoneRecord>(&bytes.into_bytes())
+                    {
                         out.push((rec.subject_id, rec.key_ids));
                     }
                 }

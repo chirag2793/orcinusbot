@@ -117,6 +117,10 @@ async fn fill_secret_end_to_end_guest_origin_recheck_and_sc001_canary_scan() {
             residency: OrgResidency::Eu,
         },
     );
+    let backend = Arc::new(
+        LocalKeychainBackend::new(LocalKeySource::RawKek(Zeroizing::new([0x11u8; 32]))).unwrap(),
+    );
+    let vault = Arc::new(VaultService::new(backend, "local://kek"));
     let app = build_governed_api_router(
         ApiState {
             store: store.clone(),
@@ -130,7 +134,7 @@ async fn fill_secret_end_to_end_guest_origin_recheck_and_sc001_canary_scan() {
             ws_hub: Arc::new(WsHub::default()),
             run_cancels: Arc::new(Mutex::new(HashMap::new())),
         },
-        Arc::new(GovernanceHandles::new(true)),
+        Arc::new(GovernanceHandles::new(true).with_vault(vault.clone())),
     );
     let listener = TcpListener::bind("127.0.0.1:0").await.unwrap();
     let api_addr = listener.local_addr().unwrap();
@@ -264,11 +268,7 @@ async fn fill_secret_end_to_end_guest_origin_recheck_and_sc001_canary_scan() {
         other => panic!("expected snapshot, got {other:?}"),
     };
 
-    // Release from Vault and send FillSecret
-    let backend = Arc::new(
-        LocalKeychainBackend::new(LocalKeySource::RawKek(Zeroizing::new([0x11u8; 32]))).unwrap(),
-    );
-    let vault = VaultService::new(backend, "local://kek");
+    // Release from Vault and send FillSecret (reusing same KEK/vault initialized above)
     let meta2 = vault
         .put_secret(
             scope.as_ref(),

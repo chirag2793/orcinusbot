@@ -76,7 +76,10 @@ impl ReaperService {
                 continue;
             }
             loop {
-                let n = scope.erasures().compact_tombstoned(req.subject_id, batch).await?;
+                let n = scope
+                    .erasures()
+                    .compact_tombstoned(req.subject_id, batch)
+                    .await?;
                 out.compacted_rows += n;
                 if n < u64::from(batch) {
                     break;

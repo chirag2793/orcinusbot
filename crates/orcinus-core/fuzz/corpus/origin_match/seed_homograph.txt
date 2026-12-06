@@ -1,0 +1,2 @@
+https://bank.example.com
+https://xn--bnk-0ia.example.com

@@ -131,3 +131,4 @@ venv/
 .cache/
 tmp/
 .claude/settings.local.json
+.specify/feature.json

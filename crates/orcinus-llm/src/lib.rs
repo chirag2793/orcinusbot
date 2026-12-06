@@ -4,8 +4,8 @@
 pub mod adapters;
 pub mod budget;
 pub mod error;
-pub mod fallback;
 pub mod fake;
+pub mod fallback;
 pub mod pricing;
 pub mod residency;
 pub mod types;

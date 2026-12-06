@@ -1,8 +1,14 @@
 use chrono::{Duration, Utc};
 use orcinus_agent::{IdleAction, LayeredIdleController};
+use orcinus_approvals::policy::{InitiatorKind, PolicyEffect, PolicyInput, RiskClass, evaluate};
+use orcinus_core::{OrgId, SubjectId};
 use orcinus_llm::{Delta, DeltaNormalizer, FinishReason};
 use orcinus_sandbox::cdp::{AxNode, AxSnapshot, ElementRef, validate_element_ref};
+use orcinus_store::PolicyRuleRecord;
+use orcinus_tools::tokenize::SessionTokenMap;
+use orcinus_vault::origin::{normalize_origin, origin_matches};
 use proptest::prelude::*;
+use uuid::Uuid;
 
 fn idle_rank(action: IdleAction) -> u8 {
     match action {
@@ -102,5 +108,107 @@ proptest! {
         let a1 = ctrl.poll(base + Duration::seconds(t_a));
         let a2 = ctrl.poll(base + Duration::seconds(t_a + delta));
         prop_assert!(idle_rank(a2) >= idle_rank(a1));
+    }
+
+    #[test]
+    fn origin_normalization_is_idempotent_and_rejects_subdomains_and_scheme_downgrade(
+        label in "[a-z][a-z0-9]{1,8}",
+        sub in "[a-z][a-z0-9]{1,6}",
+        port in 1024u16..9000,
+    ) {
+        let raw = format!("https://{label}.example.com:{port}");
+        let norm1 = normalize_origin(&raw).unwrap();
+        let norm2 = normalize_origin(norm1.as_str()).unwrap();
+        let http_downgrade = format!("http://{label}.example.com:{port}");
+        let sub_injected = format!("https://{sub}.{label}.example.com:{port}");
+        let wrong_port = format!("https://{label}.example.com:{}", port + 1);
+        prop_assert_eq!(norm1.as_str(), norm2.as_str());
+        prop_assert!(origin_matches(&raw, norm1.as_str()));
+        prop_assert!(!origin_matches(&raw, &http_downgrade));
+        prop_assert!(!origin_matches(&raw, &sub_injected));
+        prop_assert!(!origin_matches(&raw, &wrong_port));
+    }
+
+    #[test]
+    fn policy_deny_rule_always_overrides_allow_and_unknown_tool_denies(
+        tool in "[a-z]{3,10}_[a-z]{3,8}",
+        tainted in any::<bool>(),
+    ) {
+        let now = Utc::now();
+        let org_id = OrgId::new();
+        let bot_id = Uuid::new_v4();
+        let created_by = SubjectId::new();
+        let allow_rule = PolicyRuleRecord {
+            id: Uuid::new_v4(),
+            org_id,
+            bot_id: Some(bot_id),
+            tool_glob: "*".into(),
+            risk_class: "send".into(),
+            origin_matcher: None,
+            taint_condition: "any".into(),
+            effect: "allow".into(),
+            taint_safe: true,
+            scope: "always".into(),
+            expires_at: None,
+            created_by,
+            version: 1,
+        };
+        let deny_rule = PolicyRuleRecord {
+            id: Uuid::new_v4(),
+            org_id,
+            bot_id: Some(bot_id),
+            tool_glob: tool.clone(),
+            risk_class: "send".into(),
+            origin_matcher: None,
+            taint_condition: "any".into(),
+            effect: "deny".into(),
+            taint_safe: true,
+            scope: "always".into(),
+            expires_at: None,
+            created_by,
+            version: 1,
+        };
+        let dec = evaluate(
+            &[allow_rule, deny_rule],
+            &PolicyInput {
+                org_id,
+                bot_id,
+                tool_name: tool,
+                risk_class: Some(RiskClass::Send),
+                origin: None,
+                tainted,
+                initiator: InitiatorKind::Human,
+                now,
+            },
+        );
+        prop_assert_eq!(dec.effect, PolicyEffect::Deny);
+
+        let unknown_dec = evaluate(
+            &[],
+            &PolicyInput {
+                org_id,
+                bot_id,
+                tool_name: "completely_unrecognized_prop_tool".into(),
+                risk_class: None,
+                origin: None,
+                tainted,
+                initiator: InitiatorKind::Human,
+                now,
+            },
+        );
+        prop_assert_eq!(unknown_dec.effect, PolicyEffect::Deny);
+    }
+
+    #[test]
+    fn tokenizer_roundtrip_preserves_original_email_without_leaking_in_tokenized_form(
+        local in "[a-z][a-z0-9]{2,8}",
+        dom in "[a-z]{3,8}",
+    ) {
+        let email = format!("{local}@{dom}.example.org");
+        let text = format!("Notify {email} promptly.");
+        let mut tok = SessionTokenMap::new();
+        let tokenized = tok.tokenize(&text);
+        prop_assert!(!tokenized.contains(&email));
+        prop_assert_eq!(tok.rehydrate(&tokenized), text);
     }
 }

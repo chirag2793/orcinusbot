@@ -61,6 +61,14 @@ jobs:
           rc=0; cargo mutants -p orcinus-llm -f residency.rs --test-tool=nextest || rc=$?
           test "$rc" -eq 0 -o "$rc" -eq 2 || exit "$rc"
           check_mutants "orcinus-llm/residency.rs"
+          for crate in orcinus-vault orcinus-approvals; do
+            rc=0; cargo mutants -p "$crate" --test-tool=nextest || rc=$?
+            test "$rc" -eq 0 -o "$rc" -eq 2 || exit "$rc"
+            check_mutants "$crate"
+          done
+          rc=0; cargo mutants -p orcinus-tools -f tokenize.rs --test-tool=nextest || rc=$?
+          test "$rc" -eq 0 -o "$rc" -eq 2 || exit "$rc"
+          check_mutants "orcinus-tools/tokenize.rs"
 
   nightly-fuzz:
     name: Extended Fuzz (1h budget)
@@ -120,6 +128,48 @@ jobs:
           echo "Deferred Track 1 (Owner: @chirag2793, stage: post-R6): weekly budget-capped live provider E2E (enabled once ORCINUS_WEEKLY_LIVE_KEY configured)."
           echo "Deferred Track 2 (Owner: @chirag2793, stage: post-R6): vision/screenshot accuracy eval (blocked on CHK009 / R6 vision decision)."
 
+  fuzz-003:
+    name: 003 Vault, Policy, Tokenization & Origin Extended Fuzz (1h budget) [@chirag2793]
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: dtolnay/rust-toolchain@nightly
+      - name: Run 003 fuzz targets (1h budget across origin_match, pii_detect, policy_rule, approval_env)
+        run: |
+          cargo install --locked cargo-fuzz || true
+          if command -v cargo-fuzz >/dev/null 2>&1; then
+            cargo fuzz run origin_match --manifest-path crates/orcinus-core/fuzz/Cargo.toml -- -max_total_time=900
+            cargo fuzz run pii_detect --manifest-path crates/orcinus-tools/fuzz/Cargo.toml -- -max_total_time=900
+            cargo fuzz run policy_rule --manifest-path crates/orcinus-approvals/fuzz/Cargo.toml -- -max_total_time=900
+            cargo fuzz run approval_env --manifest-path crates/orcinus-approvals/fuzz/Cargo.toml -- -max_total_time=900
+          fi
+
+  erasure-and-soak-003:
+    name: 003 Erasure Crash Matrix, KMS Faults, Reaper Idempotency & Tombstone Replay [@chirag2793]
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: dtolnay/rust-toolchain@master
+        with:
+          toolchain: "1.100.1"
+      - name: Run 003 erasure crash matrix, KMS failure injection, reaper soak & tombstone replay
+        run: |
+          cargo test --locked -p orcinus-vault --test gdpr_erasure -- --nocapture
+          cargo test --locked -p orcinus-scheduler --test reaper_ttl -- --nocapture
+          cargo test --locked -p orcinus-tests --test security failure_injection_003 -- --nocapture
+          cargo test --locked -p orcinus-tests --test integration gdpr -- --nocapture
+
+  deferred-003-tracks:
+    name: 003 Deferred Tracks (External Crypto Review & GDPR DSAR Counsel Audit) [@chirag2793]
+    if: github.event.schedule == '0 2 * * 1' || github.event_name == 'workflow_dispatch'
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - name: External crypto review and GDPR DSAR audit stubs
+        run: |
+          echo "Deferred Track 1 (Owner: @chirag2793, stage: pre-GA security): External cryptography review of vault envelope & R2 erasure design."
+          echo "Deferred Track 2 (Owner: @chirag2793, stage: pre-GA compliance): GDPR Art. 17 DSAR end-to-end legal/counsel audit."
+
   nightly-stress-and-tsan:
     name: Audit Concurrency Stress & Infra Isolation
     runs-on: ubuntu-latest
@@ -135,7 +185,7 @@ jobs:
 
   notify-on-failure:
     name: Notify Owner on Nightly Failure (@chirag2793)
-    needs: [coverage-and-mutation, nightly-fuzz, soak-and-chaos-002, fuzz-002, nightly-stress-and-tsan]
+    needs: [coverage-and-mutation, nightly-fuzz, soak-and-chaos-002, fuzz-002, fuzz-003, erasure-and-soak-003, nightly-stress-and-tsan]
     if: failure()
     runs-on: ubuntu-latest
     steps:

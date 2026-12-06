@@ -1,0 +1,20 @@
+#!/usr/bin/env bash
+# Mandatory secret scan before any push (working tree + full git history).
+set -euo pipefail
+export PATH="$HOME/.cargo/bin:$HOME/go/bin:$HOME/.local/bin:$PATH"
+cd "$(git rev-parse --show-toplevel)"
+if ! command -v gitleaks >/dev/null 2>&1; then
+  echo "pre-push: gitleaks is not installed; install it (https://github.com/gitleaks/gitleaks) — push blocked." >&2
+  exit 1
+fi
+gitleaks git --redact -c .gitleaks.toml --no-banner . || { echo "pre-push: gitleaks found secrets in history — push blocked." >&2; exit 1; }
+gitleaks dir --redact -c .gitleaks.toml --no-banner . || { echo "pre-push: gitleaks found secrets in working tree — push blocked." >&2; exit 1; }
+
+# Heavy gates (mirror CI). Optional tools warn locally; set ORCINUS_STRICT=1 to make them mandatory.
+need() { command -v "$1" >/dev/null 2>&1 || { [ "${ORCINUS_STRICT:-0}" = 1 ] && { echo "pre-push: $1 missing (strict)" >&2; exit 1; }; echo "pre-push: skipping $2 ($1 not installed)" >&2; return 1; }; }
+cargo fmt --all -- --check
+cargo clippy --workspace --all-targets --locked -- -D warnings
+./scripts/check-no-edition-cfg.sh
+./scripts/check-traceability.sh
+if need cargo-deny "licence/advisory check"; then cargo deny check; fi
+if need cargo-audit "RustSec audit"; then cargo audit; fi

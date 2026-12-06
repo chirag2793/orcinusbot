@@ -1156,7 +1156,9 @@ async fn list_budgets(
 ) -> Result<Json<Vec<LabelledBudgetView>>, ApiError> {
     let (_principal, scope) = authenticate(&state, &headers).await?;
     let rows = scope.budgets().list().await?;
-    Ok(Json(rows.into_iter().map(LabelledBudgetView::from).collect()))
+    Ok(Json(
+        rows.into_iter().map(LabelledBudgetView::from).collect(),
+    ))
 }
 
 async fn upsert_budget(
@@ -1168,10 +1170,14 @@ async fn upsert_budget(
         return Err(ApiError::bad_request("scope must be org, bot, or session"));
     }
     if !matches!(req.period.as_str(), "daily" | "monthly" | "total") {
-        return Err(ApiError::bad_request("period must be daily, monthly, or total"));
+        return Err(ApiError::bad_request(
+            "period must be daily, monthly, or total",
+        ));
     }
     if !matches!(req.on_cap.as_str(), "stop" | "ask" | "degrade") {
-        return Err(ApiError::bad_request("on_cap must be stop, ask, or degrade"));
+        return Err(ApiError::bad_request(
+            "on_cap must be stop, ask, or degrade",
+        ));
     }
     if req.cap_micro_eur < 0 {
         return Err(ApiError::bad_request("cap_micro_eur must be non-negative"));
@@ -1231,10 +1237,7 @@ async fn get_usage_limits(
         .map(LabelledBudgetView::from)
         .collect();
     let usage_rows = scope.usage().list_org(200).await?;
-    let total_spent_micro_eur: i64 = usage_rows
-        .iter()
-        .filter_map(|u| u.cost_micro_eur)
-        .sum();
+    let total_spent_micro_eur: i64 = usage_rows.iter().filter_map(|u| u.cost_micro_eur).sum();
     let fallback_chain = gov
         .fallback_chains
         .lock()

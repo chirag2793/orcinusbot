@@ -91,7 +91,13 @@ impl BudgetService {
         let norm_now = audit::normalize_timestamp(now);
         match scope
             .budgets()
-            .reserve(budget_id, run_id, Uuid::new_v4(), amount_micro_eur, norm_now)
+            .reserve(
+                budget_id,
+                run_id,
+                Uuid::new_v4(),
+                amount_micro_eur,
+                norm_now,
+            )
             .await
         {
             Ok(rec) => Ok(ReserveOutcome::Reserved(rec)),
@@ -101,7 +107,9 @@ impl BudgetService {
                     .get(budget_id)
                     .await
                     .map_err(|e| LlmError::InvalidConfig(format!("load budget: {e}")))?
-                    .ok_or_else(|| LlmError::InvalidConfig(format!("budget {budget_id} not found")))?;
+                    .ok_or_else(|| {
+                        LlmError::InvalidConfig(format!("budget {budget_id} not found"))
+                    })?;
                 let action = OnCapAction::parse_fail_closed(&budget.on_cap);
                 let _ = scope
                     .audit()

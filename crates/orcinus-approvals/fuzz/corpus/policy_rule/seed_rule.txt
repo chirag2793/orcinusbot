@@ -1,0 +1,5 @@
+browser.*
+send
+allow
+browser.fill_secret
+https://app.example.com

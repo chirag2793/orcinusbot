@@ -1,7 +1,7 @@
 # Stage 8: Intermediate Zoom Out Review Report
 
-* **Target:** [design_draft.md](design_draft.md)
-* **Context:** [README.md](README.md), [enterprise_sw_ai_security.md](enterprise_sw_ai_security.md), [zoom_out_report.md](zoom_out_report.md)
+* **Target:** [design_draft.md](../../design_draft.md)
+* **Context:** [README.md](../../README.md), [enterprise_sw_ai_security.md](../../enterprise_sw_ai_security.md), [zoom_out_report.md](zoom_out_report.md)
 * **Date:** 2026-12-06
 * **Verdict:** **FAIL (Changes Required)**
 

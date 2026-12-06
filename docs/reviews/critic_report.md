@@ -1,7 +1,7 @@
 # Stage 7: Critic Review Report (`FeatureRange` 1..175)
 
-* **Target:** [design_draft.md](design_draft.md) (lines 1..175)
-* **Context:** [README.md](README.md), [enterprise_sw_ai_security.md](enterprise_sw_ai_security.md)
+* **Target:** [design_draft.md](../../design_draft.md) (lines 1..175)
+* **Context:** [README.md](../../README.md), [enterprise_sw_ai_security.md](../../enterprise_sw_ai_security.md)
 * **Date:** 2026-12-06
 
 ---

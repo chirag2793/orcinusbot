@@ -248,17 +248,29 @@ async fn crash_at_each_erasure_step_is_idempotent_and_audit_chain_verifies() {
         )
         .await
         .unwrap();
-        assert!(t0.elapsed().as_secs_f64() < 1.0, "SC-004 sync erasure took too long");
+        assert!(
+            t0.elapsed().as_secs_f64() < 1.0,
+            "SC-004 sync erasure took too long"
+        );
         assert_eq!(second.state, "compacting");
 
         // Wrapped DEK shredded
-        let env = scope.dek_envelopes().get(dek.key_id).await.unwrap().unwrap();
+        let env = scope
+            .dek_envelopes()
+            .get(dek.key_id)
+            .await
+            .unwrap()
+            .unwrap();
         assert_eq!(env.state, "shredded");
         assert!(env.wrapped_dek.is_empty());
 
         // Audit chain still intact across erasure!
         let report = scope.audit().verify(1).await.unwrap();
-        assert_eq!(report.status, ChainStatus::Valid, "audit chain failed after erasure: {report:?}");
+        assert_eq!(
+            report.status,
+            ChainStatus::Valid,
+            "audit chain failed after erasure: {report:?}"
+        );
     }
 }
 
@@ -314,7 +326,9 @@ async fn s3_tombstone_store_writes_object_lock_and_replayer_deletes_resurrected_
     // Verify S3 received Object Lock COMPLIANCE headers
     let hdrs = mock_state.lock_headers.lock().await;
     let expected_key = format!("subject/{}/{}.json", sub.as_uuid(), dek.key_id);
-    let (mode, retain_until) = hdrs.get(&expected_key).expect("tombstone S3 object written");
+    let (mode, retain_until) = hdrs
+        .get(&expected_key)
+        .expect("tombstone S3 object written");
     assert_eq!(mode.as_deref(), Some("COMPLIANCE"));
     assert!(retain_until.is_some());
     drop(hdrs);
@@ -342,7 +356,12 @@ async fn s3_tombstone_store_writes_object_lock_and_replayer_deletes_resurrected_
         .unwrap();
     assert_eq!(replayed, 1);
 
-    let after = scope.dek_envelopes().get(dek.key_id).await.unwrap().unwrap();
+    let after = scope
+        .dek_envelopes()
+        .get(dek.key_id)
+        .await
+        .unwrap()
+        .unwrap();
     assert_eq!(after.state, "shredded");
     assert!(after.wrapped_dek.is_empty());
 }

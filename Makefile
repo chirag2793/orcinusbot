@@ -1,4 +1,4 @@
-.PHONY: test-fast test lint traceability check
+.PHONY: test-fast test lint traceability check secrets hooks
 
 test-fast:
 	./scripts/check-no-edition-cfg.sh
@@ -16,10 +16,19 @@ test:
 lint:
 	cargo fmt --all -- --check
 	cargo clippy --workspace --all-targets -- -D warnings
-	gitleaks detect --source . --no-git -c .gitleaks.toml
+	$(MAKE) secrets
 
 traceability:
 	./scripts/check-traceability.sh
 
 check:
 	./scripts/build-editions.sh
+
+# Mandatory: scans full git history and the working tree; any finding fails.
+secrets:
+	gitleaks git --redact -c .gitleaks.toml --no-banner .
+	gitleaks dir --redact -c .gitleaks.toml --no-banner .
+
+# One-time per clone: enable the mandatory pre-push secret scan.
+hooks:
+	git config core.hooksPath .githooks

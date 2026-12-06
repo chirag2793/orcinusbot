@@ -1,0 +1,21 @@
+[package]
+name = "orcinus-tools-fuzz"
+version = "0.0.0"
+edition = "2024"
+publish = false
+
+[package.metadata]
+cargo-fuzz = true
+
+[workspace]
+
+[dependencies]
+libfuzzer-sys = "0.4"
+orcinus-tools = { path = ".." }
+
+[[bin]]
+name = "pii_detect"
+path = "fuzz_targets/pii_detect.rs"
+test = false
+doc = false
+bench = false

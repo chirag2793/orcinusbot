@@ -3,6 +3,7 @@ use orcinus_approvals::policy::{PolicyDecision, PolicyEffect, RiskClass};
 use orcinus_core::{OrgResidency, SubjectId};
 use orcinus_store::{BotRecord, BotState, RunRecord, RunState, SessionRecord, Store};
 use orcinus_store_sqlite::{SqliteKeySource, SqliteStore, SqliteStoreConfig};
+use orcinus_tools::redact::redact_pii;
 use orcinus_tools::rehydrate::rehydrate_text;
 use orcinus_tools::tokenize::{PiiKind, Tokenizer, detect_pii_spans};
 use orcinus_vault::{LocalKeySource, LocalKeychainBackend, VaultService};
@@ -157,4 +158,8 @@ async fn encrypted_token_map_roundtrip_ephemeral_ttl_and_policy_gated_rehydratio
         .await
         .unwrap();
     assert_eq!(purged, 1);
+
+    let redacted = redact_pii("Contact jane.doe@example.org or IBAN DE89370400440532013000");
+    assert_eq!(redacted, "Contact [REDACTED:EMAIL] or IBAN [REDACTED:IBAN]");
+    assert_eq!(redact_pii("clean status text"), "clean status text");
 }

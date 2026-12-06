@@ -1,0 +1,56 @@
+#!/usr/bin/env bash
+# Fast pre-commit checks on STAGED changes only. Enable once per clone: `make hooks`.
+# Heavy checks (clippy, deny, audit, full-history secret scan) run in pre-push and CI.
+set -euo pipefail
+export PATH="$HOME/.cargo/bin:$HOME/go/bin:$HOME/.local/bin:$PATH"
+cd "$(git rev-parse --show-toplevel)"
+
+fail() { echo "pre-commit: $*" >&2; exit 1; }
+mapfile -t STAGED < <(git diff --cached --name-only --diff-filter=ACMR)
+[ "${#STAGED[@]}" -eq 0 ] && exit 0
+
+# 1. Mandatory secret scan of staged content.
+command -v gitleaks >/dev/null 2>&1 || fail "gitleaks not installed (mandatory) — commit blocked."
+gitleaks git --staged --redact -c .gitleaks.toml --no-banner . \
+  || fail "gitleaks found secrets in staged changes — commit blocked."
+
+# 2. Forbidden files, oversize files, private keys, conflict markers.
+for f in "${STAGED[@]}"; do
+  case "$f" in
+    .env|.env.*|*.pem|*.key|*.p12|*.pfx|*.jks|*.keystore|*.p8|*.mobileprovision|*.tfstate|*.tfstate.*|*.tfvars|*.db|*.sqlite|*.sqlite3)
+      fail "refusing to commit sensitive/local file: $f" ;;
+  esac
+  [ -f "$f" ] || continue
+  size=$(wc -c <"$f")
+  [ "$size" -le 5242880 ] || fail "file larger than 5 MiB: $f (use release assets/LFS)"
+  if grep -Iq . "$f" 2>/dev/null; then
+    grep -qE -- '-----BEGIN [A-Z ]*PRIVATE KEY-----' "$f" && fail "private key material in $f"
+    grep -qE '^(<<<<<<<|>>>>>>>) ' "$f" && fail "merge conflict marker in $f"
+  fi
+done
+
+# 3. Rust: formatting + constitution IV (no edition cfg in domain crates).
+if printf '%s\n' "${STAGED[@]}" | grep -qE '\.rs$|(^|/)Cargo\.(toml|lock)$|rustfmt\.toml$'; then
+  command -v cargo >/dev/null 2>&1 || fail "cargo not found."
+  cargo fmt --all -- --check || fail "rustfmt failed — run 'cargo fmt --all' and re-stage."
+  ./scripts/check-no-edition-cfg.sh || fail "edition cfg found in a domain crate (Constitution IV)."
+fi
+
+# 4. Shell scripts: syntax check (+ shellcheck when available).
+mapfile -t SH < <(printf '%s\n' "${STAGED[@]}" | grep -E '\.sh$|^\.githooks/' || true)
+for f in "${SH[@]}"; do
+  [ -f "$f" ] && bash -n "$f" || { [ -f "$f" ] && fail "shell syntax error in $f"; }
+  command -v shellcheck >/dev/null 2>&1 && shellcheck -S warning "$f" || true
+done
+
+# 5. Terraform: format check when terraform is installed.
+if printf '%s\n' "${STAGED[@]}" | grep -qE '\.tf$' && command -v terraform >/dev/null 2>&1; then
+  terraform fmt -check -recursive infra >/dev/null || fail "terraform fmt failed — run 'terraform fmt -recursive infra'."
+fi
+
+# 6. Web (when apps/web exists): lint staged TS/JS.
+if printf '%s\n' "${STAGED[@]}" | grep -qE '^apps/web/.*\.(ts|tsx|js|jsx)$' && [ -d apps/web/node_modules ]; then
+  (cd apps/web && pnpm exec eslint --max-warnings 0 $(printf '%s\n' "${STAGED[@]}" | grep -E '^apps/web/.*\.(ts|tsx|js|jsx)$' | sed 's#^apps/web/##')) \
+    || fail "eslint failed on staged web files."
+fi
+echo "pre-commit: OK"

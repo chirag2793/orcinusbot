@@ -21,7 +21,7 @@ Read by `scripts/check-traceability.sh` (001 T069 pattern). Every FR/SC must lis
 | FR-013 | Media retention TTL purge (default 7 days) MUST run via the reaper and respect per-org `retention_policies`. | T023 | `crates/orcinus-scheduler/tests/reaper_ttl.rs` |
 | FR-014 | A usage/limits API MUST expose labelled figures and fallback-chain configuration for the UI. | T020 | `tests/integration/budget_and_limits.rs` |
 | FR-015 | Chain-key rotation policy MUST be decided and implemented [NEEDS CLARIFICATION: rotation cadence and re-wrap p | T006, T027 | `crates/orcinus-store/tests/audit_props.rs`, `crates/orcinus-store/src/contract/mod.rs`, `tests/contract/migrations_003.rs` |
-| FR-016 | Constitution X: tests first, traceability matrix, fuzz tokenization and policy inputs. | T007, T012, T016, T028 | `tests/003/…` (name when written) |
+| FR-016 | Constitution X: tests first, traceability matrix, fuzz tokenization and policy inputs. | T007, T012, T016, T028 | `crates/orcinus-vault/tests/origin_fuzz_10k.rs`, `crates/orcinus-tools/fuzz/fuzz_targets/pii_detect.rs`, `crates/orcinus-approvals/fuzz/fuzz_targets/policy_rule.rs`, `scripts/check-traceability.sh` |
 
 ## Success criteria
 
@@ -36,4 +36,10 @@ Read by `scripts/check-traceability.sh` (001 T069 pattern). Every FR/SC must lis
 | SC-007 | Approval decision to run resume ≤ 2 s p95. | T011 | `crates/orcinus-agent/tests/approvals_suspend_resume.rs` |
 
 ## Added by Phase Z (test hardening)
-Tasks T029–T039 apply cross-cutting to all rows: fuzz/property (T029), migrations (T030), performance (T031), failure injection (T032), nightly (T033), cross-platform (T034), leak canaries (T035), supply chain (T036), quality gates (T037), traceability (T038), deferred tracks (T039).
+Tasks T029–T039 apply cross-cutting to all rows:
+- Property/fuzz (`T029`): `tests/props/mod.rs`, `crates/orcinus-core/fuzz/fuzz_targets/origin_match.rs`, `crates/orcinus-tools/fuzz/fuzz_targets/pii_detect.rs`, `crates/orcinus-approvals/fuzz/fuzz_targets/policy_rule.rs`, `crates/orcinus-approvals/fuzz/fuzz_targets/approval_env.rs`
+- Migrations & differential (`T026`, `T030`): `tests/contract/migrations_003.rs`, `tests/contract/differential_003.rs`
+- Performance (`T031`): `crates/orcinus-agent/benches/vault_policy_bench.rs`, `tests/bench/baselines.json`, `scripts/check-bench.sh`
+- Failure injection (`T032`): `tests/security/failure_injection_003.rs`
+- Leak canaries (`T035`): `tests/security/leak_canaries_003.rs`, `tests/security/secret_fill_canaries.rs`
+- Nightly, cross-platform, supply chain, quality, traceability, deferred tracks (`T033`, `T034`, `T036–T039`): `.github/workflows/ci.yml`, `.github/workflows/nightly.yml`, `scripts/check-traceability.sh`, `specs/003-vault-policy-approvals/README.md`

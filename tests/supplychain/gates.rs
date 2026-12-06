@@ -24,7 +24,7 @@ fn ci_workflow_enforces_all_blocking_supply_chain_and_quality_gates() {
         "cargo-deny-action",
         "audit-check",
         "trivy-action",
-        "gitleaks-action",
+        "gitleaks git --redact",
         "semgrep-action",
         "git verify-commit",
         "macos-latest",

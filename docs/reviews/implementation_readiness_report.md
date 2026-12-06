@@ -1,7 +1,7 @@
 # Stage 9: Implementation Readiness Report (`DetailedRange` 176..235)
 
-* **Target:** [design_draft.md](design_draft.md) (lines 176..235)
-* **Context:** [README.md](README.md), [enterprise_sw_ai_security.md](enterprise_sw_ai_security.md)
+* **Target:** [design_draft.md](../../design_draft.md) (lines 176..235)
+* **Context:** [README.md](../../README.md), [enterprise_sw_ai_security.md](../../enterprise_sw_ai_security.md)
 * **Date:** 2026-12-06
 * **Verdict:** **FAIL (Not Implementation-Ready)**
 

@@ -97,7 +97,11 @@ async fn reaper_compacts_tombstoned_erasure_and_purges_expired_media_by_retentio
         )
         .await
         .unwrap();
-    scope.erasures().mark_subject_tombstoned(sub_erased).await.unwrap();
+    scope
+        .erasures()
+        .mark_subject_tombstoned(sub_erased)
+        .await
+        .unwrap();
     let er_id = Uuid::new_v4();
     scope
         .erasures()
@@ -155,9 +159,21 @@ async fn reaper_compacts_tombstoned_erasure_and_purges_expired_media_by_retentio
         created_at: now - Duration::days(4),
         tombstoned: false,
     };
-    scope.media_artifacts().insert(expired_default).await.unwrap();
-    scope.media_artifacts().insert(fresh_default.clone()).await.unwrap();
-    scope.media_artifacts().insert(expired_custom).await.unwrap();
+    scope
+        .media_artifacts()
+        .insert(expired_default)
+        .await
+        .unwrap();
+    scope
+        .media_artifacts()
+        .insert(fresh_default.clone())
+        .await
+        .unwrap();
+    scope
+        .media_artifacts()
+        .insert(expired_custom)
+        .await
+        .unwrap();
 
     let purger = Arc::new(RecordingPurger::default());
     let outcome = ReaperService::run_once(&*scope, purger.as_ref(), &ReaperConfig::default(), now)

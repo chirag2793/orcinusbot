@@ -4,9 +4,7 @@ use std::sync::atomic::{AtomicUsize, Ordering};
 use chrono::Utc;
 use orcinus_core::{OrgId, OrgResidency, SubjectId};
 use orcinus_llm::budget::{BudgetService, ReserveOutcome};
-use orcinus_store::{
-    BotRecord, BotState, BudgetRecord, RunRecord, RunState, SessionRecord, Store,
-};
+use orcinus_store::{BotRecord, BotState, BudgetRecord, RunRecord, RunState, SessionRecord, Store};
 use orcinus_store_sqlite::{SqliteKeySource, SqliteStore, SqliteStoreConfig};
 use orcinus_tests::PgTestHarness;
 use tempfile::tempdir;
@@ -109,9 +107,7 @@ async fn run_100_concurrent_budget_contention<S: Store + Sync + 'static>(
                 ReserveOutcome::Reserved(r) => {
                     gr.fetch_add(1, Ordering::SeqCst);
                     // Simulate actual spend <= reservation + small delta on settle
-                    BudgetService::settle(sc.as_ref(), r.id, 100)
-                        .await
-                        .unwrap();
+                    BudgetService::settle(sc.as_ref(), r.id, 100).await.unwrap();
                 }
                 ReserveOutcome::CapReached { .. } => {
                     rj.fetch_add(1, Ordering::SeqCst);

@@ -1,6 +1,6 @@
 # Stage 6: Comprehension Test Report
 
-* **Target:** [design_draft.md](design_draft.md)
+* **Target:** [design_draft.md](../../design_draft.md)
 * **Date:** 2026-12-06
 
 ---

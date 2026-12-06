@@ -4,8 +4,10 @@ title = "OrcinusBot gitleaks config"
 useDefault = true
 
 [allowlist]
-description = "Ignore build artifacts in target/"
+description = "Ignore build artifacts in target/ and the vault canary-test fixture (not real secrets)"
 paths = [
+  # Deliberate canary strings used to prove secrets never leak via Debug/logs.
+  '''^crates/orcinus-vault/tests/crypto_core\.rs$''',
   '''^target/''',
   '''/target/''',
 ]

@@ -36,7 +36,11 @@ impl ToolExecutor for NoopTools {
     fn is_idempotent(&self, _name: &str) -> bool {
         false
     }
-    async fn execute(&self, _c: &ToolCall, _k: &str) -> Result<ToolOutput, orcinus_agent::AgentError> {
+    async fn execute(
+        &self,
+        _c: &ToolCall,
+        _k: &str,
+    ) -> Result<ToolOutput, orcinus_agent::AgentError> {
         unreachable!()
     }
 }
@@ -246,7 +250,10 @@ async fn gdpr_erasure_rest_sync_shred_reaper_and_pitr_tombstone_replay_pg() {
         .await
         .unwrap();
     assert_eq!(resp.status(), StatusCode::ACCEPTED);
-    assert!(t0.elapsed().as_secs_f64() < 1.0, "SC-004 sync erasure >= 1s");
+    assert!(
+        t0.elapsed().as_secs_f64() < 1.0,
+        "SC-004 sync erasure >= 1s"
+    );
 
     let body: serde_json::Value = resp.json().await.unwrap();
     assert_eq!(body["state"], "compacting");
@@ -256,7 +263,11 @@ async fn gdpr_erasure_rest_sync_shred_reaper_and_pitr_tombstone_replay_pg() {
         .await
         .unwrap();
     assert_eq!(reaped.completed_erasure_requests, 1);
-    let msgs = scope.messages().list_paginated(sess_id, 0, 100).await.unwrap();
+    let msgs = scope
+        .messages()
+        .list_paginated(sess_id, 0, 100)
+        .await
+        .unwrap();
     assert!(msgs.is_empty());
 
     // Simulate PITR restore resurrecting the wrapped DEK row
@@ -282,7 +293,12 @@ async fn gdpr_erasure_rest_sync_shred_reaper_and_pitr_tombstone_replay_pg() {
         .unwrap();
     assert_eq!(deleted, 1);
 
-    let final_dek = scope.dek_envelopes().get(dek.key_id).await.unwrap().unwrap();
+    let final_dek = scope
+        .dek_envelopes()
+        .get(dek.key_id)
+        .await
+        .unwrap()
+        .unwrap();
     assert_eq!(final_dek.state, "shredded");
     assert!(final_dek.wrapped_dek.is_empty());
 

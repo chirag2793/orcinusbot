@@ -59,11 +59,31 @@ pub fn normalize_origin(raw: &str) -> Result<NormalizedOrigin, OriginError> {
             "empty, oversized, or control chars".into(),
         ));
     }
-    // Reject backslash authority confusion (`https://allowed.com\@evil.com`)
+    // Reject backslash authority confusion (`https://allowed.com\@evil.com`) and
+    // Unicode compatibility confusable folds (e.g. fullwidth `ｌ` -> `l`) that bypass punycode.
     if let Some((_, after_scheme)) = trimmed.split_once("://") {
-        let authority = after_scheme.split('/').next().unwrap_or(after_scheme);
+        let authority = after_scheme
+            .split(&['/', '?', '#'][..])
+            .next()
+            .unwrap_or(after_scheme);
         if authority.contains('\\') || authority.contains('@') {
             return Err(OriginError::UserinfoForbidden);
+        }
+        let raw_host = if authority.starts_with('[') {
+            authority
+        } else {
+            authority.split(':').next().unwrap_or(authority)
+        };
+        for label in raw_host.split('.') {
+            if !label.is_ascii() {
+                let ascii = idna::domain_to_ascii_strict(label)
+                    .map_err(|e| OriginError::InvalidHost(format!("{label}: {e:?}")))?;
+                if !ascii.to_ascii_lowercase().starts_with("xn--") {
+                    return Err(OriginError::InvalidHost(format!(
+                        "unicode compatibility homograph label rejected: {label}"
+                    )));
+                }
+            }
         }
     }
 

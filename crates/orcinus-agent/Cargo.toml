@@ -49,3 +49,7 @@ zeroize.workspace = true
 [[bench]]
 name = "agent_core_bench"
 harness = false
+
+[[bench]]
+name = "vault_policy_bench"
+harness = false

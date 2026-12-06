@@ -1,7 +1,7 @@
 # Stage 5: Initial Zoom Out Review Report
 
-* **Target:** [design_draft.md](design_draft.md)
-* **Context:** [README.md](README.md), [enterprise_sw_ai_security.md](enterprise_sw_ai_security.md)
+* **Target:** [design_draft.md](../../design_draft.md)
+* **Context:** [README.md](../../README.md), [enterprise_sw_ai_security.md](../../enterprise_sw_ai_security.md)
 * **Date:** 2026-12-06
 
 ---

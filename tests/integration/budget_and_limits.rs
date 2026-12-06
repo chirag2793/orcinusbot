@@ -222,7 +222,11 @@ impl ToolExecutor for NoopTools {
     fn is_idempotent(&self, _name: &str) -> bool {
         false
     }
-    async fn execute(&self, _c: &ToolCall, _k: &str) -> Result<ToolOutput, orcinus_agent::AgentError> {
+    async fn execute(
+        &self,
+        _c: &ToolCall,
+        _k: &str,
+    ) -> Result<ToolOutput, orcinus_agent::AgentError> {
         unreachable!()
     }
 }
@@ -319,5 +323,8 @@ async fn rest_budgets_and_usage_limits_api_exposes_labelled_figures() {
     assert_eq!(limits["budgets"][0]["cap_micro_eur"], 500000);
     assert_eq!(limits["budgets"][0]["cap_figure_kind"], "computed");
     assert_eq!(limits["fallback_chain"]["user_approved"], true);
-    assert_eq!(limits["fallback_chain"]["chain"].as_array().unwrap().len(), 2);
+    assert_eq!(
+        limits["fallback_chain"]["chain"].as_array().unwrap().len(),
+        2
+    );
 }
