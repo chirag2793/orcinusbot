@@ -1,0 +1,35 @@
+{
+  "version": "2026-12-06.v1",
+  "entries": [
+    {
+      "provider": "anthropic",
+      "model": "claude-sonnet-4-5",
+      "input_micro_eur_per_1k": 2800,
+      "output_micro_eur_per_1k": 14000
+    },
+    {
+      "provider": "openai",
+      "model": "gpt-4o",
+      "input_micro_eur_per_1k": 2300,
+      "output_micro_eur_per_1k": 9200
+    },
+    {
+      "provider": "gemini",
+      "model": "gemini-2.5-pro",
+      "input_micro_eur_per_1k": 1150,
+      "output_micro_eur_per_1k": 9200
+    },
+    {
+      "provider": "deepseek",
+      "model": "deepseek-chat",
+      "input_micro_eur_per_1k": 250,
+      "output_micro_eur_per_1k": 1000
+    },
+    {
+      "provider": "openai_compat",
+      "model": "local-model",
+      "input_micro_eur_per_1k": 0,
+      "output_micro_eur_per_1k": 0
+    }
+  ]
+}

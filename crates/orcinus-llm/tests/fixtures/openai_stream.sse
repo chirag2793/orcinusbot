@@ -1,0 +1,7 @@
+data: {"id":"chatcmpl-1","choices":[{"index":0,"delta":{"role":"assistant","content":"Summary: "},"finish_reason":null}]}
+
+data: {"id":"chatcmpl-1","choices":[{"index":0,"delta":{"tool_calls":[{"index":0,"id":"call_1","type":"function","function":{"name":"fetch_page","arguments":"{\"url\":\"https://"}}]},"finish_reason":null}]}
+
+data: {"id":"chatcmpl-1","choices":[{"index":0,"delta":{"tool_calls":[{"index":0,"function":{"arguments":"example.org\"}"}}]},"finish_reason":"tool_calls"}],"usage":{"prompt_tokens":20,"completion_tokens":11}}
+
+data: [DONE]

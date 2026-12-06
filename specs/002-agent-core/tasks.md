@@ -3,12 +3,12 @@
 **Input**: spec.md, plan.md, data-model.md. **Tests first** (Constitution X). **Format**: `[ID] [P] [US] description`. Depends on 001 Gate S1 exit (and its T026–T036 store layer, T037–T046 sandbox).
 
 ## Phase A — Provider layer (US4)
-- [ ] T001 Tests: `orcinus-llm/tests/provider_contract.rs` against `FakeProvider` (stream, tool call, cancel, usage)
-- [ ] T002 [P] `orcinus-llm`: `LlmProvider` trait, `Delta` types, `FakeProvider`
-- [ ] T003 [P] Adapters: anthropic, openai, gemini, deepseek, openai_compat with recorded-fixture tests
-- [ ] T004 [P] Fuzz targets for each SSE/stream parser; property test for delta normalisation
-- [ ] T005 Price table (versioned file) + usage labelling (provider_reported/computed/estimated) + limits parsing
-- [ ] T006 Wire 001 `decide_provider` before every call; tests for blocked/waiver paths
+- [X] T001 Tests: `orcinus-llm/tests/provider_contract.rs` against `FakeProvider` (stream, tool call, cancel, usage)
+- [X] T002 [P] `orcinus-llm`: `LlmProvider` trait, `Delta` types, `FakeProvider`
+- [X] T003 [P] Adapters: anthropic, openai, gemini, deepseek, openai_compat with recorded-fixture tests
+- [X] T004 [P] Fuzz targets for each SSE/stream parser; property test for delta normalisation
+- [X] T005 Price table (versioned file) + usage labelling (provider_reported/computed/estimated) + limits parsing
+- [X] T006 Wire 001 `decide_provider` before every call; tests for blocked/waiver paths
 - **Gate A**: provider contract passes for all adapters on fixtures; fuzz 5 min clean; labels 100%.
 
 ## Phase B — Stores (US1–US3)

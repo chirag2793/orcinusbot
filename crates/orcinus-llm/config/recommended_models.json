@@ -1,0 +1,11 @@
+{
+  "schema_version": 1,
+  "note": "Advisory recommended models list loaded as data by org admins (R6: never hard-coded as a default fallback).",
+  "recommended": {
+    "anthropic": ["claude-sonnet-4-5"],
+    "openai": ["gpt-4o"],
+    "gemini": ["gemini-2.5-pro"],
+    "deepseek": ["deepseek-chat"],
+    "openai_compat": []
+  }
+}
