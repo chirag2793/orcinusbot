@@ -56,8 +56,8 @@ fn secret_bearing_configs_redact_debug_and_zeroize_buffers() {
     assert!(raw_dbg.contains("REDACTED"));
 
     let sbx_spec = SandboxSpec {
-        sandbox_id: SandboxId::new(),
-        bot_id: Uuid::new_v4(),
+        sandbox_id: SandboxId::from_uuid(Uuid::from_u128(1)),
+        bot_id: Uuid::from_u128(2),
         image: "img".into(),
         workspace_dir: PathBuf::from("/tmp/ws"),
         channel_dir: PathBuf::from("/tmp/ch"),
@@ -71,7 +71,7 @@ fn secret_bearing_configs_redact_debug_and_zeroize_buffers() {
     assert!(sbx_dbg.contains("REDACTED"));
 
     let guest_cfg = GuestConfig {
-        sandbox_id: SandboxId::new(),
+        sandbox_id: SandboxId::from_uuid(Uuid::from_u128(3)),
         start_token: [0xBEu8; 32],
         channel_socket: PathBuf::from("/tmp/s"),
         workspace_root: PathBuf::from("/tmp/w"),
