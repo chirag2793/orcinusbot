@@ -242,21 +242,38 @@ impl AuditKeyWrapper {
     }
 
     pub fn wrap(&self, chain_key: &[u8; 32]) -> Result<Vec<u8>, StoreError> {
+        self.encrypt_blob(chain_key.as_slice())
+    }
+
+    pub fn unwrap(&self, wrapped: &[u8]) -> Result<Zeroizing<[u8; 32]>, StoreError> {
+        let plaintext = self.decrypt_blob(wrapped)?;
+        if plaintext.len() != 32 {
+            return Err(StoreError::WrongKey);
+        }
+        let mut out = Zeroizing::new([0u8; 32]);
+        out.copy_from_slice(&plaintext);
+        Ok(out)
+    }
+
+    /// Encrypts arbitrary variable-length secret or message payload bytes with XChaCha20-Poly1305
+    /// under this org/install key wrapper (`nonce(24) || ciphertext`).
+    pub fn encrypt_blob(&self, plaintext: &[u8]) -> Result<Vec<u8>, StoreError> {
         let cipher = XChaCha20Poly1305::new_from_slice(&*self.kek)
             .map_err(|e| StoreError::Backend(format!("kek init: {e}")))?;
         let mut nonce_bytes = [0u8; 24];
         rand::thread_rng().fill_bytes(&mut nonce_bytes);
         let nonce = XNonce::from_slice(&nonce_bytes);
         let ciphertext = cipher
-            .encrypt(nonce, chain_key.as_slice())
-            .map_err(|e| StoreError::Backend(format!("wrap chain key: {e}")))?;
+            .encrypt(nonce, plaintext)
+            .map_err(|e| StoreError::Backend(format!("encrypt blob: {e}")))?;
         let mut out = Vec::with_capacity(24 + ciphertext.len());
         out.extend_from_slice(&nonce_bytes);
         out.extend_from_slice(&ciphertext);
         Ok(out)
     }
 
-    pub fn unwrap(&self, wrapped: &[u8]) -> Result<Zeroizing<[u8; 32]>, StoreError> {
+    /// Decrypts variable-length bytes encrypted via [`Self::encrypt_blob`], failing closed on wrong key.
+    pub fn decrypt_blob(&self, wrapped: &[u8]) -> Result<Zeroizing<Vec<u8>>, StoreError> {
         if wrapped.len() < 24 {
             return Err(StoreError::WrongKey);
         }
@@ -267,12 +284,7 @@ impl AuditKeyWrapper {
         let plaintext = cipher
             .decrypt(nonce, ciphertext)
             .map_err(|_| StoreError::WrongKey)?;
-        if plaintext.len() != 32 {
-            return Err(StoreError::WrongKey);
-        }
-        let mut out = Zeroizing::new([0u8; 32]);
-        out.copy_from_slice(&plaintext);
-        Ok(out)
+        Ok(Zeroizing::new(plaintext))
     }
 }
 

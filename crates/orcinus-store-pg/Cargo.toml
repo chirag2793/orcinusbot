@@ -14,6 +14,8 @@ chrono.workspace = true
 orcinus-core.workspace = true
 orcinus-store.workspace = true
 rustls.workspace = true
+secrecy.workspace = true
+serde_json.workspace = true
 sqlx = { workspace = true, features = ["postgres"] }
 tokio.workspace = true
 tokio-rustls.workspace = true

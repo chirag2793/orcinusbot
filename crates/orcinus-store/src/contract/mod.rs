@@ -6,9 +6,13 @@ use orcinus_core::{ActorId, OrgId, OrgResidency, SubjectId, Waiver, ZdrStatus};
 use uuid::Uuid;
 
 use crate::{
-    AuditRow, ChainStatus, NewAudit, ProviderZdrPolicyRecord, RetentionPolicyRecord, Store,
-    StoreError, SubjectKeyRecord, audit,
+    AuditRow, BotRecord, BotState, ChainStatus, ControlLeaseRecord, MessageRole, NewAudit,
+    ProviderZdrPolicyRecord, RetentionPolicyRecord, RunRecord, RunState, RunStepRecord,
+    SandboxRecord, SessionRecord, Store, StoreError, SubjectKeyRecord, UsageRecord, audit,
 };
+use chrono::Duration as ChronoDuration;
+use orcinus_core::SandboxId;
+use secrecy::SecretString;
 
 /// Test-only raw handle implemented by store test harnesses to verify tamper detection,
 /// append-only enforcement, and schema-version refusal.
@@ -266,6 +270,9 @@ where
     let del_rep = scope_c.audit().verify(1).await.unwrap();
     assert!(matches!(del_rep.status, ChainStatus::Broken { seq: 2, .. }));
 
+    // Item 8: 002-agent-core repository contract (bots, sandboxes, sessions, messages, runs, steps, connections, usage, leases)
+    run_all_002(store, org_a, org_b).await;
+
     // Item 7b: DB with higher schema version -> SchemaTooNew.
     raw.raw_insert_future_migration(999).await.unwrap();
     let schema_err = store
@@ -278,5 +285,345 @@ where
             found: 999,
             max: crate::migrations::MAX_SCHEMA_VERSION
         }
+    );
+}
+
+pub async fn run_all_002<S>(store: &S, org_a: OrgId, org_b: OrgId)
+where
+    S: Store + Sync,
+{
+    let scope_a = store.scope(org_a).await.expect("scope A 002");
+    let scope_b = store.scope(org_b).await.expect("scope B 002");
+    let now = audit::normalize_timestamp(Utc::now());
+    let owner = SubjectId::new();
+
+    // 1. Bots + Sandboxes + Sessions
+    let bot = BotRecord {
+        id: Uuid::new_v4(),
+        org_id: org_a,
+        name: "research-bot".into(),
+        owner_subject: owner,
+        config: serde_json::json!({"provider": "anthropic"}),
+        state: BotState::Active,
+        created_at: now,
+        updated_at: now,
+    };
+    scope_a.bots().upsert(bot.clone()).await.unwrap();
+    assert_eq!(scope_a.bots().get(bot.id).await.unwrap(), Some(bot.clone()));
+    assert_eq!(scope_a.bots().list(false).await.unwrap().len(), 1);
+    assert!(scope_b.bots().get(bot.id).await.unwrap().is_none());
+
+    assert!(
+        scope_a
+            .bots()
+            .set_state(bot.id, BotState::Archived)
+            .await
+            .unwrap()
+    );
+    assert!(scope_a.bots().list(false).await.unwrap().is_empty());
+    assert_eq!(scope_a.bots().list(true).await.unwrap().len(), 1);
+    assert!(
+        scope_a
+            .bots()
+            .set_state(bot.id, BotState::Active)
+            .await
+            .unwrap()
+    );
+
+    let sbx = SandboxRecord {
+        id: SandboxId::new(),
+        org_id: org_a,
+        bot_id: bot.id,
+        driver: "container".into(),
+        state: "running".into(),
+        host_ref: Some("local".into()),
+        created_at: now,
+    };
+    scope_a.sandboxes().upsert(sbx.clone()).await.unwrap();
+    assert_eq!(
+        scope_a.sandboxes().get(sbx.id).await.unwrap(),
+        Some(sbx.clone())
+    );
+    assert_eq!(
+        scope_a.sandboxes().list_by_bot(bot.id).await.unwrap().len(),
+        1
+    );
+    assert!(scope_b.sandboxes().get(sbx.id).await.unwrap().is_none());
+
+    let sess = SessionRecord {
+        id: Uuid::new_v4(),
+        org_id: org_a,
+        bot_id: bot.id,
+        subject_id: owner,
+        title: Some("Example summary".into()),
+        created_at: now,
+    };
+    scope_a.sessions().create(sess.clone()).await.unwrap();
+    assert_eq!(
+        scope_a.sessions().get(sess.id).await.unwrap(),
+        Some(sess.clone())
+    );
+    assert_eq!(
+        scope_a
+            .sessions()
+            .list_by_bot(bot.id, 10, 0)
+            .await
+            .unwrap()
+            .len(),
+        1
+    );
+    assert!(scope_b.sessions().get(sess.id).await.unwrap().is_none());
+
+    // 2. Encrypted Messages + Taint + Pagination
+    for idx in 1..=3u64 {
+        let pt = format!("message #{idx}");
+        let enc = scope_a.seal_interim(pt.as_bytes()).unwrap();
+        let rec = scope_a
+            .messages()
+            .append(
+                sess.id,
+                owner,
+                if idx == 2 {
+                    MessageRole::Tool
+                } else {
+                    MessageRole::User
+                },
+                enc,
+                "org_interim_kek_v1",
+                idx == 2,
+            )
+            .await
+            .unwrap();
+        assert_eq!(rec.seq, idx);
+        assert_eq!(rec.tainted, idx == 2);
+    }
+    let page1 = scope_a
+        .messages()
+        .list_paginated(sess.id, 0, 2)
+        .await
+        .unwrap();
+    assert_eq!(page1.len(), 2);
+    assert_eq!(page1[0].seq, 1);
+    assert_eq!(page1[1].seq, 2);
+    let plain2 = scope_a.unseal_interim(&page1[1].content_enc).unwrap();
+    assert_eq!(&*plain2, b"message #2");
+    let page2 = scope_a
+        .messages()
+        .list_paginated(sess.id, 2, 2)
+        .await
+        .unwrap();
+    assert_eq!(page2.len(), 1);
+    assert_eq!(page2[0].seq, 3);
+    assert!(
+        scope_b
+            .messages()
+            .list_paginated(sess.id, 0, 10)
+            .await
+            .unwrap()
+            .is_empty()
+    );
+
+    // 3. Runs (claim exclusivity + expiry reclaim + state transitions) + RunSteps (intent/result)
+    let run = RunRecord {
+        id: Uuid::new_v4(),
+        org_id: org_a,
+        session_id: sess.id,
+        bot_id: bot.id,
+        state: RunState::Queued,
+        claimed_by: None,
+        claim_expires_at: None,
+        tainted: false,
+        created_at: now,
+        finished_at: None,
+    };
+    scope_a.runs().create(run.clone()).await.unwrap();
+    let claimed = scope_a
+        .runs()
+        .claim_next("worker-1", now, 30)
+        .await
+        .unwrap()
+        .expect("claim 1");
+    assert_eq!(claimed.id, run.id);
+    assert_eq!(claimed.state, RunState::Running);
+    // Second active worker gets None while claim is fresh
+    assert!(
+        scope_a
+            .runs()
+            .claim_next("worker-2", now, 30)
+            .await
+            .unwrap()
+            .is_none()
+    );
+    // Expired claim can be reclaimed
+    let reclaimed = scope_a
+        .runs()
+        .claim_next("worker-2", now + ChronoDuration::seconds(31), 30)
+        .await
+        .unwrap()
+        .expect("reclaim expired");
+    assert_eq!(reclaimed.claimed_by.as_deref(), Some("worker-2"));
+
+    let intent_enc = scope_a.seal_interim(b"{\"tool\":\"web_open\"}").unwrap();
+    let step = RunStepRecord {
+        run_id: run.id,
+        org_id: org_a,
+        step_no: 1,
+        kind: "tool_call".into(),
+        idempotency_key: "step-1-key".into(),
+        idempotent: true,
+        intent_enc,
+        result_enc: None,
+        started_at: now,
+        finished_at: None,
+    };
+    scope_a.steps().record_intent(step.clone()).await.unwrap();
+    // Duplicate idempotency_key -> Conflict
+    let mut dup = step.clone();
+    dup.step_no = 2;
+    assert!(matches!(
+        scope_a.steps().record_intent(dup).await,
+        Err(StoreError::Conflict(_))
+    ));
+    let res_enc = scope_a.seal_interim(b"{\"ok\":true}").unwrap();
+    scope_a
+        .steps()
+        .record_result(run.id, 1, res_enc, now + ChronoDuration::seconds(1))
+        .await
+        .unwrap();
+    let steps = scope_a.steps().list_steps(run.id).await.unwrap();
+    assert_eq!(steps.len(), 1);
+    assert!(steps[0].result_enc.is_some());
+
+    assert!(
+        scope_a
+            .runs()
+            .update_state(
+                run.id,
+                RunState::Completed,
+                true,
+                Some(now + ChronoDuration::seconds(2))
+            )
+            .await
+            .unwrap()
+    );
+    assert!(scope_b.runs().get(run.id).await.unwrap().is_none());
+
+    // 4. ProviderConnections interim encrypted storage + UsageRecords
+    let conn_id = Uuid::new_v4();
+    let secret = SecretString::from("sk-orcinus-contract-test-secret".to_string());
+    let rec = scope_a
+        .provider_connections()
+        .upsert_encrypted(
+            conn_id,
+            "openai",
+            Some("https://api.openai.com/v1"),
+            Some(&secret),
+            "org_interim_kek_v1",
+            Some("default-openai"),
+        )
+        .await
+        .unwrap();
+    assert_ne!(
+        rec.key_enc.as_deref().unwrap_or_default(),
+        b"sk-orcinus-contract-test-secret"
+    );
+    assert!(!format!("{rec:?}").contains("sk-orcinus-contract-test-secret"));
+    let (_, decrypted) = scope_a
+        .provider_connections()
+        .get_decrypted(conn_id)
+        .await
+        .unwrap()
+        .unwrap();
+    assert_eq!(
+        decrypted.unwrap().as_str(),
+        "sk-orcinus-contract-test-secret"
+    );
+    assert!(
+        scope_b
+            .provider_connections()
+            .list()
+            .await
+            .unwrap()
+            .is_empty()
+    );
+
+    let usage = UsageRecord {
+        id: Uuid::new_v4(),
+        org_id: org_a,
+        run_id: Some(run.id),
+        provider: "openai".into(),
+        model: "gpt-4o".into(),
+        input_tokens: Some(120),
+        output_tokens: Some(45),
+        figure_kind: "computed".into(),
+        cost_micro_eur: Some(690),
+        price_table_version: Some("2026-12-06.v1".into()),
+        created_at: now,
+    };
+    scope_a.usage().record(usage.clone()).await.unwrap();
+    assert_eq!(
+        scope_a.usage().list_by_run(run.id).await.unwrap(),
+        vec![usage]
+    );
+    assert!(scope_b.usage().list_org(10).await.unwrap().is_empty());
+
+    // 5. ControlLease exclusivity + heartbeat + release + expiry
+    let u1 = SubjectId::new();
+    let u2 = SubjectId::new();
+    let lease1: ControlLeaseRecord = scope_a
+        .leases()
+        .try_acquire(sbx.id, u1, now, 30)
+        .await
+        .unwrap();
+    assert!(matches!(
+        scope_a.leases().try_acquire(sbx.id, u2, now, 30).await,
+        Err(StoreError::Conflict(_))
+    ));
+    let renewed = scope_a
+        .leases()
+        .heartbeat(lease1.id, u1, now + ChronoDuration::seconds(10), 30)
+        .await
+        .unwrap();
+    assert!(renewed.expires_at > lease1.expires_at);
+    assert!(matches!(
+        scope_a.leases().heartbeat(lease1.id, u2, now, 30).await,
+        Err(StoreError::Conflict(_))
+    ));
+    assert!(
+        scope_a
+            .leases()
+            .release(
+                lease1.id,
+                u1,
+                "user_handback",
+                now + ChronoDuration::seconds(11)
+            )
+            .await
+            .unwrap()
+    );
+    let lease2 = scope_a
+        .leases()
+        .try_acquire(sbx.id, u2, now + ChronoDuration::seconds(12), 30)
+        .await
+        .unwrap();
+    // Stale expiry allows reclaim once expires_at <= now
+    let lease3 = scope_a
+        .leases()
+        .try_acquire(
+            sbx.id,
+            u1,
+            lease2.expires_at + ChronoDuration::seconds(1),
+            30,
+        )
+        .await
+        .unwrap();
+    assert_ne!(lease3.id, lease2.id);
+    assert!(
+        scope_b
+            .leases()
+            .active_for_sandbox(sbx.id, now)
+            .await
+            .unwrap()
+            .is_none()
     );
 }

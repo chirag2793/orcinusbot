@@ -12,10 +12,10 @@
 - **Gate A**: provider contract passes for all adapters on fixtures; fuzz 5 min clean; labels 100%.
 
 ## Phase B — Stores (US1–US3)
-- [ ] T007 Tests first: contract suite additions for bots, sessions, messages, runs, steps, leases, usage (both stores)
-- [ ] T008 [P] Migration 002 (pg + sqlite) per data-model.md; migration tests (T056 of 001 pattern)
-- [ ] T009 Repos implementing traits; RLS tests for every new table
-- [ ] T010 [P] `provider_connections` interim key storage with encryption + canary leak test
+- [X] T007 Tests first: contract suite additions for bots, sessions, messages, runs, steps, leases, usage (both stores)
+- [X] T008 [P] Migration 002 (pg + sqlite) per data-model.md; migration tests (T056 of 001 pattern)
+- [X] T009 Repos implementing traits; RLS tests for every new table
+- [X] T010 [P] `provider_connections` interim key storage with encryption + canary leak test
 - **Gate B**: contract suite identical on both stores; RLS tests green.
 
 ## Phase C — Agent loop & durability (US1, US2)

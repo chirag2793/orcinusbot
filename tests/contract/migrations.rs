@@ -8,7 +8,7 @@ use zeroize::Zeroizing;
 #[test]
 fn embedded_migrations_match_immutable_historic_v001_fixtures() {
     let m = migrations();
-    assert_eq!(m.len(), 1);
+    assert!(!m.is_empty());
     assert_eq!(m[0].version, 1);
 
     let fixture_pg = include_str!("../fixtures/schema/v001_pg.sql");

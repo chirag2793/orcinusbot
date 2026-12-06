@@ -381,3 +381,131 @@ async fn postgres_refuses_tls_older_than_1_3() {
         "PgStore::connect must refuse TLS 1.2-only server"
     );
 }
+
+#[tokio::test]
+async fn postgres_rls_enforces_isolation_and_unset_org_denial_on_002_tables() {
+    let harness = PgTestHarness::start().await;
+    let store = &harness.store;
+    store.migrate().await.unwrap();
+
+    let org_a = OrgId::new();
+    let org_b = OrgId::new();
+    store
+        .ensure_org(org_a, orcinus_core::OrgResidency::Eu)
+        .await
+        .unwrap();
+    store
+        .ensure_org(org_b, orcinus_core::OrgResidency::Eu)
+        .await
+        .unwrap();
+
+    // Seed tenant B data across all 002 tables via contract helper
+    orcinus_store::contract::run_all_002(store, org_b, org_a).await;
+
+    let tables_002 = [
+        "bots",
+        "sandboxes",
+        "sessions",
+        "messages",
+        "runs",
+        "run_steps",
+        "provider_connections",
+        "usage_records",
+        "control_leases",
+    ];
+
+    // 1. Query with unset app.org_id as orcinus_app -> fail closed (0 rows visible or error)
+    for table in tables_002 {
+        let rows_res = sqlx::query(&format!("SELECT org_id FROM {table}"))
+            .fetch_all(store.app_pool())
+            .await;
+        if let Ok(rows) = rows_res {
+            assert!(rows.is_empty(), "unset org saw rows in {table}");
+        }
+    }
+
+    // 2. Query with app.org_id = org_a -> 0 rows belonging to org_b visible
+    let mut tx = store.app_pool().begin().await.unwrap();
+    sqlx::query("SELECT set_config('app.org_id', $1, true)")
+        .bind(org_a.to_string())
+        .execute(&mut *tx)
+        .await
+        .unwrap();
+    for table in tables_002 {
+        let foreign_count: i64 =
+            sqlx::query_scalar(&format!("SELECT count(*) FROM {table} WHERE org_id = $1"))
+                .bind(org_b.as_uuid())
+                .fetch_one(&mut *tx)
+                .await
+                .unwrap();
+        assert_eq!(foreign_count, 0, "tenant A saw tenant B rows in {table}");
+    }
+    tx.commit().await.unwrap();
+}
+
+#[tokio::test]
+async fn provider_connection_api_key_canary_never_leaks_in_db_debug_or_logs() {
+    let dir = tempdir().unwrap();
+    let db_path = dir.path().join("canary_r7.db");
+    let canary_api_key = "sk-orcinus-r7-canary-key-DO-NOT-LEAK-7719";
+
+    let rec_id = uuid::Uuid::new_v4();
+    {
+        let store = SqliteStore::open(SqliteStoreConfig {
+            db_path: db_path.clone(),
+            key_source: SqliteKeySource::RawKey(Zeroizing::new([0x44u8; 32])),
+            audit_kek: Some([0x77u8; 32]),
+            max_connections: 2,
+        })
+        .await
+        .unwrap();
+        store.migrate().await.unwrap();
+        let scope = store.local_scope().await.unwrap();
+        let rec = scope
+            .provider_connections()
+            .upsert_encrypted(
+                rec_id,
+                "anthropic",
+                Some("https://api.anthropic.com"),
+                Some(&SecretString::from(canary_api_key.to_string())),
+                "org_interim_kek_v1",
+                Some("canary"),
+            )
+            .await
+            .unwrap();
+        let dbg = format!("{rec:?}");
+        assert!(!dbg.contains(canary_api_key));
+        assert!(dbg.contains("[REDACTED]"));
+
+        // Ciphertext stored in DB must not contain plaintext bytes
+        assert!(
+            !rec.key_enc
+                .as_ref()
+                .unwrap()
+                .windows(canary_api_key.len())
+                .any(|w| w == canary_api_key.as_bytes())
+        );
+
+        let (_, dec) = scope
+            .provider_connections()
+            .get_decrypted(rec_id)
+            .await
+            .unwrap()
+            .unwrap();
+        assert_eq!(dec.unwrap().as_str(), canary_api_key);
+        store.close().await;
+    }
+
+    for path in [db_path.clone(), dir.path().join("canary_r7.db-wal")] {
+        if path.exists() {
+            let bytes = fs::read(&path).unwrap();
+            assert!(
+                !bytes
+                    .windows(canary_api_key.len())
+                    .any(|w| w == canary_api_key.as_bytes()),
+                "plaintext API key canary leaked into {}",
+                path.display()
+            );
+        }
+    }
+}

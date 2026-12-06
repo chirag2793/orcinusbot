@@ -1,5 +1,6 @@
 //! Hosted PostgreSQL store implementation with TLS 1.3 enforcement and row-level security.
 
+mod repo_002;
 mod tls;
 
 use std::str::FromStr;
@@ -11,13 +12,15 @@ use orcinus_core::{ActorId, OrgId, OrgResidency, SubjectId, Waiver, ZdrStatus};
 use orcinus_store::audit::{self, AuditKeyWrapper, GENESIS_PREV_HASH};
 use orcinus_store::migrations::{self, migration_checksum};
 use orcinus_store::{
-    AuditRepo, AuditRow, ChainReport, NewAudit, OrgScope, OrganizationRecord, ProviderPolicyRepo,
-    ProviderZdrPolicyRecord, RetentionPolicyRecord, RetentionRepo, Store, StoreError,
-    SubjectKeyRecord, SubjectKeyRepo,
+    AuditRepo, AuditRow, BotRepo, ChainReport, LeaseRepo, MessageRepo, NewAudit, OrgScope,
+    OrganizationRecord, ProviderConnectionRepo, ProviderPolicyRepo, ProviderZdrPolicyRecord,
+    RetentionPolicyRecord, RetentionRepo, RunRepo, SandboxRepo, SessionRepo, StepRepo, Store,
+    StoreError, SubjectKeyRecord, SubjectKeyRepo, UsageRepo,
 };
 use sqlx::postgres::{PgConnectOptions, PgPoolOptions, PgSslMode};
 use sqlx::{Executor, PgPool, Postgres, Row, Transaction};
 use uuid::Uuid;
+use zeroize::Zeroizing;
 
 pub const STORE_BACKEND: &str = "postgres";
 
@@ -273,6 +276,17 @@ impl Store for PgStore {
             created_at: row.get("created_at"),
         })
     }
+
+    async fn list_org_ids(&self) -> Result<Vec<OrgId>, StoreError> {
+        let rows = sqlx::query("SELECT id FROM organizations ORDER BY created_at ASC")
+            .fetch_all(&self.provisioning_pool)
+            .await
+            .map_err(map_sqlx_error)?;
+        Ok(rows
+            .into_iter()
+            .map(|r| OrgId::from_uuid(r.get("id")))
+            .collect())
+    }
 }
 
 struct PgOrgScope {
@@ -299,6 +313,50 @@ impl OrgScope for PgOrgScope {
     }
 
     fn audit(&self) -> &dyn AuditRepo {
+        self
+    }
+
+    fn seal_interim(&self, plaintext: &[u8]) -> Result<Vec<u8>, StoreError> {
+        self.key_wrapper.encrypt_blob(plaintext)
+    }
+
+    fn unseal_interim(&self, ciphertext: &[u8]) -> Result<Zeroizing<Vec<u8>>, StoreError> {
+        self.key_wrapper.decrypt_blob(ciphertext)
+    }
+
+    fn bots(&self) -> &dyn BotRepo {
+        self
+    }
+
+    fn sandboxes(&self) -> &dyn SandboxRepo {
+        self
+    }
+
+    fn sessions(&self) -> &dyn SessionRepo {
+        self
+    }
+
+    fn messages(&self) -> &dyn MessageRepo {
+        self
+    }
+
+    fn runs(&self) -> &dyn RunRepo {
+        self
+    }
+
+    fn steps(&self) -> &dyn StepRepo {
+        self
+    }
+
+    fn provider_connections(&self) -> &dyn ProviderConnectionRepo {
+        self
+    }
+
+    fn usage(&self) -> &dyn UsageRepo {
+        self
+    }
+
+    fn leases(&self) -> &dyn LeaseRepo {
         self
     }
 }

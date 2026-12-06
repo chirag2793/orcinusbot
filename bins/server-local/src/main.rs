@@ -171,6 +171,16 @@ mod tests {
         {
             Box::pin(async { Err(StoreError::Backend("mock".into())) })
         }
+
+        fn list_org_ids<'life0, 'async_trait>(
+            &'life0 self,
+        ) -> Pin<Box<dyn Future<Output = Result<Vec<OrgId>, StoreError>> + Send + 'async_trait>>
+        where
+            'life0: 'async_trait,
+            Self: 'async_trait,
+        {
+            Box::pin(async { Ok(Vec::new()) })
+        }
     }
 
     #[tokio::test]

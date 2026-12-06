@@ -1,6 +1,7 @@
 //! Local SQLite/SQLCipher store implementation with keychain and Argon2id key derivation.
 
 pub mod keying;
+mod repo_002;
 
 use std::path::PathBuf;
 use std::str::FromStr;
@@ -12,9 +13,10 @@ use orcinus_core::{ActorId, LOCAL_ORG_ID, OrgId, OrgResidency, SubjectId, Waiver
 use orcinus_store::audit::{self, AuditKeyWrapper, GENESIS_PREV_HASH};
 use orcinus_store::migrations::{self, migration_checksum};
 use orcinus_store::{
-    AuditRepo, AuditRow, ChainReport, ChainStatus, NewAudit, OrgScope, OrganizationRecord,
-    ProviderPolicyRepo, ProviderZdrPolicyRecord, RetentionPolicyRecord, RetentionRepo, Store,
-    StoreError, SubjectKeyRecord, SubjectKeyRepo,
+    AuditRepo, AuditRow, BotRepo, ChainReport, ChainStatus, LeaseRepo, MessageRepo, NewAudit,
+    OrgScope, OrganizationRecord, ProviderConnectionRepo, ProviderPolicyRepo,
+    ProviderZdrPolicyRecord, RetentionPolicyRecord, RetentionRepo, RunRepo, SandboxRepo,
+    SessionRepo, StepRepo, Store, StoreError, SubjectKeyRecord, SubjectKeyRepo, UsageRepo,
 };
 use sha2::{Digest, Sha256};
 use sqlx::sqlite::{SqliteConnectOptions, SqliteConnection, SqlitePoolOptions};
@@ -312,6 +314,19 @@ impl Store for SqliteStore {
             created_at: parse_rfc3339_utc(&created_str)?,
         })
     }
+
+    async fn list_org_ids(&self) -> Result<Vec<OrgId>, StoreError> {
+        let rows = sqlx::query("SELECT id FROM organizations ORDER BY created_at ASC")
+            .fetch_all(&self.pool)
+            .await
+            .map_err(map_sqlx_error)?;
+        let mut out = Vec::with_capacity(rows.len());
+        for r in rows {
+            let b: Vec<u8> = r.get("id");
+            out.push(OrgId::from_uuid(parse_uuid_blob(&b)?));
+        }
+        Ok(out)
+    }
 }
 
 struct SqliteOrgScope {
@@ -339,6 +354,50 @@ impl OrgScope for SqliteOrgScope {
     }
 
     fn audit(&self) -> &dyn AuditRepo {
+        self
+    }
+
+    fn seal_interim(&self, plaintext: &[u8]) -> Result<Vec<u8>, StoreError> {
+        self.key_wrapper.encrypt_blob(plaintext)
+    }
+
+    fn unseal_interim(&self, ciphertext: &[u8]) -> Result<Zeroizing<Vec<u8>>, StoreError> {
+        self.key_wrapper.decrypt_blob(ciphertext)
+    }
+
+    fn bots(&self) -> &dyn BotRepo {
+        self
+    }
+
+    fn sandboxes(&self) -> &dyn SandboxRepo {
+        self
+    }
+
+    fn sessions(&self) -> &dyn SessionRepo {
+        self
+    }
+
+    fn messages(&self) -> &dyn MessageRepo {
+        self
+    }
+
+    fn runs(&self) -> &dyn RunRepo {
+        self
+    }
+
+    fn steps(&self) -> &dyn StepRepo {
+        self
+    }
+
+    fn provider_connections(&self) -> &dyn ProviderConnectionRepo {
+        self
+    }
+
+    fn usage(&self) -> &dyn UsageRepo {
+        self
+    }
+
+    fn leases(&self) -> &dyn LeaseRepo {
         self
     }
 }

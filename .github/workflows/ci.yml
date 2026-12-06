@@ -82,7 +82,12 @@ jobs:
       - name: Run workspace unit, contract, security, supplychain, and integration tests (zero retries)
         run: |
           FILTER="$(./scripts/check-quarantine.sh exclude-filter)"
-          cargo nextest run --workspace --profile ci --filter-expr "$FILTER"
+          if [[ "$FILTER" == "all()" ]]; then
+            cargo nextest run --workspace --profile ci
+          else
+            cargo nextest run --workspace --profile ci --filter-expr "$FILTER"
+          fi
+          cargo test --workspace --doc
       - name: Run PR fuzz smoke (5 min budget across targets)
         if: github.event_name == 'pull_request'
         run: |
