@@ -16,6 +16,7 @@ eventsource-stream.workspace = true
 futures-util.workspace = true
 http.workspace = true
 orcinus-core.workspace = true
+orcinus-store.workspace = true
 reqwest.workspace = true
 rustls.workspace = true
 secrecy.workspace = true
@@ -30,5 +31,7 @@ webpki-roots.workspace = true
 zeroize.workspace = true
 
 [dev-dependencies]
+orcinus-store-sqlite.workspace = true
 proptest.workspace = true
+tempfile.workspace = true
 uuid.workspace = true

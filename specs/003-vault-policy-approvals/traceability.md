@@ -13,8 +13,8 @@ Read by `scripts/check-traceability.sh` (001 T069 pattern). Every FR/SC must lis
 | FR-005 | Risk classes MUST default: reads allow; external writes, sends, spend, secret use, irreversible actions ask; c | T008 | `crates/orcinus-approvals/tests/policy_props.rs` |
 | FR-006 | Taint MUST be tracked structurally from any untrusted source; tainted runs need approval for outward writes an | T009 | `crates/orcinus-tools/tests/taint_props.rs`, `crates/orcinus-agent/tests/approvals_suspend_resume.rs` |
 | FR-007 | Approvals MUST support once/this run/always, expiry, signed decisions, notifications, and suspended runs MUST | T010, T011 | `crates/orcinus-approvals/tests/approvals_queue.rs`, `crates/orcinus-agent/tests/approvals_suspend_resume.rs` |
-| FR-008 | Reversible tokenization MUST apply to all non-local LLM egress; re-hydration only at policy-approved execution | T016, T017 | `tests/003/…` (name when written) |
-| FR-009 | Fail-closed ZDR/residency routing MUST consume `provider_zdr_policies` with signed waivers. | T018 | `tests/003/…` (name when written) |
+| FR-008 | Reversible tokenization MUST apply to all non-local LLM egress; re-hydration only at policy-approved execution | T016, T017 | `crates/orcinus-tools/tests/tokenize_golden.rs`, `crates/orcinus-agent/tests/tokenization_egress.rs` |
+| FR-009 | Fail-closed ZDR/residency routing MUST consume `provider_zdr_policies` with signed waivers. | T018 | `crates/orcinus-llm/tests/zdr_policy_store.rs` |
 | FR-010 | Budget caps MUST reserve-then-settle and never be exceeded by concurrent runs by more than one in-flight reser | T019 | `tests/003/…` (name when written) |
 | FR-011 | Every decision (policy, approval, grant, fill, erasure) MUST be appended to the 001 audit chain (zero PII). | T006, T010, T014 | `crates/orcinus-store/src/contract/mod.rs`, `crates/orcinus-store/tests/audit_props.rs` |
 | FR-012 | Erasure MUST implement synchronous O(1) shredding, out-of-band tombstones, async idempotent compaction, and DR | T021–T025 | `tests/003/…` (name when written) |

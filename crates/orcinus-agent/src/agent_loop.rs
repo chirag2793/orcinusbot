@@ -1,19 +1,25 @@
 use std::collections::{BTreeMap, HashMap};
-use std::sync::LazyLock;
+use std::sync::{Arc, LazyLock};
 
 use async_trait::async_trait;
 use chrono::{Duration as ChronoDuration, Utc};
 use futures_util::StreamExt;
 use hmac::{Hmac, Mac};
 use orcinus_approvals::decision::{compute_request_hash, verify_decision_signature};
-use orcinus_approvals::policy::{InitiatorKind, PolicyEffect, PolicyInput, evaluate};
+use orcinus_approvals::policy::{
+    InitiatorKind, PolicyDecision, PolicyEffect, PolicyInput, RiskClass, evaluate,
+};
 use orcinus_approvals::queue::{ApprovalRequestInput, ApprovalService};
 use orcinus_core::{ActorId, SandboxId, SubjectId};
+use orcinus_llm::residency::decide_and_audit_provider_from_store;
 use orcinus_llm::{
     ChatMessage, Delta, FinishReason, LlmError, LlmProvider, PriceTable, ProviderCallContext, Role,
     TokenUsage, ToolCall, ToolDefinition, stream_with_guard, usage_from_response,
 };
 use orcinus_store::{MessageRole, NewAudit, OrgScope, RunState, RunStepRecord, UsageRecord};
+use orcinus_tools::rehydrate::rehydrate_text;
+use orcinus_tools::tokenize::Tokenizer;
+use orcinus_vault::VaultService;
 use regex::Regex;
 use serde::{Deserialize, Serialize};
 use sha2::Sha256;
@@ -57,12 +63,14 @@ pub struct RunConfig {
     pub sandbox_id: Option<SandboxId>,
 }
 
-/// Governance options controlling `003` policy, taint-gated approvals, and verification.
-#[derive(Debug, Clone, Default)]
+/// Governance options controlling `003` policy, taint-gated approvals, tokenization, and verification.
+#[derive(Clone, Default)]
 pub struct GovernanceContext {
     pub enforce_policy: bool,
     pub approval_verifying_key: Option<Vec<u8>>,
     pub approval_ttl_secs: i64,
+    pub vault: Option<Arc<VaultService>>,
+    pub local_llm_egress: bool,
 }
 
 impl GovernanceContext {
@@ -77,7 +85,20 @@ impl GovernanceContext {
             enforce_policy: true,
             approval_verifying_key,
             approval_ttl_secs: 900,
+            vault: None,
+            local_llm_egress: false,
         }
+    }
+
+    #[must_use]
+    pub fn with_vault_tokenization(
+        mut self,
+        vault: Arc<VaultService>,
+        local_llm_egress: bool,
+    ) -> Self {
+        self.vault = Some(vault);
+        self.local_llm_egress = local_llm_egress;
+        self
     }
 }
 
@@ -356,8 +377,9 @@ pub async fn execute_or_resume_run_governed(
         }
 
         // Execute queued tool calls sequentially with step intent/result checkpoints
-        if let Some(tc) = pending_calls.first().cloned() {
+        if let Some(mut tc) = pending_calls.first().cloned() {
             let step_no = next_step_no;
+            let mut approved_decision: Option<PolicyDecision> = None;
             if gov.enforce_policy {
                 let now = Utc::now();
                 let origin = extract_origin_hint(&tc.arguments_json);
@@ -418,6 +440,12 @@ pub async fn execute_or_resume_run_governed(
                                         ))
                                     })?;
                                 }
+                                approved_decision = Some(PolicyDecision {
+                                    effect: PolicyEffect::Allow,
+                                    risk_class: dec.risk_class,
+                                    matched_rule_ids: vec![appr.id],
+                                    reason: "human approved".into(),
+                                });
                             }
                             Some(appr)
                                 if appr.state == "denied"
@@ -505,8 +533,18 @@ pub async fn execute_or_resume_run_governed(
                             }
                         }
                     }
-                    PolicyEffect::Allow => {}
+                    PolicyEffect::Allow => {
+                        approved_decision = Some(dec);
+                    }
                 }
+            }
+
+            if let (Some(vault), Some(dec)) = (gov.vault.as_deref(), approved_decision.as_ref()) {
+                tc.arguments_json = rehydrate_text(scope, vault, run_id, &tc.arguments_json, dec)
+                    .await
+                    .map_err(|e| AgentError::PolicyDenied(e.to_string()))?;
+            } else {
+                let _ = RiskClass::Read;
             }
 
             pending_calls.remove(0);
@@ -614,7 +652,7 @@ pub async fn execute_or_resume_run_governed(
             })
             .await?;
 
-        let req = build_completion_request(
+        let mut req = build_completion_request(
             scope,
             run.session_id,
             cfg.model.clone(),
@@ -623,6 +661,70 @@ pub async fn execute_or_resume_run_governed(
             &replay_msgs,
         )
         .await?;
+
+        if let Some(vault) = gov.vault.as_deref()
+            && !gov.local_llm_egress
+        {
+            let now = Utc::now();
+            let sess = scope.sessions().get(run.session_id).await?;
+            let subj = sess
+                .map(|s| s.subject_id)
+                .unwrap_or_else(|| SubjectId::from_uuid(run.bot_id));
+            let expires_at = now + ChronoDuration::hours(24);
+            for msg in &mut req.messages {
+                if !msg.content.is_empty() {
+                    msg.content = Tokenizer::tokenize_and_persist(
+                        scope,
+                        vault,
+                        run_id,
+                        subj,
+                        &msg.content,
+                        expires_at,
+                        now,
+                    )
+                    .await
+                    .map_err(|e| AgentError::PolicyDenied(e.to_string()))?;
+                }
+                for tc in &mut msg.tool_calls {
+                    if !tc.arguments_json.is_empty() {
+                        tc.arguments_json = Tokenizer::tokenize_and_persist(
+                            scope,
+                            vault,
+                            run_id,
+                            subj,
+                            &tc.arguments_json,
+                            expires_at,
+                            now,
+                        )
+                        .await
+                        .map_err(|e| AgentError::PolicyDenied(e.to_string()))?;
+                    }
+                }
+            }
+            if let Some(sys) = req.system.as_mut() {
+                *sys = Tokenizer::tokenize_and_persist(
+                    scope, vault, run_id, subj, sys, expires_at, now,
+                )
+                .await
+                .map_err(|e| AgentError::PolicyDenied(e.to_string()))?;
+            }
+        }
+
+        if gov.enforce_policy && cfg.provider_ctx.waiver.is_none() {
+            let pid = serde_json::to_string(&provider.kind())
+                .unwrap_or_default()
+                .trim_matches('"')
+                .to_string();
+            decide_and_audit_provider_from_store(
+                scope,
+                cfg.provider_ctx.org_residency,
+                &pid,
+                provider.metadata(),
+                ActorId::from_uuid(run.bot_id),
+                Utc::now(),
+            )
+            .await?;
+        }
 
         let mut delta_stream =
             match stream_with_guard(provider, &cfg.provider_ctx, req, cancel.clone()).await {

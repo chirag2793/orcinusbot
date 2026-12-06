@@ -1,7 +1,12 @@
 use std::sync::Arc;
 
 use chrono::{DateTime, Utc};
-use orcinus_core::{Decision, OrgResidency, Waiver, decide_provider};
+use orcinus_core::{
+    ActorId, Decision, OrgResidency, ProviderZdrMetadata, SubjectId, Waiver, ZdrStatus,
+    decide_provider,
+};
+use orcinus_store::{NewAudit, OrgScope, ProviderZdrPolicyRecord, audit};
+use serde::Serialize;
 use tokio_util::sync::CancellationToken;
 
 use crate::error::LlmError;
@@ -75,4 +80,167 @@ pub async fn stream_with_fallback(
     }
 
     Err(last_err.unwrap_or_else(|| LlmError::InvalidConfig("all fallback providers failed".into())))
+}
+
+const STATIC_ZDR_AUDIT_SALT: [u8; 32] = *b"orcinus-zdr-audit-salt-v1-003-!!";
+
+#[derive(Serialize)]
+struct ZdrAuditPayload<'a> {
+    provider_id: &'a str,
+    action: &'a str,
+    allowed: bool,
+}
+
+fn zdr_audit_hmac(provider_id: &str, action: &str, allowed: bool) -> Result<[u8; 32], LlmError> {
+    audit::compute_payload_hmac(
+        &STATIC_ZDR_AUDIT_SALT,
+        &ZdrAuditPayload {
+            provider_id,
+            action,
+            allowed,
+        },
+    )
+    .map_err(|e| LlmError::InvalidConfig(format!("zdr audit hmac: {e}")))
+}
+
+/// Evaluates `001 decide_provider` against live `provider_zdr_policies` in `scope`,
+/// failing closed on missing metadata or revoked/invalid waivers and auditing every decision (`FR-009`).
+pub async fn decide_and_audit_provider_from_store(
+    scope: &dyn OrgScope,
+    org_residency: OrgResidency,
+    provider_id: &str,
+    meta: Option<&ProviderZdrMetadata>,
+    actor: ActorId,
+    now: DateTime<Utc>,
+) -> Result<Decision, LlmError> {
+    let policy_rec = scope
+        .provider_policies()
+        .get(provider_id)
+        .await
+        .map_err(|e| LlmError::InvalidConfig(format!("load provider policy: {e}")))?;
+
+    let waiver = policy_rec.and_then(|p| p.waiver);
+    let dec = decide_provider(org_residency, meta, waiver.as_ref(), now);
+    let norm_now = audit::normalize_timestamp(now);
+
+    match &dec {
+        Decision::Allow => {
+            let phmac = zdr_audit_hmac(provider_id, "allow", true)?;
+            let _ = scope
+                .audit()
+                .append(NewAudit {
+                    id: None,
+                    actor_uuid: actor,
+                    action_class: "zdr.allow".into(),
+                    payload_hmac: phmac,
+                    created_at: Some(norm_now),
+                })
+                .await;
+            Ok(dec)
+        }
+        Decision::AllowWithWaiver(_) => {
+            let phmac = zdr_audit_hmac(provider_id, "allow_waiver", true)?;
+            let _ = scope
+                .audit()
+                .append(NewAudit {
+                    id: None,
+                    actor_uuid: actor,
+                    action_class: "zdr.allow_waiver".into(),
+                    payload_hmac: phmac,
+                    created_at: Some(norm_now),
+                })
+                .await;
+            Ok(dec)
+        }
+        Decision::Block(reason) => {
+            let phmac = zdr_audit_hmac(provider_id, "block", false)?;
+            let _ = scope
+                .audit()
+                .append(NewAudit {
+                    id: None,
+                    actor_uuid: actor,
+                    action_class: "zdr.block".into(),
+                    payload_hmac: phmac,
+                    created_at: Some(norm_now),
+                })
+                .await;
+            Err(LlmError::ResidencyBlocked(*reason))
+        }
+    }
+}
+
+/// Records an admin-signed ZDR/residency waiver in `provider_zdr_policies` and audits it.
+pub async fn grant_zdr_waiver(
+    scope: &dyn OrgScope,
+    provider_id: &str,
+    region: &str,
+    zdr_status: ZdrStatus,
+    signed_by: SubjectId,
+    now: DateTime<Utc>,
+) -> Result<(), LlmError> {
+    let norm_now = audit::normalize_timestamp(now);
+    scope
+        .provider_policies()
+        .upsert(ProviderZdrPolicyRecord {
+            org_id: scope.org_id(),
+            provider_id: provider_id.to_string(),
+            region: region.to_string(),
+            zdr_status,
+            waiver: Some(Waiver {
+                signed_by: signed_by.as_uuid(),
+                signed_at: norm_now,
+            }),
+        })
+        .await
+        .map_err(|e| LlmError::InvalidConfig(format!("upsert zdr waiver: {e}")))?;
+
+    let phmac = zdr_audit_hmac(provider_id, "waiver_granted", true)?;
+    scope
+        .audit()
+        .append(NewAudit {
+            id: None,
+            actor_uuid: ActorId::from_uuid(signed_by.as_uuid()),
+            action_class: "zdr.waiver_granted".into(),
+            payload_hmac: phmac,
+            created_at: Some(norm_now),
+        })
+        .await
+        .map_err(|e| LlmError::InvalidConfig(format!("audit zdr waiver: {e}")))?;
+    Ok(())
+}
+
+/// Revokes a previously granted ZDR waiver and audits revocation immediately (`FR-009`).
+pub async fn revoke_zdr_waiver(
+    scope: &dyn OrgScope,
+    provider_id: &str,
+    revoked_by: SubjectId,
+    now: DateTime<Utc>,
+) -> Result<(), LlmError> {
+    let norm_now = audit::normalize_timestamp(now);
+    if let Some(mut existing) = scope
+        .provider_policies()
+        .get(provider_id)
+        .await
+        .map_err(|e| LlmError::InvalidConfig(format!("load provider policy: {e}")))?
+    {
+        existing.waiver = None;
+        scope
+            .provider_policies()
+            .upsert(existing)
+            .await
+            .map_err(|e| LlmError::InvalidConfig(format!("revoke zdr waiver: {e}")))?;
+    }
+    let phmac = zdr_audit_hmac(provider_id, "waiver_revoked", false)?;
+    scope
+        .audit()
+        .append(NewAudit {
+            id: None,
+            actor_uuid: ActorId::from_uuid(revoked_by.as_uuid()),
+            action_class: "zdr.waiver_revoked".into(),
+            payload_hmac: phmac,
+            created_at: Some(norm_now),
+        })
+        .await
+        .map_err(|e| LlmError::InvalidConfig(format!("audit zdr revoke: {e}")))?;
+    Ok(())
 }

@@ -33,9 +33,9 @@ Tests first (Constitution X). Depends on 001 (store, audit, infra) and 002 (runs
 - **Gate D**: SC-001, SC-005.
 
 ## Phase E — Tokenization & routing (US4, US5)
-- [ ] T016 Detectors + golden files; fuzz detectors; token map store (encrypted, TTL)
-- [ ] T017 Tokenize before non-local egress; rehydrate only at approved execution (tests incl. tainted run)
-- [ ] T018 ZDR/residency enforcement from `provider_zdr_policies` + signed waivers + revocation; audit
+- [x] T016 Detectors + golden files; fuzz detectors; token map store (encrypted, TTL)
+- [x] T017 Tokenize before non-local egress; rehydrate only at approved execution (tests incl. tainted run)
+- [x] T018 ZDR/residency enforcement from `provider_zdr_policies` + signed waivers + revocation; audit
 - **Gate E**: no raw PII canary in any provider-bound payload.
 
 ## Phase F — Budgets & usage API (US6)

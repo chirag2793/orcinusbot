@@ -863,6 +863,7 @@ async fn spawn_run_execution(
     };
     let verifying_key = gov.signer.verifying_key();
     let enforce_policy = gov.enforce_policy;
+    let vault = Arc::clone(&gov.vault);
 
     tokio::spawn(async move {
         let _guard = slot_guard;
@@ -890,6 +891,7 @@ async fn spawn_run_execution(
                 };
                 let gov_ctx = if enforce_policy {
                     GovernanceContext::enforced(Some(verifying_key))
+                        .with_vault_tokenization(vault, false)
                 } else {
                     GovernanceContext::legacy_unrestricted()
                 };
