@@ -138,3 +138,51 @@ pub fn origin_matches(bound_origin: &str, candidate_origin: &str) -> bool {
     };
     bound == candidate
 }
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn normalize_origin_accessors_and_canonical_boundaries() {
+        let ok = normalize_origin("HTTPS://App.Example.COM:8443/login?next=1").unwrap();
+        assert_eq!(ok.scheme(), "https");
+        assert_eq!(ok.host(), "app.example.com");
+        assert_eq!(ok.port(), 8443);
+        assert_eq!(ok.as_str(), "https://app.example.com:8443");
+
+        let exact_2048 = format!("https://example.com/{}", "a".repeat(2048 - 20));
+        assert_eq!(exact_2048.len(), 2048);
+        assert!(normalize_origin(&exact_2048).is_ok());
+        assert!(normalize_origin(&format!("{exact_2048}a")).is_err());
+
+        assert!(normalize_origin("").is_err());
+        assert!(normalize_origin("https://bad host.example.com").is_err());
+        assert!(normalize_origin("https://bad\nhost.example.com").is_err());
+        assert!(normalize_origin("ftp://example.com").is_err());
+        assert!(normalize_origin("https://user@example.com").is_err());
+        assert!(normalize_origin("https://example.com\\@evil.com").is_err());
+        assert!(normalize_origin("https://example.com./path").is_err());
+        assert!(normalize_origin("https://\u{ff4c}ogin.example.com").is_err());
+        assert!(normalize_origin("https://m\u{fc}nchen.de").is_ok());
+
+        let v4 = normalize_origin("http://127.0.0.1:8080/api").unwrap();
+        assert_eq!(v4.host(), "127.0.0.1");
+        assert_eq!(v4.port(), 8080);
+
+        let v6 = normalize_origin("https://[::1]/a").unwrap();
+        assert_eq!(v6.host(), "[::1]");
+        assert_eq!(v6.port(), 443);
+
+        assert!(origin_matches(
+            "https://app.example.com",
+            "https://APP.EXAMPLE.COM:443/x"
+        ));
+        assert!(!origin_matches(
+            "https://app.example.com",
+            "http://app.example.com"
+        ));
+        assert!(!origin_matches("not-a-url", "https://app.example.com"));
+        assert!(!origin_matches("https://app.example.com", "not-a-url"));
+    }
+}

@@ -5,7 +5,9 @@ use orcinus_store::{BotRecord, BotState, RunRecord, RunState, SessionRecord, Sto
 use orcinus_store_sqlite::{SqliteKeySource, SqliteStore, SqliteStoreConfig};
 use orcinus_tools::redact::redact_pii;
 use orcinus_tools::rehydrate::rehydrate_text;
-use orcinus_tools::tokenize::{PiiKind, Tokenizer, detect_pii_spans};
+use orcinus_tools::tokenize::{
+    PiiKind, SessionTokenMap, Tokenizer, detect_pii_spans, passes_iban_mod97, passes_luhn,
+};
 use orcinus_vault::{LocalKeySource, LocalKeychainBackend, VaultService};
 use std::sync::Arc;
 use tempfile::tempdir;
@@ -162,4 +164,65 @@ async fn encrypted_token_map_roundtrip_ephemeral_ttl_and_policy_gated_rehydratio
     let redacted = redact_pii("Contact jane.doe@example.org or IBAN DE89370400440532013000");
     assert_eq!(redacted, "Contact [REDACTED:EMAIL] or IBAN [REDACTED:IBAN]");
     assert_eq!(redact_pii("clean status text"), "clean status text");
+
+    // Luhn, IBAN MOD-97, Debug redaction, adjacent spans, and token_map AAD cross-run tampering
+    assert!(passes_luhn("5555555555554444"));
+    assert!(!passes_luhn("5555555555554443"));
+    assert!(!passes_luhn("1234"));
+    assert!(passes_iban_mod97("DE89370400440532013000"));
+    assert!(!passes_iban_mod97("1E89370400440532013000"));
+    assert!(!passes_iban_mod97("D189370400440532013000"));
+    assert!(!passes_iban_mod97("DEA9370400440532013000"));
+    assert!(!passes_iban_mod97("DE8A370400440532013000"));
+    assert!(!passes_iban_mod97("DE89370400440532013001"));
+
+    let adj =
+        detect_pii_spans("a@b.co DE89370400440532013000 sk-proj-abcdefghijklmnopqrstuvwxyz123456");
+    assert_eq!(adj.len(), 3);
+    assert!(adj[0].start < adj[1].start && adj[1].start < adj[2].start);
+    let overlap = detect_pii_spans("sk-test-a@example.com-secretkey12345678");
+    assert!(!overlap.is_empty());
+
+    let mut m_dbg = SessionTokenMap::new();
+    m_dbg.tokenize("jane@example.org");
+    assert!(format!("{m_dbg:?}").contains("[REDACTED]"));
+
+    // Cross-run token_map ciphertext swap must fail AAD authentication
+    let tok2 = Tokenizer::tokenize_and_persist(
+        scope.as_ref(),
+        &vault,
+        run_id,
+        sub,
+        "secret@example.org",
+        now + Duration::hours(24),
+        now,
+    )
+    .await
+    .unwrap();
+    assert!(tok2.contains("[EMAIL_"));
+    let mut stolen = scope.token_maps().get(run_id).await.unwrap().unwrap();
+    let other_run = Uuid::new_v4();
+    scope
+        .runs()
+        .create(RunRecord {
+            id: other_run,
+            org_id,
+            session_id: sess_id,
+            bot_id,
+            state: RunState::Running,
+            claimed_by: None,
+            claim_expires_at: None,
+            tainted: false,
+            created_at: now,
+            finished_at: None,
+        })
+        .await
+        .unwrap();
+    stolen.run_id = other_run;
+    scope.token_maps().upsert(stolen).await.unwrap();
+    assert!(
+        Tokenizer::load_map(scope.as_ref(), &vault, other_run)
+            .await
+            .is_err()
+    );
 }

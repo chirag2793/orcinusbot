@@ -49,7 +49,7 @@ jobs:
         run: |
           cargo install --locked cargo-hack || true
           if command -v cargo-hack >/dev/null 2>&1; then
-            cargo hack check --locked --each-feature -p orcinus-sandbox -p server-hosted -p server-local
+            cargo hack check --locked --each-feature -p orcinus-sandbox -p orcinus-vault -p orcinus-approvals -p server-hosted -p server-local
           fi
 
   portable-matrix:
@@ -68,8 +68,8 @@ jobs:
       - uses: Swatinem/rust-cache@v2
       - name: Check and test portable crates
         run: |
-          cargo check --locked -p orcinus-core -p orcinus-llm -p orcinus-agent -p orcinus-store -p orcinus-store-pg -p orcinus-store-sqlite
-          cargo test --locked -p orcinus-core -p orcinus-llm -p orcinus-store
+          cargo check --locked -p orcinus-core -p orcinus-llm -p orcinus-agent -p orcinus-store -p orcinus-store-pg -p orcinus-store-sqlite -p orcinus-vault -p orcinus-approvals -p orcinus-tools -p orcinus-scheduler
+          cargo test --locked -p orcinus-core -p orcinus-llm -p orcinus-store -p orcinus-approvals -p orcinus-tools -p orcinus-scheduler
 
   test-workspace:
     name: Workspace Tests

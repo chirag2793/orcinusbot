@@ -117,8 +117,27 @@ async fn vault_put_grant_revoke_origin_and_shred_fail_closed() {
         )
         .await
         .unwrap();
+    assert_eq!(vault.kek_ref(), "local://kek");
+    assert!(
+        vault
+            .put_secret(
+                scope.as_ref(),
+                "bad\nhandle",
+                "password",
+                &SecretBytes::from_vec(b"x".to_vec()),
+                "https://app.example.com",
+                DekScope::Subject(sub),
+                sub,
+                now,
+            )
+            .await
+            .is_err()
+    );
+
     assert_eq!(rel.secret.expose_utf8().unwrap(), canary);
-    assert!(!format!("{rel:?}").contains(canary));
+    let rel_dbg = format!("{rel:?}");
+    assert!(rel_dbg.contains("FillRelease"));
+    assert!(!rel_dbg.contains(canary));
 
     // Revoke grant -> GrantDenied
     assert!(
@@ -141,6 +160,12 @@ async fn vault_put_grant_revoke_origin_and_shred_fail_closed() {
         .unwrap_err();
     assert!(matches!(after_revoke, VaultError::GrantDenied(_)));
 
-    // Audit chain intact across put, grant, deny, release, revoke
+    // Audit chain intact across put, grant, deny, release, revoke with non-trivial HMACs
     assert!(scope.audit().verify(1).await.unwrap().is_valid());
+    let audits = scope.audit().list_from(1).await.unwrap();
+    assert!(
+        audits
+            .iter()
+            .all(|a| a.payload_hmac != [0u8; 32] && a.payload_hmac != [1u8; 32])
+    );
 }

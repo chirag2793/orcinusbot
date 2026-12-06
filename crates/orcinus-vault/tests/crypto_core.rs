@@ -163,4 +163,14 @@ async fn local_argon2id_backend_wrap_unwrap_and_wrong_passphrase() {
         .await
         .unwrap();
     assert_eq!(u2.as_bytes(), dek.as_bytes());
+
+    // Exact Envelope::from_bytes length boundary (1 + 16 + 24 + 16 = 57 bytes for empty plaintext)
+    let empty_sealed = orcinus_vault::seal_with_dek(&dek, Uuid::new_v4(), b"aad", b"").unwrap();
+    let encoded = empty_sealed.to_bytes();
+    assert_eq!(encoded.len(), 57);
+    assert!(orcinus_vault::Envelope::from_bytes(&encoded).is_ok());
+    assert!(matches!(
+        orcinus_vault::Envelope::from_bytes(&encoded[..56]),
+        Err(VaultError::WrongKey)
+    ));
 }

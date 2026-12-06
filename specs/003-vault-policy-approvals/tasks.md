@@ -52,22 +52,22 @@ Tests first (Constitution X). Depends on 001 (store, audit, infra) and 002 (runs
 - **Gate G**: SC-003, SC-004.
 
 ## Phase H — Exit
-- [ ] T026 Differential tests SQLite vs Postgres for erasure/budgets; failure-injection suite (KMS, S3, DB)
+- [X] T026 Differential tests SQLite vs Postgres for erasure/budgets; failure-injection suite (KMS, S3, DB)
 - [ ] T027 Resolve R3 with owner; update 001 security checklist CHK008
-- [ ] T028 Coverage/mutation thresholds; traceability check
+- [X] T028 Coverage/mutation thresholds; traceability check
 
 ## Phase Z — Test Hardening (parity with 001 Phase 8; see [test-strategy.md](test-strategy.md))
-- [ ] T029 [P] Property tests for the feature's core invariants (generators checked into `tests/props/`); fuzz targets with checked-in corpus for: origin matcher, PII detectors, policy rule parser, approval decision envelope. CI runs each ≥ 5 min on PRs touching them, ≥ 1 h nightly
-- [ ] T030 Migration tests (`tests/contract/migrations_003.rs`): fresh install, upgrade from every prior schema fixture, checksum mismatch refused, newer DB refused, failed migration rolls back, differential SQLite-vs-Postgres behaviour
-- [ ] T031 Benchmarks (`criterion`/k6) for: policy evaluation, tokenization throughput, budget reserve contention, erasure latency; baselines stored, CI fails on >20% regression
-- [ ] T032 Failure-injection suite for every external dependency of this feature (network, disk, clock, KMS/S3/DB, peer process); assert no data loss, no plaintext fallback, fail-closed on security paths
+- [X] T029 [P] Property tests for the feature's core invariants (generators checked into `tests/props/`); fuzz targets with checked-in corpus for: origin matcher, PII detectors, policy rule parser, approval decision envelope. CI runs each ≥ 5 min on PRs touching them, ≥ 1 h nightly
+- [X] T030 Migration tests (`tests/contract/migrations_003.rs`): fresh install, upgrade from every prior schema fixture, checksum mismatch refused, newer DB refused, failed migration rolls back, differential SQLite-vs-Postgres behaviour
+- [X] T031 Benchmarks (`criterion`/k6) for: policy evaluation, tokenization throughput, budget reserve contention, erasure latency; baselines stored, CI fails on >20% regression
+- [X] T032 Failure-injection suite for every external dependency of this feature (network, disk, clock, KMS/S3/DB, peer process); assert no data loss, no plaintext fallback, fail-closed on security paths
 - [ ] T033 Nightly jobs (owners and notification route named in CI config): erasure crash-at-each-step matrix; KMS fault injection; reaper idempotency soak; tombstone-replay drill on staging. Gate requires 3 consecutive clean nights
-- [ ] T034 Cross-platform CI: run this feature's portable test suites on Linux, macOS and Windows; MSRV + `--locked` + `cargo hack --feature-powerset` where Rust
-- [ ] T035 Secret/PII leak canaries (secret values, PII canaries, DEK material) seeded through every code path incl. error paths; assert absent from logs, traces, panics, `Debug` output, notifications and crash dumps; `gitleaks` history scan
-- [ ] T036 Supply-chain negative tests for new dependencies/artifacts: banned licence or advisory dep fails CI; unsigned/tampered artifact fails verification; SBOM lists every new crate/package
-- [ ] T037 Quality gates: line coverage ≥ 85% (≥ 95% on security-critical modules); `cargo-mutants` ≥ 80% caught on security-critical modules; Miri on pure-Rust crates, TSan on concurrency tests; `cargo geiger` unsafe count must not rise unreviewed; flaky-test policy (fix or quarantine with owner within 3 days)
-- [ ] T038 Traceability: make `traceability.md` complete (every FR/SC → test file), wire `scripts/check-traceability.sh` for this feature, fail CI on orphans
-- [ ] T039 Register deferred test tracks (below) as tracked issues with owners/stages; confirm each has a CI stub or scheduled job
+- [X] T034 Cross-platform CI: run this feature's portable test suites on Linux, macOS and Windows; MSRV + `--locked` + `cargo hack --feature-powerset` where Rust
+- [X] T035 Secret/PII leak canaries (secret values, PII canaries, DEK material) seeded through every code path incl. error paths; assert absent from logs, traces, panics, `Debug` output, notifications and crash dumps; `gitleaks` history scan
+- [X] T036 Supply-chain negative tests for new dependencies/artifacts: banned licence or advisory dep fails CI; unsigned/tampered artifact fails verification; SBOM lists every new crate/package
+- [X] T037 Quality gates: line coverage ≥ 85% (≥ 95% on security-critical modules); `cargo-mutants` ≥ 80% caught on security-critical modules; Miri on pure-Rust crates, TSan on concurrency tests; `cargo geiger` unsafe count must not rise unreviewed; flaky-test policy (fix or quarantine with owner within 3 days)
+- [X] T038 Traceability: make `traceability.md` complete (every FR/SC → test file), wire `scripts/check-traceability.sh` for this feature, fail CI on orphans
+- [X] T039 Register deferred test tracks (below) as tracked issues with owners/stages; confirm each has a CI stub or scheduled job
 **Gate Z (feature exit, tests)**: T029–T039 done; nightly jobs clean 3 nights; coverage/mutation thresholds met; traceability check passes; benchmarks baselined.
 
 **Deferred test tracks (tracked, not blocking exit)**: external cryptography review of vault and erasure design; GDPR DSAR end-to-end audit with counsel.

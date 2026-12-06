@@ -264,12 +264,18 @@ async fn crash_at_each_erasure_step_is_idempotent_and_audit_chain_verifies() {
         assert_eq!(env.state, "shredded");
         assert!(env.wrapped_dek.is_empty());
 
-        // Audit chain still intact across erasure!
+        // Audit chain still intact across erasure with non-trivial HMACs!
         let report = scope.audit().verify(1).await.unwrap();
         assert_eq!(
             report.status,
             ChainStatus::Valid,
             "audit chain failed after erasure: {report:?}"
+        );
+        let audits = scope.audit().list_from(1).await.unwrap();
+        assert!(
+            audits
+                .iter()
+                .all(|a| a.payload_hmac != [0u8; 32] && a.payload_hmac != [1u8; 32])
         );
     }
 }
