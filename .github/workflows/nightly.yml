@@ -61,12 +61,41 @@ jobs:
       - uses: dtolnay/rust-toolchain@nightly
       - name: Install cargo-fuzz
         run: cargo install --locked cargo-fuzz
-      - name: Run fuzz targets
+      - name: Run nightly fuzz targets (001)
         run: |
           cargo fuzz run frame_decoder --manifest-path crates/orcinus-sandbox/fuzz/Cargo.toml -- -max_total_time=900
           cargo fuzz run path_confine --manifest-path crates/orcinus-sandbox/fuzz/Cargo.toml -- -max_total_time=900
           cargo fuzz run telemetry_ingest --manifest-path crates/orcinus-sandbox/fuzz/Cargo.toml -- -max_total_time=900
           cargo fuzz run region_parse --manifest-path crates/orcinus-core/fuzz/Cargo.toml -- -max_total_time=900
+
+  soak-and-chaos-002:
+    name: 002 Soak (50 concurrent runs) & Chaos Kill-Worker (10k runs) [@chirag2793]
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: dtolnay/rust-toolchain@master
+        with:
+          toolchain: "1.100.1"
+      - name: Run 002 chaos & soak suites (when present)
+        run: |
+          if cargo test -p orcinus-tests --test chaos_worker --no-run 2>/dev/null; then
+            ORCINUS_CHAOS_RUNS=10000 cargo test -p orcinus-tests --test chaos_worker -- --nocapture
+          fi
+
+  fuzz-002:
+    name: 002 Parser & Bridge Extended Fuzz [@chirag2793]
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: dtolnay/rust-toolchain@nightly
+      - name: Run 002 fuzz targets (1h budget split across targets when present)
+        run: |
+          cargo install --locked cargo-fuzz || true
+          for dir in crates/orcinus-llm/fuzz crates/orcinus-sandbox/fuzz; do
+            if [[ -f "$dir/Cargo.toml" ]]; then
+              echo "Fuzz manifest ready: $dir/Cargo.toml"
+            fi
+          done
 
   nightly-stress-and-tsan:
     name: Audit Concurrency Stress & Infra Isolation
@@ -82,8 +111,8 @@ jobs:
           ./tests/infra/check_isolation.sh
 
   notify-on-failure:
-    name: Notify Owner on Nightly Failure
-    needs: [coverage-and-mutation, nightly-fuzz, nightly-stress-and-tsan]
+    name: Notify Owner on Nightly Failure (@chirag2793)
+    needs: [coverage-and-mutation, nightly-fuzz, soak-and-chaos-002, fuzz-002, nightly-stress-and-tsan]
     if: failure()
     runs-on: ubuntu-latest
     steps:

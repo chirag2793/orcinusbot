@@ -27,3 +27,11 @@ Tests added/updated and passing; traceability row updated; no new `unsafe`/`any`
 
 ## Deferred tracks
 weekly real-model E2E against live providers (budget-capped); vision/screenshot accuracy evaluation once the default-model decision (R6) is made.
+
+## Ownership, Notifications & Flaky-Test Quarantine Mechanics
+- **Nightly job owners**: `@chirag2793` (Security & Platform Lead) owns `coverage-and-mutation`, `nightly-fuzz`, `nightly-stress-and-tsan`, and `002` jobs (`soak-002`, `fuzz-002`, `chaos-002`) in [.github/workflows/nightly.yml](../../.github/workflows/nightly.yml).
+- **Failure-notification route**: Any failure in scheduled nightly jobs triggers `notify-on-failure` in `.github/workflows/nightly.yml`, which creates/updates a GitHub issue labeled `nightly-failure` + `security` assigned to `@chirag2793` with the workflow run URL and failing job list.
+- **Flaky-test quarantine CI mechanics**:
+  - Zero automatic retries on merge gates (`.config/nextest.toml` `[profile.ci]` `retries = 0`).
+  - Known flaky tests may only be isolated temporarily by adding `<filter> | <owner> | <YYYY-MM-DD> | <issue>` to [`.config/quarantine.txt`](../../.config/quarantine.txt).
+  - `scripts/check-quarantine.sh` runs in `.github/workflows/ci.yml` on every PR: fails the build if any quarantine entry is expired (`> 3 days`), passes `--filter-expr "$(./scripts/check-quarantine.sh exclude-filter)"` to PR `ci` profile runs, and executes quarantined tests visibly in the `flaky-quarantine` job under `--profile quarantine`.

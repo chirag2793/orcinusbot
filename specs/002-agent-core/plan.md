@@ -61,3 +61,15 @@ Unit: delta normalizer, price math, lease state machine. Property: lease exclusi
 
 ## Complexity Tracking
 None. Interim key store is a recorded temporary exception (removed by 003).
+
+## 7. Threat Model & Residual Risk Register
+
+- **Threat Model**: See [docs/threat-models/002-agent-core.md](../../docs/threat-models/002-agent-core.md) (STRIDE across REST/WebSocket API, `ControlLease`, `orcinus-llm` provider layer + R7 interim encrypted key store, and guest CDP bridge / PTY / live-view proxy).
+
+| Risk ID | Area | Residual Risk | Mitigation Until Remediation | Owner | Review Date |
+| --- | --- | --- | --- | --- | --- |
+| `RR-002-01` | Interim key store (`R7`) | Provider keys & message ciphertext use org/install KEK + `provider_connections` rather than full Vault & per-subject DEKs | Envelope XChaCha20-Poly1305 encryption, `Zeroizing`/`SecretString`, redacted `Debug`, leak canaries; full migration to Vault + subject DEK in `003` | `@chirag2793` | `2027-01-15` |
+| `RR-002-02` | Sandbox isolation (`001` carryover) | Hosted S1 runs on rootless containers (`ContainerDriver`, dogfood only) until Firecracker/Kata microVMs | `check_driver_admission` blocks `UntrustedPublic` on containers; egress proxy + non-root/no-keys enforced; microVM cutover + pentest in `S5` | `@chirag2793` | `2027-03-01` |
+| `RR-002-03` | Tool taint & approvals | Tool output sets `tainted = true` in DB without interactive approval gates yet (`003` scope) | Dogfood temporary allow-list only; no autonomous external writes or secret fills exposed until `003` approvals engine lands | `@chirag2793` | `2027-01-15` |
+| `RR-002-04` | Live view & WebRTC | S1 stream gateway relays frames over authenticated TLS 1.3 WS/stream proxy rather than P2P WebRTC | Org-scoped auth, view-only vs `ControlLease`-gated input split; WebRTC upgrade scheduled in `011` | `@chirag2793` | `2027-04-01` |
+| `RR-002-05` | Model & vision defaults (`R6`) | Default model list & v0.1.0 screenshot/vision toggle awaiting owner confirmation (`T031`) | Never hard-code defaults; require explicit model per request and `supports_vision` capability flag off by default | `@chirag2793` | `2026-12-20` |

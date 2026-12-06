@@ -73,9 +73,16 @@ jobs:
       - uses: dtolnay/rust-toolchain@master
         with:
           toolchain: "1.100.1"
+      - uses: taiki-e/install-action@v2
+        with:
+          tool: cargo-nextest
       - uses: Swatinem/rust-cache@v2
-      - name: Run workspace unit, contract, security, supplychain, and integration tests
-        run: cargo test --workspace
+      - name: Enforce 3-day flaky-test quarantine SLA
+        run: ./scripts/check-quarantine.sh check
+      - name: Run workspace unit, contract, security, supplychain, and integration tests (zero retries)
+        run: |
+          FILTER="$(./scripts/check-quarantine.sh exclude-filter)"
+          cargo nextest run --workspace --profile ci --filter-expr "$FILTER"
       - name: Run PR fuzz smoke (5 min budget across targets)
         if: github.event_name == 'pull_request'
         run: |
@@ -85,6 +92,27 @@ jobs:
               cargo fuzz run "$t" --manifest-path crates/orcinus-sandbox/fuzz/Cargo.toml -- -max_total_time=75 || exit 1
             done
             cargo fuzz run region_parse --manifest-path crates/orcinus-core/fuzz/Cargo.toml -- -max_total_time=75 || exit 1
+          fi
+
+  flaky-quarantine:
+    name: Flaky Quarantine Monitor (non-blocking until 3-day SLA expiry)
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: dtolnay/rust-toolchain@master
+        with:
+          toolchain: "1.100.1"
+      - uses: taiki-e/install-action@v2
+        with:
+          tool: cargo-nextest
+      - name: Run quarantined tests under quarantine profile
+        continue-on-error: true
+        run: |
+          FILTER="$(./scripts/check-quarantine.sh include-filter)"
+          if [[ "$FILTER" != "none()" ]]; then
+            cargo nextest run --workspace --profile quarantine --filter-expr "$FILTER"
+          else
+            echo "No tests currently in quarantine."
           fi
 
   supply-chain:

@@ -1,0 +1,9 @@
+# Quarantined flaky test registry (002 T079 / testing CHK010).
+# Format (pipe-delimited, non-comment lines):
+#   <nextest_filter_expr> | <owner> | <expiry_YYYY-MM-DD> | <tracking_issue>
+#
+# Policy:
+# - Maximum quarantine window is 3 calendar days; CI (`scripts/check-quarantine.sh`) FAILS
+#   if any active entry is past <expiry_YYYY-MM-DD> or exceeds 3 days from creation.
+# - Entries here are skipped ONLY by `nextest` PR runs after running in a separate
+#   visible `flaky-quarantine` job using `--profile quarantine`.

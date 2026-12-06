@@ -55,6 +55,7 @@
 - [ ] T032 Coverage/mutation thresholds per 001 T070; traceability check
 
 ## Phase Z — Test Hardening (parity with 001 Phase 8; see [test-strategy.md](test-strategy.md))
+- [X] T070 [P] Write STRIDE threat model in `docs/threat-models/002-agent-core.md` (WebSocket/API, ControlLease, provider layer, CDP bridge) and link with Residual Risk Register in `plan.md`
 - [ ] T071 [P] Property tests for the feature's core invariants (generators checked into `tests/props/`); fuzz targets with checked-in corpus for: provider SSE/stream parsers, WS frames, CDP message handling, element-ref resolver. CI runs each ≥ 5 min on PRs touching them, ≥ 1 h nightly
 - [ ] T072 Migration tests (`tests/contract/migrations_002.rs`): fresh install, upgrade from every prior schema fixture, checksum mismatch refused, newer DB refused, failed migration rolls back, differential SQLite-vs-Postgres behaviour
 - [ ] T073 Benchmarks (`criterion`/k6) for: checkpoint write latency, stream relay overhead, lease acquisition under contention; baselines stored, CI fails on >20% regression
