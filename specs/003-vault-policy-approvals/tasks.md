@@ -39,8 +39,8 @@ Tests first (Constitution X). Depends on 001 (store, audit, infra) and 002 (runs
 - **Gate E**: no raw PII canary in any provider-bound payload.
 
 ## Phase F — Budgets & usage API (US6)
-- [ ] T019 Reserve-then-settle with concurrency test (100 runs, overshoot ≤ 1 reservation) both stores
-- [ ] T020 [P] Fallback chain (user-approved), limit states; usage/limits REST API with labels
+- [X] T019 Reserve-then-settle with concurrency test (100 runs, overshoot ≤ 1 reservation) both stores
+- [X] T020 [P] Fallback chain (user-approved), limit states; usage/limits REST API with labels
 - **Gate F**: SC-006.
 
 ## Phase G — Erasure & reaper (US3)

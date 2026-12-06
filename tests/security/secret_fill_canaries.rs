@@ -11,7 +11,7 @@ use orcinus_agent::{
 use orcinus_core::{Edition, OrgResidency, SandboxId, SubjectId};
 use orcinus_guest::{GuestConfig, serve_channel};
 use orcinus_llm::{FakeProvider, PriceTable, ProviderKind, ToolCall, ToolDefinition};
-use orcinus_sandbox::cdp::{CdpActionKind, ElementRef};
+use orcinus_sandbox::cdp::CdpActionKind;
 use orcinus_sandbox::protocol::{
     Frame, Message, PROTO_VERSION, RedactedFillBytes, read_frame, verify_hello_mac, write_frame,
 };

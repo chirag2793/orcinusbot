@@ -7,7 +7,7 @@
 Add the durable agent loop on top of 001: bots, sessions, checkpointed runs, a provider-agnostic LLM layer (API keys only), chat over REST/WebSocket, live view with an exclusive ControlLease, accessibility-ref browsing, terminal view, idle/cap management, and the S1 exit scenario.
 
 ## Technical Context
-**Language**: Rust (001 toolchain). **New deps**: `reqwest` (rustls, TLS 1.3 only), `eventsource-stream`, `axum` WS, `tokio-tungstenite`, `chromiumoxide` or raw CDP over `tokio-tungstenite` (decision R5), `portable-pty` (guest), `webrtc` deferred to 011.
+**Language**: Rust (001 toolchain). **New deps**: `reqwest` (rustls, TLS 1.3 only), `eventsource-stream`, `axum` WS, `tokio-tungstenite`, `chromiumoxide` or raw CDP over `tokio-tungstenite` (decision R5), `portable-pty` (guest), `webrtc` deferred to 012.
 **Storage**: existing stores + tables in data-model.md. **Testing**: 001 strategy + chaos harness for worker kill.
 **Perf**: first-token relay overhead ≤ 500 ms p95 (SC-005); checkpoint write ≤ 20 ms p95.
 
@@ -71,5 +71,5 @@ None. Interim key store is a recorded temporary exception (removed by 003).
 | `RR-002-01` | Interim key store (`R7`) | Provider keys & message ciphertext use org/install KEK + `provider_connections` rather than full Vault & per-subject DEKs | Envelope XChaCha20-Poly1305 encryption, `Zeroizing`/`SecretString`, redacted `Debug`, leak canaries; full migration to Vault + subject DEK in `003` | `@chirag2793` | `2027-01-15` |
 | `RR-002-02` | Sandbox isolation (`001` carryover) | Hosted S1 runs on rootless containers (`ContainerDriver`, dogfood only) until Firecracker/Kata microVMs | `check_driver_admission` blocks `UntrustedPublic` on containers; egress proxy + non-root/no-keys enforced; microVM cutover + pentest in `S5` | `@chirag2793` | `2027-03-01` |
 | `RR-002-03` | Tool taint & approvals | Tool output sets `tainted = true` in DB without interactive approval gates yet (`003` scope) | Dogfood temporary allow-list only; no autonomous external writes or secret fills exposed until `003` approvals engine lands | `@chirag2793` | `2027-01-15` |
-| `RR-002-04` | Live view & WebRTC | S1 stream gateway relays frames over authenticated TLS 1.3 WS/stream proxy rather than P2P WebRTC | Org-scoped auth, view-only vs `ControlLease`-gated input split; WebRTC upgrade scheduled in `011` | `@chirag2793` | `2027-04-01` |
+| `RR-002-04` | Live view & WebRTC | S1 stream gateway relays frames over authenticated TLS 1.3 WS/stream proxy rather than P2P WebRTC | Org-scoped auth, view-only vs `ControlLease`-gated input split; WebRTC upgrade scheduled in `012` | `@chirag2793` | `2027-04-01` |
 | `RR-002-05` | Model & vision defaults (`R6`) | Default model list & v0.1.0 screenshot/vision toggle awaiting owner confirmation (`T031`) | Never hard-code defaults; require explicit model per request and `supports_vision` capability flag off by default | `@chirag2793` | `2026-12-20` |

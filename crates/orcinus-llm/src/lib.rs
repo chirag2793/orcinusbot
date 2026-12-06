@@ -2,7 +2,9 @@
 //! API-key adapters, versioned pricing, and labelled usage metering (`002-agent-core`).
 
 pub mod adapters;
+pub mod budget;
 pub mod error;
+pub mod fallback;
 pub mod fake;
 pub mod pricing;
 pub mod residency;

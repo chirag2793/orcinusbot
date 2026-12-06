@@ -7,7 +7,7 @@ use axum::extract::ws::{Message as AxumWsMsg, WebSocket, WebSocketUpgrade};
 use axum::extract::{Extension, Path, Query, State};
 use axum::http::{HeaderMap, HeaderValue, StatusCode, header};
 use axum::response::{IntoResponse, Response};
-use axum::routing::{delete, get, post};
+use axum::routing::{delete, get, post, put};
 use axum::{Json, Router};
 use chrono::Utc;
 use futures_util::{SinkExt, StreamExt};
@@ -17,6 +17,7 @@ use orcinus_approvals::queue::ApprovalService;
 use orcinus_core::{
     ActorId, Edition, OrgId, OrgResidency, ProviderZdrMetadata, SandboxId, SubjectId,
 };
+use orcinus_llm::fallback::StoredFallbackChain;
 use orcinus_llm::{
     CompletionRequest, DeltaStream, LabelledFigure, LlmError, LlmProvider, PriceTable,
     ProviderCallContext, ProviderCapabilities, ProviderKind, TokenUsage, ToolCall, ToolDefinition,
@@ -26,9 +27,9 @@ use orcinus_sandbox::stream::{
     LeaseAuthorizer, StreamClientMessage, StreamGateway, StreamMode, StreamServerMessage,
 };
 use orcinus_store::{
-    ApprovalRecord, BotRecord, BotState, ControlLeaseRecord, MessageRole, NewAudit, OrgScope,
-    RunRecord, RunState, SecretGrantRecord, SecretMetadataRecord, SessionRecord, Store, StoreError,
-    UsageRecord,
+    ApprovalRecord, BotRecord, BotState, BudgetRecord, ControlLeaseRecord, MessageRole, NewAudit,
+    OrgScope, RunRecord, RunState, SecretGrantRecord, SecretMetadataRecord, SessionRecord, Store,
+    StoreError, UsageRecord,
 };
 use orcinus_vault::{
     DekScope, LocalKeySource, LocalKeychainBackend, SecretBytes, VaultError, VaultService,
@@ -103,6 +104,7 @@ pub struct GovernanceHandles {
     pub enforce_policy: bool,
     pub active_run_workers: Arc<AtomicUsize>,
     pub run_models: Arc<Mutex<HashMap<Uuid, String>>>,
+    pub fallback_chains: Arc<Mutex<HashMap<OrgId, StoredFallbackChain>>>,
 }
 
 impl GovernanceHandles {
@@ -120,6 +122,7 @@ impl GovernanceHandles {
             enforce_policy,
             active_run_workers: Arc::new(AtomicUsize::new(0)),
             run_models: Arc::new(Mutex::new(HashMap::new())),
+            fallback_chains: Arc::new(Mutex::new(HashMap::new())),
         }
     }
 
@@ -392,6 +395,16 @@ pub fn openapi_spec() -> serde_json::Value {
             "/v1/secrets/{id}/grants/{grant_id}": {
                 "delete": {"summary": "Revoke a bot secret grant"}
             },
+            "/v1/budgets": {
+                "get": {"summary": "List configured budgets"},
+                "post": {"summary": "Create or update a budget cap"}
+            },
+            "/v1/usage/limits": {
+                "get": {"summary": "Get budget caps, spend, provenance labels, and fallback status"}
+            },
+            "/v1/usage/limits/fallback": {
+                "put": {"summary": "Configure user-approved provider fallback chain"}
+            },
             "/v1/sandboxes/{id}/lease": {
                 "post": {"summary": "Acquire exclusive ControlLease"},
                 "delete": {"summary": "Release held ControlLease"}
@@ -434,6 +447,9 @@ fn build_api_router_with_gov(state: ApiState, gov: Arc<GovernanceHandles>) -> Ro
         .route("/v1/runs/{id}", get(get_run))
         .route("/v1/runs/{id}/cancel", post(cancel_run))
         .route("/v1/usage", get(list_usage))
+        .route("/v1/budgets", get(list_budgets).post(upsert_budget))
+        .route("/v1/usage/limits", get(get_usage_limits))
+        .route("/v1/usage/limits/fallback", put(set_usage_fallback))
         .route("/v1/approvals", get(list_approvals))
         .route("/v1/approvals/{id}", get(get_approval))
         .route("/v1/approvals/{id}/decide", post(decide_approval))
@@ -1073,6 +1089,156 @@ async fn list_usage(
     let (_principal, scope) = authenticate(&state, &headers).await?;
     let rows = scope.usage().list_org(200).await?;
     Ok(Json(rows))
+}
+
+#[derive(Debug, Deserialize)]
+struct UpsertBudgetReq {
+    id: Option<Uuid>,
+    scope: String,
+    scope_id: Option<Uuid>,
+    period: String,
+    cap_micro_eur: i64,
+    on_cap: String,
+}
+
+#[derive(Debug, Serialize)]
+struct LabelledBudgetView {
+    id: Uuid,
+    org_id: OrgId,
+    scope: String,
+    scope_id: Option<Uuid>,
+    period: String,
+    cap_micro_eur: i64,
+    cap_figure_kind: &'static str,
+    spent_micro_eur: i64,
+    spent_figure_kind: &'static str,
+    reserved_micro_eur: i64,
+    remaining_micro_eur: i64,
+    on_cap: String,
+}
+
+impl From<BudgetRecord> for LabelledBudgetView {
+    fn from(b: BudgetRecord) -> Self {
+        let remaining = (b.cap_micro_eur - b.spent_micro_eur - b.reserved_micro_eur).max(0);
+        Self {
+            id: b.id,
+            org_id: b.org_id,
+            scope: b.scope,
+            scope_id: b.scope_id,
+            period: b.period,
+            cap_micro_eur: b.cap_micro_eur,
+            cap_figure_kind: "computed",
+            spent_micro_eur: b.spent_micro_eur,
+            spent_figure_kind: "computed",
+            reserved_micro_eur: b.reserved_micro_eur,
+            remaining_micro_eur: remaining,
+            on_cap: b.on_cap,
+        }
+    }
+}
+
+async fn list_budgets(
+    State(state): State<ApiState>,
+    headers: HeaderMap,
+) -> Result<Json<Vec<LabelledBudgetView>>, ApiError> {
+    let (_principal, scope) = authenticate(&state, &headers).await?;
+    let rows = scope.budgets().list().await?;
+    Ok(Json(rows.into_iter().map(LabelledBudgetView::from).collect()))
+}
+
+async fn upsert_budget(
+    State(state): State<ApiState>,
+    headers: HeaderMap,
+    Json(req): Json<UpsertBudgetReq>,
+) -> Result<(StatusCode, Json<LabelledBudgetView>), ApiError> {
+    if !matches!(req.scope.as_str(), "org" | "bot" | "session") {
+        return Err(ApiError::bad_request("scope must be org, bot, or session"));
+    }
+    if !matches!(req.period.as_str(), "daily" | "monthly" | "total") {
+        return Err(ApiError::bad_request("period must be daily, monthly, or total"));
+    }
+    if !matches!(req.on_cap.as_str(), "stop" | "ask" | "degrade") {
+        return Err(ApiError::bad_request("on_cap must be stop, ask, or degrade"));
+    }
+    if req.cap_micro_eur < 0 {
+        return Err(ApiError::bad_request("cap_micro_eur must be non-negative"));
+    }
+
+    let (principal, scope) = authenticate(&state, &headers).await?;
+    let id = req.id.unwrap_or_else(Uuid::new_v4);
+    let existing = scope.budgets().get(id).await?;
+    let rec = BudgetRecord {
+        id,
+        org_id: principal.org_id,
+        scope: req.scope,
+        scope_id: req.scope_id,
+        period: req.period,
+        cap_micro_eur: req.cap_micro_eur,
+        spent_micro_eur: existing.as_ref().map_or(0, |b| b.spent_micro_eur),
+        reserved_micro_eur: existing.as_ref().map_or(0, |b| b.reserved_micro_eur),
+        on_cap: req.on_cap,
+    };
+    scope.budgets().upsert(rec.clone()).await?;
+    append_audit(&*scope, &principal, "budget.upsert", &rec.id.to_string()).await?;
+    Ok((StatusCode::CREATED, Json(LabelledBudgetView::from(rec))))
+}
+
+async fn set_usage_fallback(
+    State(state): State<ApiState>,
+    Extension(gov): Extension<Arc<GovernanceHandles>>,
+    headers: HeaderMap,
+    Json(chain): Json<StoredFallbackChain>,
+) -> Result<Json<StoredFallbackChain>, ApiError> {
+    let (principal, scope) = authenticate(&state, &headers).await?;
+    gov.fallback_chains
+        .lock()
+        .await
+        .insert(principal.org_id, chain.clone());
+    append_audit(
+        &*scope,
+        &principal,
+        "usage.fallback.set",
+        &format!("approved={},len={}", chain.user_approved, chain.chain.len()),
+    )
+    .await?;
+    Ok(Json(chain))
+}
+
+async fn get_usage_limits(
+    State(state): State<ApiState>,
+    Extension(gov): Extension<Arc<GovernanceHandles>>,
+    headers: HeaderMap,
+) -> Result<Json<serde_json::Value>, ApiError> {
+    let (principal, scope) = authenticate(&state, &headers).await?;
+    let budgets: Vec<LabelledBudgetView> = scope
+        .budgets()
+        .list()
+        .await?
+        .into_iter()
+        .map(LabelledBudgetView::from)
+        .collect();
+    let usage_rows = scope.usage().list_org(200).await?;
+    let total_spent_micro_eur: i64 = usage_rows
+        .iter()
+        .filter_map(|u| u.cost_micro_eur)
+        .sum();
+    let fallback_chain = gov
+        .fallback_chains
+        .lock()
+        .await
+        .get(&principal.org_id)
+        .cloned()
+        .unwrap_or_default();
+
+    Ok(Json(json!({
+        "budgets": budgets,
+        "usage_summary": {
+            "total_records": usage_rows.len(),
+            "total_cost_micro_eur": total_spent_micro_eur,
+            "cost_figure_kind": "estimated",
+        },
+        "fallback_chain": fallback_chain,
+    })))
 }
 
 async fn list_approvals(

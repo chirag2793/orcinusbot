@@ -82,4 +82,4 @@ Bot, Session, Message, Run, RunStep/Checkpoint, ToolCall, ControlLease, Provider
 ## Assumptions
 - Vault absent: provider keys are held by a minimal control-plane key store replaced by 003 vault; keys never logged (001 FR-031).
 - Approvals absent: all tools default to a temporary allow-list suitable for dogfood only; real gating arrives in 003.
-- Linux container driver only; Windows/macOS drivers are 006.
+- Linux container driver only; Windows/macOS drivers are 007.

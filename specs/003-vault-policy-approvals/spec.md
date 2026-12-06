@@ -70,4 +70,4 @@ Secret, SecretHandle, Grant, DekEnvelope, Policy/Rule, ApprovalRequest/Decision,
 
 ## Assumptions
 - KMS is AWS KMS (hosted) provisioned in 001 infra; Nitro/TEEs deferred to v0.2.
-- Approval notification channels beyond in-app (push, Slack, email) are delivered by 011/004.
+- Approval notification channels beyond in-app (push, Slack, email) are delivered by 012/004.

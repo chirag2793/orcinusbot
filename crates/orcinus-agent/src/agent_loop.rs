@@ -11,6 +11,7 @@ use orcinus_approvals::policy::{
 };
 use orcinus_approvals::queue::{ApprovalRequestInput, ApprovalService};
 use orcinus_core::{ActorId, SandboxId, SubjectId};
+use orcinus_llm::budget::{BudgetService, OnCapAction, ReserveOutcome};
 use orcinus_llm::residency::decide_and_audit_provider_from_store;
 use orcinus_llm::{
     ChatMessage, Delta, FinishReason, LlmError, LlmProvider, PriceTable, ProviderCallContext, Role,
@@ -726,17 +727,123 @@ pub async fn execute_or_resume_run_governed(
             .await?;
         }
 
+        let mut held_reservations: Vec<Uuid> = Vec::new();
+        if gov.enforce_policy {
+            let budgets = scope.budgets().list().await?;
+            let now_b = Utc::now();
+            let subj_b = SubjectId::from_uuid(run.bot_id);
+            for b in budgets.into_iter().filter(|b| {
+                b.scope == "org"
+                    || (b.scope == "bot" && b.scope_id == Some(run.bot_id))
+                    || (b.scope == "session" && b.scope_id == Some(run.session_id))
+            }) {
+                let est = 100i64;
+                match BudgetService::reserve(scope, b.id, run_id, est, subj_b, now_b)
+                    .await
+                    .map_err(AgentError::Llm)?
+                {
+                    ReserveOutcome::Reserved(rec) => held_reservations.push(rec.id),
+                    ReserveOutcome::CapReached { action, .. } => match action {
+                        OnCapAction::Stop => {
+                            for rid in &held_reservations {
+                                let _ = BudgetService::release(scope, *rid).await;
+                            }
+                            scope
+                                .runs()
+                                .update_state(run_id, RunState::Failed, run_tainted, Some(now_b))
+                                .await?;
+                            return Err(AgentError::Llm(LlmError::BudgetCapReached {
+                                budget_id: b.id,
+                                action: "stop".into(),
+                            }));
+                        }
+                        OnCapAction::Ask => {
+                            let req_hash = compute_request_hash(
+                                run_id,
+                                step_no as i32,
+                                "budget.cap",
+                                b.id.as_bytes(),
+                                None,
+                                run_tainted,
+                            );
+                            let existing_approvals = scope.approvals().list_by_run(run_id).await?;
+                            let approved = existing_approvals
+                                .iter()
+                                .rfind(|a| a.step_no == step_no as i32 && a.request_hash == req_hash)
+                                .is_some_and(|a| a.state == "approved");
+                            if !approved {
+                                for rid in &held_reservations {
+                                    let _ = BudgetService::release(scope, *rid).await;
+                                }
+                                let ttl_secs = if gov.approval_ttl_secs > 0 {
+                                    gov.approval_ttl_secs
+                                } else {
+                                    900
+                                };
+                                ApprovalService::request_approval(
+                                    scope,
+                                    ApprovalRequestInput {
+                                        run_id,
+                                        step_no: step_no as i32,
+                                        request_hash: req_hash,
+                                        summary: format!("Budget cap reached for {}", b.id),
+                                        risk_class: "budget_override".into(),
+                                        origin: None,
+                                        tainted: run_tainted,
+                                        ttl: ChronoDuration::seconds(ttl_secs),
+                                        actor: SubjectId::from_uuid(run.bot_id),
+                                        now: now_b,
+                                    },
+                                )
+                                .await
+                                .map_err(|e| AgentError::PolicyDenied(e.to_string()))?;
+                                scope
+                                    .runs()
+                                    .update_state(
+                                        run_id,
+                                        RunState::SuspendedApproval,
+                                        run_tainted,
+                                        None,
+                                    )
+                                    .await?;
+                                emit(
+                                    &events,
+                                    AgentEvent::RunState {
+                                        run_id,
+                                        state: RunState::SuspendedApproval,
+                                        reason: Some("budget_cap_approval_required".into()),
+                                    },
+                                );
+                                return Ok(RunState::SuspendedApproval);
+                            }
+                        }
+                        OnCapAction::Degrade => {
+                            req.max_tokens = Some(req.max_tokens.unwrap_or(512).min(128));
+                        }
+                    },
+                }
+            }
+        }
+
         let mut delta_stream =
             match stream_with_guard(provider, &cfg.provider_ctx, req, cancel.clone()).await {
                 Ok(s) => s,
                 Err(LlmError::Cancelled) => {
+                    for rid in &held_reservations {
+                        let _ = BudgetService::release(scope, *rid).await;
+                    }
                     scope
                         .runs()
                         .update_state(run_id, RunState::Cancelled, run_tainted, Some(Utc::now()))
                         .await?;
                     return Ok(RunState::Cancelled);
                 }
-                Err(e) => return Err(AgentError::Llm(e)),
+                Err(e) => {
+                    for rid in &held_reservations {
+                        let _ = BudgetService::release(scope, *rid).await;
+                    }
+                    return Err(AgentError::Llm(e));
+                }
             };
 
         let mut assistant_text = String::new();
@@ -778,6 +885,9 @@ pub async fn execute_or_resume_run_governed(
                     finish_reason = reason;
                 }
                 Err(LlmError::Cancelled) => {
+                    for rid in &held_reservations {
+                        let _ = BudgetService::release(scope, *rid).await;
+                    }
                     scope
                         .runs()
                         .update_state(run_id, RunState::Cancelled, run_tainted, Some(Utc::now()))
@@ -785,6 +895,9 @@ pub async fn execute_or_resume_run_governed(
                     return Ok(RunState::Cancelled);
                 }
                 Err(e) => {
+                    for rid in &held_reservations {
+                        let _ = BudgetService::release(scope, *rid).await;
+                    }
                     scope
                         .runs()
                         .update_state(run_id, RunState::Failed, run_tainted, Some(Utc::now()))
@@ -804,6 +917,10 @@ pub async fn execute_or_resume_run_governed(
         // Persist labelled usage figures cleanly (`computed` + `estimated`)
         let summary =
             usage_from_response(provider.kind(), &cfg.model, None, usage_tokens, price_table);
+        let actual_cost = summary.cost_micro_eur.unwrap_or(0);
+        for rid in &held_reservations {
+            let _ = BudgetService::settle(scope, *rid, actual_cost).await;
+        }
         scope
             .usage()
             .record(UsageRecord {

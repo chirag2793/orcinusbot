@@ -7,6 +7,11 @@ pub enum LlmError {
     MissingModel,
     #[error("provider blocked by residency/ZDR policy: {0:?}")]
     ResidencyBlocked(BlockReason),
+    #[error("budget cap reached for {budget_id} (action={action})")]
+    BudgetCapReached {
+        budget_id: uuid::Uuid,
+        action: String,
+    },
     #[error("vision/image input is disabled or unsupported by selected provider")]
     VisionNotEnabled,
     #[error("invalid provider configuration: {0}")]
