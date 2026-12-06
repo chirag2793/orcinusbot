@@ -2,10 +2,13 @@ use std::collections::{BTreeMap, HashMap};
 use std::sync::LazyLock;
 
 use async_trait::async_trait;
-use chrono::Utc;
+use chrono::{Duration as ChronoDuration, Utc};
 use futures_util::StreamExt;
 use hmac::{Hmac, Mac};
-use orcinus_core::{ActorId, SandboxId};
+use orcinus_approvals::decision::{compute_request_hash, verify_decision_signature};
+use orcinus_approvals::policy::{InitiatorKind, PolicyEffect, PolicyInput, evaluate};
+use orcinus_approvals::queue::{ApprovalRequestInput, ApprovalService};
+use orcinus_core::{ActorId, SandboxId, SubjectId};
 use orcinus_llm::{
     ChatMessage, Delta, FinishReason, LlmError, LlmProvider, PriceTable, ProviderCallContext, Role,
     TokenUsage, ToolCall, ToolDefinition, stream_with_guard, usage_from_response,
@@ -52,6 +55,38 @@ pub struct RunConfig {
     pub system_prompt: Option<String>,
     pub max_steps: u32,
     pub sandbox_id: Option<SandboxId>,
+}
+
+/// Governance options controlling `003` policy, taint-gated approvals, and verification.
+#[derive(Debug, Clone, Default)]
+pub struct GovernanceContext {
+    pub enforce_policy: bool,
+    pub approval_verifying_key: Option<Vec<u8>>,
+    pub approval_ttl_secs: i64,
+}
+
+impl GovernanceContext {
+    #[must_use]
+    pub fn legacy_unrestricted() -> Self {
+        Self::default()
+    }
+
+    #[must_use]
+    pub fn enforced(approval_verifying_key: Option<Vec<u8>>) -> Self {
+        Self {
+            enforce_policy: true,
+            approval_verifying_key,
+            approval_ttl_secs: 900,
+        }
+    }
+}
+
+fn extract_origin_hint(args_json: &str) -> Option<String> {
+    let val: serde_json::Value = serde_json::from_str(args_json).ok()?;
+    val.get("origin")
+        .or_else(|| val.get("url"))
+        .and_then(|v| v.as_str())
+        .map(str::to_string)
 }
 
 static SECRET_RE: LazyLock<Vec<Regex>> = LazyLock::new(|| {
@@ -166,6 +201,32 @@ pub async fn execute_or_resume_run(
     price_table: &PriceTable,
     events: Option<mpsc::UnboundedSender<AgentEvent>>,
     cancel: CancellationToken,
+) -> Result<RunState, AgentError> {
+    execute_or_resume_run_governed(
+        scope,
+        provider,
+        tools,
+        run_id,
+        cfg,
+        price_table,
+        events,
+        cancel,
+        &GovernanceContext::legacy_unrestricted(),
+    )
+    .await
+}
+
+#[allow(clippy::too_many_arguments)]
+pub async fn execute_or_resume_run_governed(
+    scope: &dyn OrgScope,
+    provider: &dyn LlmProvider,
+    tools: &dyn ToolExecutor,
+    run_id: Uuid,
+    cfg: &RunConfig,
+    price_table: &PriceTable,
+    events: Option<mpsc::UnboundedSender<AgentEvent>>,
+    cancel: CancellationToken,
+    gov: &GovernanceContext,
 ) -> Result<RunState, AgentError> {
     let run = scope
         .runs()
@@ -296,8 +357,159 @@ pub async fn execute_or_resume_run(
 
         // Execute queued tool calls sequentially with step intent/result checkpoints
         if let Some(tc) = pending_calls.first().cloned() {
-            pending_calls.remove(0);
             let step_no = next_step_no;
+            if gov.enforce_policy {
+                let now = Utc::now();
+                let origin = extract_origin_hint(&tc.arguments_json);
+                let rules = scope
+                    .policy_rules()
+                    .list_applicable(Some(run.bot_id), now)
+                    .await?;
+                let dec = evaluate(
+                    &rules,
+                    &PolicyInput {
+                        org_id: scope.org_id(),
+                        bot_id: run.bot_id,
+                        tool_name: tc.name.clone(),
+                        risk_class: None,
+                        origin: origin.clone(),
+                        tainted: run_tainted,
+                        initiator: InitiatorKind::Bot,
+                        now,
+                    },
+                );
+                match dec.effect {
+                    PolicyEffect::Deny => {
+                        let _ = scope
+                            .audit()
+                            .append(NewAudit {
+                                id: None,
+                                actor_uuid: ActorId::from_uuid(run.bot_id),
+                                action_class: "policy.denied".into(),
+                                payload_hmac: run_audit_hmac(run_id, &tc.name),
+                                created_at: None,
+                            })
+                            .await;
+                        scope
+                            .runs()
+                            .update_state(run_id, RunState::Failed, run_tainted, Some(Utc::now()))
+                            .await?;
+                        return Err(AgentError::PolicyDenied(dec.reason));
+                    }
+                    PolicyEffect::Ask => {
+                        let req_hash = compute_request_hash(
+                            run_id,
+                            step_no as i32,
+                            &tc.name,
+                            tc.arguments_json.as_bytes(),
+                            origin.as_deref(),
+                            run_tainted,
+                        );
+                        let existing_approvals = scope.approvals().list_by_run(run_id).await?;
+                        let matching = existing_approvals
+                            .into_iter()
+                            .rfind(|a| a.step_no == step_no as i32 && a.request_hash == req_hash);
+                        match matching {
+                            Some(appr) if appr.state == "approved" => {
+                                if let Some(vk) = gov.approval_verifying_key.as_deref() {
+                                    verify_decision_signature(vk, &appr).map_err(|e| {
+                                        AgentError::PolicyDenied(format!(
+                                            "invalid approval signature: {e}"
+                                        ))
+                                    })?;
+                                }
+                            }
+                            Some(appr)
+                                if appr.state == "denied"
+                                    || appr.state == "expired"
+                                    || appr.expires_at <= now =>
+                            {
+                                scope
+                                    .runs()
+                                    .update_state(
+                                        run_id,
+                                        RunState::Failed,
+                                        run_tainted,
+                                        Some(Utc::now()),
+                                    )
+                                    .await?;
+                                return Err(AgentError::PolicyDenied(
+                                    "approval denied or expired".into(),
+                                ));
+                            }
+                            Some(_) => {
+                                scope
+                                    .runs()
+                                    .update_state(
+                                        run_id,
+                                        RunState::SuspendedApproval,
+                                        run_tainted,
+                                        None,
+                                    )
+                                    .await?;
+                                emit(
+                                    &events,
+                                    AgentEvent::RunState {
+                                        run_id,
+                                        state: RunState::SuspendedApproval,
+                                        reason: Some("awaiting_approval".into()),
+                                    },
+                                );
+                                return Ok(RunState::SuspendedApproval);
+                            }
+                            None => {
+                                let ttl_secs = if gov.approval_ttl_secs > 0 {
+                                    gov.approval_ttl_secs
+                                } else {
+                                    900
+                                };
+                                ApprovalService::request_approval(
+                                    scope,
+                                    ApprovalRequestInput {
+                                        run_id,
+                                        step_no: step_no as i32,
+                                        request_hash: req_hash,
+                                        summary: format!(
+                                            "Execute tool `{}` (risk={})",
+                                            tc.name,
+                                            dec.risk_class.as_db_str()
+                                        ),
+                                        risk_class: dec.risk_class.as_db_str().into(),
+                                        origin,
+                                        tainted: run_tainted,
+                                        ttl: ChronoDuration::seconds(ttl_secs),
+                                        actor: SubjectId::from_uuid(run.bot_id),
+                                        now,
+                                    },
+                                )
+                                .await
+                                .map_err(|e| AgentError::PolicyDenied(e.to_string()))?;
+                                scope
+                                    .runs()
+                                    .update_state(
+                                        run_id,
+                                        RunState::SuspendedApproval,
+                                        run_tainted,
+                                        None,
+                                    )
+                                    .await?;
+                                emit(
+                                    &events,
+                                    AgentEvent::RunState {
+                                        run_id,
+                                        state: RunState::SuspendedApproval,
+                                        reason: Some("awaiting_approval".into()),
+                                    },
+                                );
+                                return Ok(RunState::SuspendedApproval);
+                            }
+                        }
+                    }
+                    PolicyEffect::Allow => {}
+                }
+            }
+
+            pending_calls.remove(0);
             next_step_no += 1;
             let idem_key = format!("{run_id}:{step_no}");
             let is_idem = tools.is_idempotent(&tc.name);

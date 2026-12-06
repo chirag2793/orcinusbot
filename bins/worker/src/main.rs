@@ -4,7 +4,7 @@ compile_error!(
 );
 
 use chrono::Utc;
-use orcinus_agent::{RunConfig, ToolExecutor, execute_or_resume_run};
+use orcinus_agent::{GovernanceContext, RunConfig, ToolExecutor, execute_or_resume_run_governed};
 use orcinus_llm::{LlmProvider, PriceTable};
 use orcinus_store::Store;
 use tokio_util::sync::CancellationToken;
@@ -26,7 +26,8 @@ pub async fn claim_and_process_next(
             .claim_next(&cfg.worker_id, Utc::now(), 30)
             .await?
         {
-            let _state = execute_or_resume_run(
+            let gov = GovernanceContext::enforced(None);
+            let _state = execute_or_resume_run_governed(
                 scope.as_ref(),
                 provider,
                 tools,
@@ -35,6 +36,7 @@ pub async fn claim_and_process_next(
                 price_table,
                 None,
                 cancel.clone(),
+                &gov,
             )
             .await?;
             processed += 1;

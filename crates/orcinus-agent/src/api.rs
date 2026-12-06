@@ -1,9 +1,10 @@
 use std::collections::HashMap;
 use std::sync::Arc;
+use std::sync::atomic::{AtomicUsize, Ordering};
 
 use async_trait::async_trait;
 use axum::extract::ws::{Message as AxumWsMsg, WebSocket, WebSocketUpgrade};
-use axum::extract::{Path, Query, State};
+use axum::extract::{Extension, Path, Query, State};
 use axum::http::{HeaderMap, HeaderValue, StatusCode, header};
 use axum::response::{IntoResponse, Response};
 use axum::routing::{get, post};
@@ -11,6 +12,8 @@ use axum::{Json, Router};
 use chrono::Utc;
 use futures_util::{SinkExt, StreamExt};
 use hmac::{Hmac, Mac};
+use orcinus_approvals::decision::ApprovalSigner;
+use orcinus_approvals::queue::ApprovalService;
 use orcinus_core::{
     ActorId, Edition, OrgId, OrgResidency, ProviderZdrMetadata, SandboxId, SubjectId,
 };
@@ -23,8 +26,8 @@ use orcinus_sandbox::stream::{
     LeaseAuthorizer, StreamClientMessage, StreamGateway, StreamMode, StreamServerMessage,
 };
 use orcinus_store::{
-    BotRecord, BotState, ControlLeaseRecord, MessageRole, NewAudit, OrgScope, RunRecord, RunState,
-    SessionRecord, Store, StoreError, UsageRecord,
+    ApprovalRecord, BotRecord, BotState, ControlLeaseRecord, MessageRole, NewAudit, OrgScope,
+    RunRecord, RunState, SessionRecord, Store, StoreError, UsageRecord,
 };
 use serde::{Deserialize, Serialize};
 use serde_json::json;
@@ -34,7 +37,9 @@ use tokio_util::sync::CancellationToken;
 use tower_http::trace::TraceLayer;
 use uuid::Uuid;
 
-use crate::agent_loop::{RunConfig, ToolExecutor, ToolOutput, execute_or_resume_run};
+use crate::agent_loop::{
+    GovernanceContext, RunConfig, ToolExecutor, ToolOutput, execute_or_resume_run_governed,
+};
 use crate::context::AgentEvent;
 use crate::error::AgentError;
 use crate::lease::{ControlLeaseService, DEFAULT_LEASE_TTL_SECS};
@@ -85,6 +90,77 @@ pub struct ApiState {
     pub allowed_origins: Vec<String>,
     pub ws_hub: Arc<WsHub>,
     pub run_cancels: Arc<Mutex<HashMap<Uuid, CancellationToken>>>,
+}
+
+pub struct GovernanceHandles {
+    pub signer: Arc<ApprovalSigner>,
+    pub enforce_policy: bool,
+    pub active_run_workers: Arc<AtomicUsize>,
+    pub run_models: Arc<Mutex<HashMap<Uuid, String>>>,
+}
+
+impl GovernanceHandles {
+    #[must_use]
+    pub fn new(enforce_policy: bool) -> Self {
+        Self {
+            signer: Arc::new(ApprovalSigner::generate()),
+            enforce_policy,
+            active_run_workers: Arc::new(AtomicUsize::new(0)),
+            run_models: Arc::new(Mutex::new(HashMap::new())),
+        }
+    }
+
+    #[must_use]
+    pub fn active_workers(&self) -> usize {
+        self.active_run_workers.load(Ordering::SeqCst)
+    }
+}
+
+#[derive(Debug, Deserialize)]
+pub struct DecideApprovalReq {
+    pub approve: bool,
+    #[serde(default = "default_decision_scope")]
+    pub scope: String,
+    pub request_hash_hex: Option<String>,
+    pub tool_glob: Option<String>,
+    pub origin_matcher: Option<String>,
+}
+
+fn default_decision_scope() -> String {
+    "once".to_string()
+}
+
+#[derive(Debug, Serialize, Deserialize)]
+pub struct ApprovalView {
+    pub id: Uuid,
+    pub run_id: Uuid,
+    pub step_no: i32,
+    pub request_hash_hex: String,
+    pub summary: String,
+    pub risk_class: String,
+    pub origin: Option<String>,
+    pub tainted: bool,
+    pub state: String,
+    pub decision_scope: Option<String>,
+    pub expires_at: String,
+}
+
+impl From<ApprovalRecord> for ApprovalView {
+    fn from(r: ApprovalRecord) -> Self {
+        Self {
+            id: r.id,
+            run_id: r.run_id,
+            step_no: r.step_no,
+            request_hash_hex: hex::encode(r.request_hash),
+            summary: r.summary,
+            risk_class: r.risk_class,
+            origin: r.origin,
+            tainted: r.tainted,
+            state: r.state,
+            decision_scope: r.decision_scope,
+            expires_at: r.expires_at.to_rfc3339(),
+        }
+    }
 }
 
 #[derive(Debug, Deserialize)]
@@ -258,6 +334,15 @@ pub fn openapi_spec() -> serde_json::Value {
             "/v1/usage": {
                 "get": {"summary": "List org usage records with provenance figure_kind"}
             },
+            "/v1/approvals": {
+                "get": {"summary": "List pending approvals for org"}
+            },
+            "/v1/approvals/{id}": {
+                "get": {"summary": "Get approval details"}
+            },
+            "/v1/approvals/{id}/decide": {
+                "post": {"summary": "Submit signed approval or denial decision"}
+            },
             "/v1/sandboxes/{id}/lease": {
                 "post": {"summary": "Acquire exclusive ControlLease"},
                 "delete": {"summary": "Release held ControlLease"}
@@ -276,6 +361,14 @@ pub fn openapi_spec() -> serde_json::Value {
 }
 
 pub fn build_api_router(state: ApiState) -> Router {
+    build_api_router_with_gov(state, Arc::new(GovernanceHandles::new(false)))
+}
+
+pub fn build_governed_api_router(state: ApiState, gov: Arc<GovernanceHandles>) -> Router {
+    build_api_router_with_gov(state, gov)
+}
+
+fn build_api_router_with_gov(state: ApiState, gov: Arc<GovernanceHandles>) -> Router {
     Router::new()
         .route("/healthz", get(healthz))
         .route("/v1/openapi.json", get(get_openapi))
@@ -292,6 +385,9 @@ pub fn build_api_router(state: ApiState) -> Router {
         .route("/v1/runs/{id}", get(get_run))
         .route("/v1/runs/{id}/cancel", post(cancel_run))
         .route("/v1/usage", get(list_usage))
+        .route("/v1/approvals", get(list_approvals))
+        .route("/v1/approvals/{id}", get(get_approval))
+        .route("/v1/approvals/{id}/decide", post(decide_approval))
         .route(
             "/v1/sandboxes/{id}/lease",
             post(acquire_lease).delete(release_lease),
@@ -299,6 +395,7 @@ pub fn build_api_router(state: ApiState) -> Router {
         .route("/v1/sandboxes/{id}/stream", get(sandbox_stream_upgrade))
         .route("/v1/sandboxes/{id}/terminal", get(sandbox_terminal_upgrade))
         .route("/v1/ws", get(ws_upgrade))
+        .layer(Extension(gov))
         .with_state(state)
 }
 
@@ -417,18 +514,21 @@ pub fn build_default_server_router(store: Arc<dyn Store>, edition: Edition) -> R
             ]
         });
 
-    build_api_router(ApiState {
-        store,
-        edition,
-        provider: Arc::new(FailClosedProvider),
-        tools: Arc::new(NoopToolExecutor),
-        default_provider_kind: ProviderKind::OpenAiCompat,
-        price_table: PriceTable::embedded_v1(),
-        auth: verifier_from_env(edition),
-        allowed_origins,
-        ws_hub: Arc::new(WsHub::default()),
-        run_cancels: Arc::new(Mutex::new(HashMap::new())),
-    })
+    build_governed_api_router(
+        ApiState {
+            store,
+            edition,
+            provider: Arc::new(FailClosedProvider),
+            tools: Arc::new(NoopToolExecutor),
+            default_provider_kind: ProviderKind::OpenAiCompat,
+            price_table: PriceTable::embedded_v1(),
+            auth: verifier_from_env(edition),
+            allowed_origins,
+            ws_hub: Arc::new(WsHub::default()),
+            run_cancels: Arc::new(Mutex::new(HashMap::new())),
+        },
+        Arc::new(GovernanceHandles::new(true)),
+    )
     .layer(TraceLayer::new_for_http())
 }
 
@@ -673,8 +773,102 @@ async fn list_messages(
     Ok(Json(out))
 }
 
+struct WorkerSlotGuard {
+    counter: Arc<AtomicUsize>,
+}
+
+impl Drop for WorkerSlotGuard {
+    fn drop(&mut self) {
+        self.counter.fetch_sub(1, Ordering::SeqCst);
+    }
+}
+
+async fn spawn_run_execution(
+    state: ApiState,
+    gov: Arc<GovernanceHandles>,
+    principal: AuthPrincipal,
+    session_id: Uuid,
+    run_id: Uuid,
+    model_owned: String,
+) {
+    let cancel = CancellationToken::new();
+    state
+        .run_cancels
+        .lock()
+        .await
+        .insert(run_id, cancel.clone());
+    gov.run_models
+        .lock()
+        .await
+        .insert(run_id, model_owned.clone());
+
+    gov.active_run_workers.fetch_add(1, Ordering::SeqCst);
+    let slot_guard = WorkerSlotGuard {
+        counter: Arc::clone(&gov.active_run_workers),
+    };
+    let verifying_key = gov.signer.verifying_key();
+    let enforce_policy = gov.enforce_policy;
+
+    tokio::spawn(async move {
+        let _guard = slot_guard;
+        let (tx, mut rx) = mpsc::unbounded_channel();
+        let hub = Arc::clone(&state.ws_hub);
+        let forwarder = tokio::spawn(async move {
+            while let Some(ev) = rx.recv().await {
+                let _ = hub.publish(session_id, ev).await;
+            }
+        });
+
+        let outcome = match state.store.scope(principal.org_id).await {
+            Ok(bg_scope) => {
+                let cfg = RunConfig {
+                    worker_id: "api-inline".into(),
+                    provider_ctx: ProviderCallContext {
+                        org_residency: principal.residency,
+                        waiver: None,
+                        now: Utc::now(),
+                    },
+                    model: model_owned,
+                    system_prompt: None,
+                    max_steps: 8,
+                    sandbox_id: None,
+                };
+                let gov_ctx = if enforce_policy {
+                    GovernanceContext::enforced(Some(verifying_key))
+                } else {
+                    GovernanceContext::legacy_unrestricted()
+                };
+                execute_or_resume_run_governed(
+                    &*bg_scope,
+                    state.provider.as_ref(),
+                    state.tools.as_ref(),
+                    run_id,
+                    &cfg,
+                    &state.price_table,
+                    Some(tx.clone()),
+                    cancel,
+                    &gov_ctx,
+                )
+                .await
+            }
+            Err(e) => Err(AgentError::Store(e)),
+        };
+
+        if let Err(err) = outcome {
+            let _ = tx.send(AgentEvent::Error {
+                run_id,
+                message: err.to_string(),
+            });
+        }
+        drop(tx);
+        let _ = forwarder.await;
+        state.run_cancels.lock().await.remove(&run_id);
+    });
+}
+
 async fn start_session_run(
     state: &ApiState,
+    gov: &Arc<GovernanceHandles>,
     scope: &dyn OrgScope,
     principal: &AuthPrincipal,
     session: &SessionRecord,
@@ -717,65 +911,15 @@ async fn start_session_run(
     scope.runs().create(run).await?;
     append_audit(scope, principal, "run.queued", &run_id.to_string()).await?;
 
-    let cancel = CancellationToken::new();
-    state
-        .run_cancels
-        .lock()
-        .await
-        .insert(run_id, cancel.clone());
-
-    let state_bg = state.clone();
-    let principal_bg = principal.clone();
-    let session_id = session.id;
-    let model_owned = model.to_string();
-    tokio::spawn(async move {
-        let (tx, mut rx) = mpsc::unbounded_channel();
-        let hub = Arc::clone(&state_bg.ws_hub);
-        let forwarder = tokio::spawn(async move {
-            while let Some(ev) = rx.recv().await {
-                let _ = hub.publish(session_id, ev).await;
-            }
-        });
-
-        let outcome = match state_bg.store.scope(principal_bg.org_id).await {
-            Ok(bg_scope) => {
-                let cfg = RunConfig {
-                    worker_id: "api-inline".into(),
-                    provider_ctx: ProviderCallContext {
-                        org_residency: principal_bg.residency,
-                        waiver: None,
-                        now: Utc::now(),
-                    },
-                    model: model_owned,
-                    system_prompt: None,
-                    max_steps: 8,
-                    sandbox_id: None,
-                };
-                execute_or_resume_run(
-                    &*bg_scope,
-                    state_bg.provider.as_ref(),
-                    state_bg.tools.as_ref(),
-                    run_id,
-                    &cfg,
-                    &state_bg.price_table,
-                    Some(tx.clone()),
-                    cancel,
-                )
-                .await
-            }
-            Err(e) => Err(AgentError::Store(e)),
-        };
-
-        if let Err(err) = outcome {
-            let _ = tx.send(AgentEvent::Error {
-                run_id,
-                message: err.to_string(),
-            });
-        }
-        drop(tx);
-        let _ = forwarder.await;
-        state_bg.run_cancels.lock().await.remove(&run_id);
-    });
+    spawn_run_execution(
+        state.clone(),
+        Arc::clone(gov),
+        principal.clone(),
+        session.id,
+        run_id,
+        model.to_string(),
+    )
+    .await;
 
     Ok(PostMessageResp {
         message_id: msg.id,
@@ -786,6 +930,7 @@ async fn start_session_run(
 
 async fn post_message(
     State(state): State<ApiState>,
+    Extension(gov): Extension<Arc<GovernanceHandles>>,
     headers: HeaderMap,
     Path(session_id): Path<Uuid>,
     Json(req): Json<PostMessageReq>,
@@ -798,6 +943,7 @@ async fn post_message(
         .ok_or_else(|| ApiError::not_found("session not found"))?;
     let resp = start_session_run(
         &state,
+        &gov,
         &*scope,
         &principal,
         &session,
@@ -870,6 +1016,114 @@ async fn list_usage(
     let (_principal, scope) = authenticate(&state, &headers).await?;
     let rows = scope.usage().list_org(200).await?;
     Ok(Json(rows))
+}
+
+async fn list_approvals(
+    State(state): State<ApiState>,
+    headers: HeaderMap,
+) -> Result<Json<Vec<ApprovalView>>, ApiError> {
+    let (_principal, scope) = authenticate(&state, &headers).await?;
+    let rows = scope.approvals().list_pending().await?;
+    Ok(Json(rows.into_iter().map(ApprovalView::from).collect()))
+}
+
+async fn get_approval(
+    State(state): State<ApiState>,
+    headers: HeaderMap,
+    Path(approval_id): Path<Uuid>,
+) -> Result<Json<ApprovalView>, ApiError> {
+    let (_principal, scope) = authenticate(&state, &headers).await?;
+    let row = scope
+        .approvals()
+        .get(approval_id)
+        .await?
+        .ok_or_else(|| ApiError::not_found("approval not found"))?;
+    Ok(Json(ApprovalView::from(row)))
+}
+
+async fn decide_approval(
+    State(state): State<ApiState>,
+    Extension(gov): Extension<Arc<GovernanceHandles>>,
+    headers: HeaderMap,
+    Path(approval_id): Path<Uuid>,
+    Json(req): Json<DecideApprovalReq>,
+) -> Result<Json<ApprovalView>, ApiError> {
+    let (principal, scope) = authenticate(&state, &headers).await?;
+    let existing = scope
+        .approvals()
+        .get(approval_id)
+        .await?
+        .ok_or_else(|| ApiError::not_found("approval not found"))?;
+
+    let expected_hash = match req.request_hash_hex.as_deref() {
+        Some(h) => {
+            let decoded = hex::decode(h.trim())
+                .map_err(|_| ApiError::bad_request("invalid request_hash_hex"))?;
+            let arr: [u8; 32] = decoded
+                .try_into()
+                .map_err(|_| ApiError::bad_request("request_hash_hex must be 32 bytes"))?;
+            arr
+        }
+        None => existing.request_hash,
+    };
+
+    let always_target = req
+        .tool_glob
+        .as_deref()
+        .map(|tg| (tg, req.origin_matcher.as_deref()));
+    let decided = ApprovalService::decide_approval(
+        &*scope,
+        approval_id,
+        req.approve,
+        &req.scope,
+        &gov.signer,
+        principal.subject_id,
+        expected_hash,
+        always_target,
+        Utc::now(),
+    )
+    .await
+    .map_err(|e| match e {
+        orcinus_approvals::error::ApprovalsError::Conflict(m) => {
+            ApiError::new(StatusCode::CONFLICT, m)
+        }
+        orcinus_approvals::error::ApprovalsError::InvalidInput(m) => ApiError::bad_request(m),
+        other => ApiError::internal(other.to_string()),
+    })?;
+
+    if let Some(run) = scope.runs().get(decided.run_id).await?
+        && run.state == RunState::SuspendedApproval
+    {
+        if req.approve {
+            scope
+                .runs()
+                .update_state(run.id, RunState::Queued, run.tainted, None)
+                .await?;
+            let model = gov
+                .run_models
+                .lock()
+                .await
+                .get(&run.id)
+                .cloned()
+                .unwrap_or_else(|| "resume".to_string());
+            spawn_run_execution(
+                state.clone(),
+                Arc::clone(&gov),
+                principal,
+                run.session_id,
+                run.id,
+                model,
+            )
+            .await;
+        } else {
+            scope
+                .runs()
+                .update_state(run.id, RunState::Cancelled, run.tainted, Some(Utc::now()))
+                .await?;
+        }
+    }
+
+    Ok(Json(ApprovalView::from(decided)))
 }
 
 async fn publish_lease_state(
@@ -1101,11 +1355,12 @@ fn origin_allowed(origin_hdr: Option<&HeaderValue>, allowed: &[String]) -> bool 
 
 async fn ws_upgrade(
     State(state): State<ApiState>,
+    Extension(gov): Extension<Arc<GovernanceHandles>>,
     headers: HeaderMap,
     ws: WebSocketUpgrade,
 ) -> Result<Response, ApiError> {
     let principal = authenticate_ws(&state, &headers).await?;
-    Ok(ws.on_upgrade(move |socket| handle_ws_socket(state, principal, socket)))
+    Ok(ws.on_upgrade(move |socket| handle_ws_socket(state, gov, principal, socket)))
 }
 
 async fn send_ws_frame(
@@ -1135,7 +1390,12 @@ async fn send_ws_error(
     send_ws_frame(sender, &frame).await
 }
 
-async fn handle_ws_socket(state: ApiState, principal: AuthPrincipal, socket: WebSocket) {
+async fn handle_ws_socket(
+    state: ApiState,
+    gov: Arc<GovernanceHandles>,
+    principal: AuthPrincipal,
+    socket: WebSocket,
+) {
     let Ok(scope) = state.store.scope(principal.org_id).await else {
         return;
     };
@@ -1184,7 +1444,7 @@ async fn handle_ws_socket(state: ApiState, principal: AuthPrincipal, socket: Web
                                 };
                                 match model_opt {
                                     Some(model) => {
-                                        if let Err(err) = start_session_run(&state, &*scope, &principal, &session, &content, &model).await
+                                        if let Err(err) = start_session_run(&state, &gov, &*scope, &principal, &session, &content, &model).await
                                             && !send_ws_error(&mut sender, session_id, Uuid::nil(), err.message).await
                                         {
                                             return;

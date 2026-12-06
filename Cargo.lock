@@ -2511,13 +2511,16 @@ dependencies = [
  "chrono",
  "criterion",
  "futures-util",
+ "hex",
  "hmac 0.12.1",
  "http",
+ "orcinus-approvals",
  "orcinus-core",
  "orcinus-llm",
  "orcinus-sandbox",
  "orcinus-store",
  "orcinus-store-sqlite",
+ "orcinus-tools",
  "proptest",
  "regex",
  "reqwest",
@@ -2532,6 +2535,30 @@ dependencies = [
  "tokio-util",
  "tower-http",
  "tracing",
+ "uuid",
+ "zeroize",
+]
+
+[[package]]
+name = "orcinus-approvals"
+version = "0.1.0"
+dependencies = [
+ "async-trait",
+ "chrono",
+ "hex",
+ "hmac 0.12.1",
+ "orcinus-core",
+ "orcinus-store",
+ "orcinus-store-sqlite",
+ "proptest",
+ "rand 0.8.8",
+ "ring",
+ "serde",
+ "serde_json",
+ "sha2 0.10.9",
+ "tempfile",
+ "thiserror 2.0.21",
+ "tokio",
  "uuid",
  "zeroize",
 ]
@@ -2722,6 +2749,23 @@ dependencies = [
  "tracing",
  "tracing-subscriber",
  "trybuild",
+ "uuid",
+ "zeroize",
+]
+
+[[package]]
+name = "orcinus-tools"
+version = "0.1.0"
+dependencies = [
+ "chrono",
+ "orcinus-core",
+ "orcinus-store",
+ "orcinus-vault",
+ "proptest",
+ "regex",
+ "serde",
+ "serde_json",
+ "thiserror 2.0.21",
  "uuid",
  "zeroize",
 ]

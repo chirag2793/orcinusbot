@@ -18,11 +18,11 @@ Tests first (Constitution X). Depends on 001 (store, audit, infra) and 002 (runs
 - **Gate B**: dual-store contract green.
 
 ## Phase C — Policy & approvals (US2)
-- [ ] T007 Tests: property (deny wins, error⇒deny, unknown tool⇒deny), dry-run no-effect test
-- [ ] T008 Policy engine + rule store; default risk-class table
-- [ ] T009 Taint propagation in `orcinus-tools` (structural labels on tool output, run taint flag)
-- [ ] T010 Approvals queue, signed decisions, expiry sweeper, request-hash binding
-- [ ] T011 Run suspend/resume without holding a worker (integration with 002 checkpoints); ≤ 2 s resume
+- [x] T007 Tests: property (deny wins, error⇒deny, unknown tool⇒deny), dry-run no-effect test
+- [x] T008 Policy engine + rule store; default risk-class table
+- [x] T009 Taint propagation in `orcinus-tools` (structural labels on tool output, run taint flag)
+- [x] T010 Approvals queue, signed decisions, expiry sweeper, request-hash binding
+- [x] T011 Run suspend/resume without holding a worker (integration with 002 checkpoints); ≤ 2 s resume
 - **Gate C**: SC-002, SC-007.
 
 ## Phase D — Fill & secrets (US1)

@@ -23,4 +23,6 @@ pub enum AgentError {
     CorruptCheckpoint(String),
     #[error("lease conflict: {0}")]
     LeaseConflict(String),
+    #[error("policy denied: {0}")]
+    PolicyDenied(String),
 }

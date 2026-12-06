@@ -10,6 +10,8 @@ members = [
     "crates/orcinus-sandbox",
     "crates/orcinus-guest",
     "crates/orcinus-vault",
+    "crates/orcinus-approvals",
+    "crates/orcinus-tools",
     "bins/server-hosted",
     "bins/server-local",
     "bins/worker",
@@ -59,6 +61,7 @@ rand = "0.8"
 rcgen = "0.13"
 regex = "1"
 reqwest = { version = "0.13", default-features = false, features = ["rustls-no-provider", "charset", "http2", "json", "stream"] }
+ring = "0.17"
 rustls = { version = "0.23", default-features = false, features = ["ring", "std"] }
 secrecy = "0.10"
 serde = { version = "1", features = ["derive"] }
@@ -91,3 +94,5 @@ orcinus-store-sqlite = { version = "0.1.0", path = "crates/orcinus-store-sqlite"
 orcinus-sandbox = { version = "0.1.0", path = "crates/orcinus-sandbox" }
 orcinus-guest = { version = "0.1.0", path = "crates/orcinus-guest" }
 orcinus-vault = { version = "0.1.0", path = "crates/orcinus-vault" }
+orcinus-approvals = { version = "0.1.0", path = "crates/orcinus-approvals" }
+orcinus-tools = { version = "0.1.0", path = "crates/orcinus-tools" }

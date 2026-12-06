@@ -8,11 +8,13 @@ pub mod scheduler_hooks;
 pub mod ws;
 
 pub use agent_loop::{
-    RunConfig, ToolExecutor, ToolOutput, execute_or_resume_run, redact_tool_args,
+    GovernanceContext, RunConfig, ToolExecutor, ToolOutput, execute_or_resume_run,
+    execute_or_resume_run_governed, redact_tool_args,
 };
 pub use api::{
-    ApiState, AuthPrincipal, AuthVerifier, StaticTokenVerifier, build_api_router,
-    build_default_server_router, openapi_spec, verifier_from_env,
+    ApiState, AuthPrincipal, AuthVerifier, GovernanceHandles, StaticTokenVerifier,
+    build_api_router, build_default_server_router, build_governed_api_router, openapi_spec,
+    verifier_from_env,
 };
 pub use checkpoint::{RecoveryAction, StepIntent, StepKind, StepResult, classify_step_on_resume};
 pub use context::{AgentEvent, build_completion_request};
