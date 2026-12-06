@@ -1,3 +1,7 @@
+<p align="center">
+  <img src="assets/branding/orcinusbot-logo-8k-light.png" alt="OrcinusBot logo" width="420">
+</p>
+
 # OrcinusBot
 
 A Rust design for AI coworkers with their own sandboxed computers, shipped as a hosted multi-tenant service and as self-hosted native installers. Chirag decided that v0.1.0 is the full public release of every planned capability, with one confirmed exception: LLM provider subscription sign-in and partnerships stay after v0.1.0. iOS and Android apps are in v0.1.0 as well. Revised 4 Dec 2026 (Stockholm time).
