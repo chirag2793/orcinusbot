@@ -1,6 +1,13 @@
+<p align="center">
+  <img src="assets/branding/orcinusbot-logo-8k-light.png" alt="OrcinusBot logo" width="420">
+</p>
+
 # OrcinusBot
 
-A Rust design for AI coworkers with their own sandboxed computers, shipped as a hosted multi-tenant service and as self-hosted native installers. Chirag decided that v0.1.0 is the full public release of every planned capability, with one confirmed exception: LLM provider subscription sign-in and partnerships stay after v0.1.0. iOS and Android apps are in v0.1.0 as well. Revised 4 Dec 2026 (Stockholm time).
+> [!WARNING]
+> **OrcinusBot is under active development.** It is not released yet. Interfaces, specs and behaviour will change, and nothing here is ready for production use.
+
+A Rust design for AI coworkers with their own sandboxed computers, shipped as a hosted multi-tenant service and as self-hosted native installers. The creator decided that v0.1.0 is the full public release of every planned capability, with one confirmed exception: LLM provider subscription sign-in and partnerships stay after v0.1.0. iOS and Android apps are in v0.1.0 as well. Revised 4 Dec 2026 (Stockholm time).
 
 **Architecture & v0.1.0 Build Plan**
 
@@ -38,11 +45,11 @@ A Rust design for AI coworkers with their own sandboxed computers, shipped as a 
 
 > **Confirmed exception**
 >
-> v0.1.0 includes every capability that was previously staged after the first cut, with one exception Chirag already decided: LLM providers connect by API key only. The usage UI shows only usage tracked through OrcinusBot plus provider-reported API limits. Subscription sign-in and provider partnerships stay after v0.1.0, and only where a provider officially allows them. Anthropic does not allow Claude subscription sign-in in third-party apps, so that remains out.
+> v0.1.0 includes every capability that was previously staged after the first cut, with one exception the creator already decided: LLM providers connect by API key only. The usage UI shows only usage tracked through OrcinusBot plus provider-reported API limits. Subscription sign-in and provider partnerships stay after v0.1.0, and only where a provider officially allows them. Anthropic does not allow Claude subscription sign-in in third-party apps, so that remains out.
 
 OrcinusBot is an AI-coworker platform: each bot owns a persistent sandboxed computer (desktop and browser), talks to its human in chat or by voice, runs routines on a schedule or on events, remembers facts, maintains an opt-in wiki, loads reusable skills, calls external systems through MCP connectors, uses saved logins without ever showing them to the model, and must ask a human before doing anything risky. The backend is Rust. It ships two ways from one codebase: a hosted public multi-tenant service, and self-hosted native installers (.exe, .dmg, .deb, .tar.gz), plus iOS and Android apps in v0.1.0. Everything here is an original design; public projects were used only as general inspiration.
 
-Chirag decided that v0.1.0 is one public release of the full product, not a thin MVP. The stages below are internal build stages and dogfood or alpha checkpoints, not public version numbers.
+The creator decided that v0.1.0 is one public release of the full product, not a thin MVP. The stages below are internal build stages and dogfood or alpha checkpoints, not public version numbers.
 
 | Capability | Build stage | First internal checkpoint |
 | --- | --- | --- |
@@ -152,11 +159,11 @@ sequenceDiagram
   participant a as Agent runtime
   participant t as Tool layer
   participant p as Approvals
-  participant h as Chirag
+  participant h as Owner
   participant x as sandboxd / MCP
   a->>t: call browser.fill_secret(handle)
   t->>p: policy check (tool, secret, origin, taint)
-  Note over p: Run is checkpointed and suspended; no worker is held
+  Note over p: Run is checkpointed and suspended, so no worker is held
   p->>h: approval request: bot, secret name, origin
   h->>p: approve once / this run / deny
   p->>t: decision, signed
@@ -415,7 +422,7 @@ These were previously out of scope and now ship in v0.1.0. Designs are original.
 
 ## Mobile apps (iOS & Android)
 
-Chirag added iOS and Android, and they are in v0.1.0 along with the rest of the full-scope release. The apps are companions: the bot's computer still runs on a hosted or self-hosted machine, and the phone is for chat, approvals, live view and take-control, not for running the sandbox.
+The creator added iOS and Android, and they are in v0.1.0 along with the rest of the full-scope release. The apps are companions: the bot's computer still runs on a hosted or self-hosted machine, and the phone is for chat, approvals, live view and take-control, not for running the sandbox.
 
 | Stack | Reuse with web and desktop | Maturity | Live screen streaming | Push and background | Verdict |
 | --- | --- | --- | --- | --- | --- |
@@ -608,7 +615,7 @@ Stage effort from the canvas bar chart (the relative bar value is the chart leng
 
 ## If we need to cut
 
-This is a recommendation only. It does not change Chirag's decision that v0.1.0 includes the full scope (except subscription sign-in). If the hard gates or the calendar are at risk, these items could slip to a v0.1.x with the least damage to the core product, in this order:
+This is a recommendation only. It does not change the creator's decision that v0.1.0 includes the full scope (except subscription sign-in). If the hard gates or the calendar are at risk, these items could slip to a v0.1.x with the least damage to the core product, in this order:
 
 1. Windows and macOS guest desktops — the Linux guest already runs on all three host OSes; native guests are a large extra support surface.
 2. Guest GPU passthrough — keep host-side GPU for STT and local models; defer in-sandbox GPUs.
