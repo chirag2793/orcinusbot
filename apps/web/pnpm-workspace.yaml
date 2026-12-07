@@ -1,2 +1,5 @@
 allowBuilds:
   esbuild: true
+# `vitest` still asks for a tinypool with two critical advisories.
+overrides:
+  tinypool: ^2.1.2
