@@ -21,7 +21,7 @@ permissions:
 jobs:
   verify-gates:
     name: Supply Chain & Quality Gates
-    runs-on: ubuntu-latest
+    runs-on: [self-hosted, ubuntu-lab-rust]
     steps:
       - uses: actions/checkout@v4
         with:
@@ -63,7 +63,7 @@ jobs:
   build-and-attest:
     name: Build Artifacts, SBOMs & Provenance
     needs: [verify-gates]
-    runs-on: ubuntu-latest
+    runs-on: [self-hosted, ubuntu-lab-rust]
     steps:
       - uses: actions/checkout@v4
       - uses: dtolnay/rust-toolchain@master
@@ -114,7 +114,7 @@ jobs:
     name: Publish Release
     needs: [verify-gates, build-and-attest]
     if: startsWith(github.ref, 'refs/tags/v') && github.event.inputs.dry_run != 'true'
-    runs-on: ubuntu-latest
+    runs-on: [self-hosted, ubuntu-lab-rust]
     permissions:
       contents: write
     steps:

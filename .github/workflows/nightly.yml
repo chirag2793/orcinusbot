@@ -15,7 +15,7 @@ permissions:
 jobs:
   coverage-and-mutation:
     name: Coverage (>=85% / >=95% security) & Mutation (>=80%)
-    runs-on: ubuntu-latest
+    runs-on: [self-hosted, ubuntu-lab-rust]
     steps:
       - uses: actions/checkout@v4
       - uses: dtolnay/rust-toolchain@master
@@ -72,7 +72,7 @@ jobs:
 
   nightly-fuzz:
     name: Extended Fuzz (1h budget)
-    runs-on: ubuntu-latest
+    runs-on: [self-hosted, ubuntu-lab-rust]
     steps:
       - uses: actions/checkout@v4
       - uses: dtolnay/rust-toolchain@nightly
@@ -87,7 +87,7 @@ jobs:
 
   soak-and-chaos-002:
     name: 002 Soak (50 concurrent runs, 1h) & Chaos Kill-Worker (10k runs) [@chirag2793]
-    runs-on: ubuntu-latest
+    runs-on: [self-hosted, ubuntu-lab-rust]
     steps:
       - uses: actions/checkout@v4
       - uses: dtolnay/rust-toolchain@master
@@ -100,7 +100,7 @@ jobs:
 
   fuzz-002:
     name: 002 Parser & Bridge Extended Fuzz (1h budget) [@chirag2793]
-    runs-on: ubuntu-latest
+    runs-on: [self-hosted, ubuntu-lab-rust]
     steps:
       - uses: actions/checkout@v4
       - uses: dtolnay/rust-toolchain@nightly
@@ -120,7 +120,7 @@ jobs:
   deferred-002-tracks:
     name: 002 Deferred Tracks (budget-capped weekly live E2E & R6 vision eval stub) [@chirag2793]
     if: github.event.schedule == '0 2 * * 1' || github.event_name == 'workflow_dispatch'
-    runs-on: ubuntu-latest
+    runs-on: [self-hosted, ubuntu-lab-rust]
     steps:
       - uses: actions/checkout@v4
       - name: Budget-capped weekly live E2E & vision placeholder
@@ -130,7 +130,7 @@ jobs:
 
   fuzz-003:
     name: 003 Vault, Policy, Tokenization & Origin Extended Fuzz (1h budget) [@chirag2793]
-    runs-on: ubuntu-latest
+    runs-on: [self-hosted, ubuntu-lab-rust]
     steps:
       - uses: actions/checkout@v4
       - uses: dtolnay/rust-toolchain@nightly
@@ -146,7 +146,7 @@ jobs:
 
   erasure-and-soak-003:
     name: 003 Erasure Crash Matrix, KMS Faults, Reaper Idempotency & Tombstone Replay [@chirag2793]
-    runs-on: ubuntu-latest
+    runs-on: [self-hosted, ubuntu-lab-rust]
     steps:
       - uses: actions/checkout@v4
       - uses: dtolnay/rust-toolchain@master
@@ -162,7 +162,7 @@ jobs:
   deferred-003-tracks:
     name: 003 Deferred Tracks (External Crypto Review & GDPR DSAR Counsel Audit) [@chirag2793]
     if: github.event.schedule == '0 2 * * 1' || github.event_name == 'workflow_dispatch'
-    runs-on: ubuntu-latest
+    runs-on: [self-hosted, ubuntu-lab-rust]
     steps:
       - uses: actions/checkout@v4
       - name: External crypto review and GDPR DSAR audit stubs
@@ -172,7 +172,7 @@ jobs:
 
   nightly-stress-and-tsan:
     name: Audit Concurrency Stress & Infra Isolation
-    runs-on: ubuntu-latest
+    runs-on: [self-hosted, ubuntu-lab-rust]
     steps:
       - uses: actions/checkout@v4
       - uses: dtolnay/rust-toolchain@master
@@ -187,7 +187,7 @@ jobs:
     name: Notify Owner on Nightly Failure (@chirag2793)
     needs: [coverage-and-mutation, nightly-fuzz, soak-and-chaos-002, fuzz-002, fuzz-003, erasure-and-soak-003, nightly-stress-and-tsan]
     if: failure()
-    runs-on: ubuntu-latest
+    runs-on: [self-hosted, ubuntu-lab-rust]
     steps:
       - name: Open nightly failure issue
         uses: actions/github-script@v7
