@@ -201,9 +201,64 @@ jobs:
           cargo test --workspace -- --nocapture
           ./tests/infra/check_isolation.sh
 
+  web-nightly-soak-and-a11y:
+    name: 004 Web Playwright Matrix, Visual/A11y Sweep, WS Chaos, Extended Fuzz & Stryker Mutation [@chirag2793]
+    runs-on:
+      - self-hosted
+      - rust
+    timeout-minutes: 60
+    steps:
+      - uses: actions/checkout@v4
+      - uses: pnpm/action-setup@v4
+        with:
+          version: 12
+      - uses: actions/setup-node@v4
+        with:
+          node-version: "22"
+          cache: "pnpm"
+          cache-dependency-path: "apps/web/pnpm-lock.yaml"
+      - name: Install web dependencies (frozen lockfile)
+        run: pnpm --dir apps/web install --frozen-lockfile
+      - name: Install Playwright browsers
+        run: pnpm --dir apps/web exec playwright install --with-deps chromium firefox webkit
+      - name: Full Playwright matrix (Chromium, Firefox, WebKit, Mobile 360px)
+        working-directory: apps/web
+        env:
+          PLAYWRIGHT_ALL_BROWSERS: "1"
+        run: PLAYWRIGHT_ALL_BROWSERS=1 pnpm run test:e2e
+      - name: Visual & WCAG 2.2 AA accessibility sweep across all browsers
+        working-directory: apps/web
+        env:
+          PLAYWRIGHT_ALL_BROWSERS: "1"
+        run: PLAYWRIGHT_ALL_BROWSERS=1 pnpm exec playwright test e2e/quality.spec.ts --grep "T019|T020"
+      - name: WebSocket chaos & streaming frame budget verification
+        working-directory: apps/web
+        run: pnpm exec playwright test e2e/quality.spec.ts --grep "T023"
+      - name: Extended fuzz & property corpus (XSS sanitizer, WS reducer, route params, CSP, canaries)
+        working-directory: apps/web
+        env:
+          ORCINUS_FUZZ_ITERATIONS: "10000"
+        run: pnpm exec vitest run src/__tests__/fuzz/fuzzTargets.test.ts src/__tests__/props/invariants.prop.test.ts src/components/__tests__/SafeMarkdown.test.tsx src/api/__tests__/eventReducer.test.ts src/security/csp.test.ts src/security/canary.test.ts
+      - name: Stryker mutation testing gate (>=70% break on reducers/sanitizers/security)
+        working-directory: apps/web
+        run: pnpm dlx --package=@stryker-mutator/core --package=@stryker-mutator/vitest-runner stryker run stryker.config.mjs
+
+  web-deferred-tracks:
+    name: 004 Deferred Tracks (External WCAG 2.2 AA Audit & Localisation QA) [@chirag2793]
+    if: github.event.schedule == '0 2 * * 1' || github.event_name == 'workflow_dispatch'
+    runs-on:
+      - self-hosted
+      - rust
+    steps:
+      - uses: actions/checkout@v4
+      - name: External WCAG 2.2 AA audit & localisation QA stubs (T037)
+        run: |
+          echo "Deferred Track 1 (Owner: @chirag2793, stage: pre-GA accessibility): External WCAG 2.2 AA accessibility audit with manual NVDA/VoiceOver assistive-tech sign-off."
+          echo "Deferred Track 2 (Owner: @chirag2793, stage: pre-GA i18n): Localisation QA across added locales (RTL layout, pluralization, explicit time zone formatting)."
+
   notify-on-failure:
     name: Notify Owner on Nightly Failure (@chirag2793)
-    needs: [coverage-and-mutation, nightly-fuzz, soak-and-chaos-002, fuzz-002, fuzz-003, erasure-and-soak-003, nightly-stress-and-tsan]
+    needs: [coverage-and-mutation, nightly-fuzz, soak-and-chaos-002, fuzz-002, fuzz-003, erasure-and-soak-003, nightly-stress-and-tsan, web-nightly-soak-and-a11y]
     if: failure()
     runs-on:
       - self-hosted

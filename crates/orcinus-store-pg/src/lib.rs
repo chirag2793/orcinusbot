@@ -2,6 +2,7 @@
 
 mod repo_002;
 mod repo_003;
+mod repo_005;
 mod tls;
 
 use std::collections::BTreeMap;
@@ -14,12 +15,12 @@ use orcinus_core::{ActorId, OrgId, OrgResidency, SubjectId, Waiver, ZdrStatus};
 use orcinus_store::audit::{self, AuditKeyWrapper, GENESIS_PREV_HASH};
 use orcinus_store::migrations::{self, migration_checksum};
 use orcinus_store::{
-    ApprovalRepo, AuditRepo, AuditRow, BotRepo, BudgetRepo, ChainReport, DekEnvelopeRepo,
-    ErasureRepo, LeaseRepo, MediaArtifactRepo, MessageRepo, NewAudit, OrgScope, OrganizationRecord,
-    PolicyRuleRepo, ProviderConnectionRepo, ProviderPolicyRepo, ProviderZdrPolicyRecord,
-    RetentionPolicyRecord, RetentionRepo, RunRepo, SandboxRepo, SecretGrantRepo, SecretRepo,
-    SessionRepo, StepRepo, Store, StoreError, SubjectKeyRecord, SubjectKeyRepo, TokenMapRepo,
-    UsageRepo,
+    ApprovalRepo, AuditRepo, AuditRow, BotRepo, BudgetRepo, ChainReport, ConnectorCatalogRepo,
+    ConnectorGrantRepo, ConnectorInstallRepo, DekEnvelopeRepo, ErasureRepo, LeaseRepo,
+    MediaArtifactRepo, MessageRepo, NewAudit, OrgScope, OrganizationRecord, PolicyRuleRepo,
+    ProviderConnectionRepo, ProviderPolicyRepo, ProviderZdrPolicyRecord, RetentionPolicyRecord,
+    RetentionRepo, RunRepo, SandboxRepo, SecretGrantRepo, SecretRepo, SessionRepo, StepRepo,
+    Store, StoreError, SubjectKeyRecord, SubjectKeyRepo, TokenMapRepo, UsageRepo,
 };
 use sqlx::postgres::{PgConnectOptions, PgPoolOptions, PgSslMode};
 use sqlx::{Executor, PgPool, Postgres, Row, Transaction};
@@ -397,6 +398,18 @@ impl OrgScope for PgOrgScope {
     }
 
     fn media_artifacts(&self) -> &dyn MediaArtifactRepo {
+        self
+    }
+
+    fn connectors_catalog(&self) -> &dyn ConnectorCatalogRepo {
+        self
+    }
+
+    fn connector_installs(&self) -> &dyn ConnectorInstallRepo {
+        self
+    }
+
+    fn connector_grants(&self) -> &dyn ConnectorGrantRepo {
         self
     }
 }

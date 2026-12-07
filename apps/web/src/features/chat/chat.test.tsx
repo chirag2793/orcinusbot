@@ -1,0 +1,570 @@
+import { act, fireEvent, render, screen, waitFor, within } from "@testing-library/react";
+import userEvent from "@testing-library/user-event";
+import axe from "axe-core";
+import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
+import { ApiError, createApiClient } from "../../api/client";
+import type {
+  BotRecord,
+  MessageView,
+  PostMessageResp,
+  RunRecord,
+  SessionRecord,
+  UiSession,
+} from "../../api/types";
+import { OrcinusWsClient, type WebSocketLike } from "../../api/wsClient";
+import {
+  resetPlatformAdapterForTest,
+  setPlatformAdapterForTest,
+  type PlatformCapabilities,
+  type VoiceTranscriptListener,
+} from "../../platform";
+import { OrcinusAppProvider } from "../../state/sessionStore";
+import { BotsAndChatView } from "./BotsAndChatView";
+import { ConversationList } from "./ConversationList";
+import { WorkspaceProvider } from "./workspace";
+
+class MockWebSocket implements WebSocketLike {
+  readyState = 0;
+  readonly sent: string[] = [];
+  onopen: ((event: unknown) => void) | null = null;
+  onclose: ((event: unknown) => void) | null = null;
+  onerror: ((event: unknown) => void) | null = null;
+  onmessage: ((event: { data: unknown }) => void) | null = null;
+
+  constructor(readonly url: string) {}
+
+  send(data: string): void {
+    this.sent.push(data);
+  }
+
+  close(): void {
+    this.readyState = 3;
+    this.onclose?.({});
+  }
+
+  simulateOpen(): void {
+    this.readyState = 1;
+    this.onopen?.({});
+  }
+
+  simulateMessage(payload: unknown): void {
+    this.onmessage?.({
+      data: typeof payload === "string" ? payload : JSON.stringify(payload),
+    });
+  }
+
+  simulateDrop(): void {
+    this.readyState = 3;
+    this.onclose?.({});
+  }
+}
+
+const TEST_SESSION: UiSession = {
+  authenticated: true,
+  edition: "local",
+  subject_id: "user-owner-1",
+  org_id: "org-1",
+  display_name: "Owner",
+  roles: ["owner"],
+  device_id: "device-1",
+  device_bound: true,
+  csrf_token: "csrf-test",
+  expires_at: "2030-01-01T00:00:00Z",
+};
+
+const BOT_1: BotRecord = {
+  id: "bot-1",
+  org_id: "org-1",
+  name: "Research Bot",
+  owner_subject: "user-owner-1",
+  config: { model: "claude-sonnet-4-20250514", system_prompt: "Be concise." },
+  state: "active",
+  created_at: "2026-01-10T10:00:00Z",
+  updated_at: "2026-01-10T10:00:00Z",
+};
+
+const SESSION_1: SessionRecord = {
+  id: "sess-1",
+  org_id: "org-1",
+  bot_id: "bot-1",
+  subject_id: "user-owner-1",
+  title: "Initial Thread",
+  created_at: "2026-01-10T10:05:00Z",
+};
+
+function createTestHarness(options?: {
+  bots?: BotRecord[];
+  sessions?: SessionRecord[];
+  messages?: MessageView[];
+}) {
+  const sockets: MockWebSocket[] = [];
+  const ws = new OrcinusWsClient({
+    url: "wss://orcinus.local/v1/ws",
+    baseDelayMs: 50,
+    maxDelayMs: 200,
+    jitterFactor: 0,
+    webSocketFactory: (url) => {
+      const sock = new MockWebSocket(url);
+      sockets.push(sock);
+      return sock;
+    },
+  });
+
+  const api = createApiClient({
+    fetchImpl: () => Promise.resolve(new Response("{}", { status: 200 })),
+  });
+
+  let botsState: BotRecord[] = [...(options?.bots ?? [BOT_1])];
+  let sessionsState: SessionRecord[] = [...(options?.sessions ?? [SESSION_1])];
+  const messagesState: MessageView[] = [...(options?.messages ?? [])];
+
+  vi.spyOn(api, "listBots").mockImplementation(() => Promise.resolve([...botsState]));
+  const createBotSpy = vi.spyOn(api, "createBot").mockImplementation((req) => {
+    const created: BotRecord = {
+      id: `bot-${String(botsState.length + 1)}`,
+      org_id: "org-1",
+      name: req.name,
+      owner_subject: "user-owner-1",
+      config: {
+        ...(req.config ?? {}),
+        ...(req.model ? { model: req.model } : {}),
+      },
+      state: "active",
+      created_at: "2026-01-10T11:00:00Z",
+      updated_at: "2026-01-10T11:00:00Z",
+    };
+    botsState = [...botsState, created];
+    return Promise.resolve(created);
+  });
+  const updateBotSpy = vi.spyOn(api, "updateBot").mockImplementation((botId, req) => {
+    const existing = botsState.find((b) => b.id === botId);
+    if (!existing) {
+      return Promise.reject(new ApiError(404, "Not found", "NOT_FOUND"));
+    }
+    const updated: BotRecord = {
+      ...existing,
+      name: req.name ?? existing.name,
+      config: req.config ?? existing.config,
+      state: req.state ?? existing.state,
+      updated_at: "2026-01-10T12:00:00Z",
+    };
+    botsState = botsState.map((b) => (b.id === botId ? updated : b));
+    return Promise.resolve(updated);
+  });
+  const deleteBotSpy = vi.spyOn(api, "deleteBot").mockImplementation((botId) => {
+    botsState = botsState.filter((b) => b.id !== botId);
+    return Promise.resolve();
+  });
+  vi.spyOn(api, "listBotSessions").mockImplementation((botId) =>
+    Promise.resolve(sessionsState.filter((s) => s.bot_id === botId)),
+  );
+  const createBotSessionSpy = vi.spyOn(api, "createBotSession").mockImplementation((botId, req) => {
+    const created: SessionRecord = {
+      id: `sess-${String(sessionsState.length + 1)}`,
+      org_id: "org-1",
+      bot_id: botId,
+      subject_id: "user-owner-1",
+      title: req?.title ?? null,
+      created_at: "2026-01-10T12:15:00Z",
+    };
+    sessionsState = [...sessionsState, created];
+    return Promise.resolve(created);
+  });
+  vi.spyOn(api, "listMessages").mockImplementation(() => Promise.resolve([...messagesState]));
+  const postMessageSpy = vi
+    .spyOn(api, "postMessage")
+    .mockImplementation((_sessionId, req): Promise<PostMessageResp> => {
+      const seq = messagesState.length + 1;
+      messagesState.push({
+        id: `msg-${String(seq)}`,
+        seq,
+        role: "user",
+        content: req.content,
+        tainted: false,
+      });
+      return Promise.resolve({
+        message_id: `msg-${String(seq)}`,
+        run_id: `run-${String(seq)}`,
+        seq,
+      });
+    });
+  const cancelRunSpy = vi
+    .spyOn(api, "cancelRun")
+    .mockImplementation((runId): Promise<RunRecord> => {
+      return Promise.resolve({
+        id: runId,
+        org_id: "org-1",
+        session_id: SESSION_1.id,
+        bot_id: BOT_1.id,
+        state: "cancelled",
+        claimed_by: null,
+        claim_expires_at: null,
+        tainted: false,
+        created_at: "2026-01-10T12:00:00Z",
+        finished_at: "2026-01-10T12:01:00Z",
+      });
+    });
+
+  return {
+    api,
+    ws,
+    sockets,
+    spies: {
+      createBot: createBotSpy,
+      updateBot: updateBotSpy,
+      deleteBot: deleteBotSpy,
+      createBotSession: createBotSessionSpy,
+      postMessage: postMessageSpy,
+      cancelRun: cancelRunSpy,
+    },
+  };
+}
+
+function renderChatView(
+  harness: ReturnType<typeof createTestHarness>,
+  props?: { initialBotId?: string; initialSessionId?: string },
+): ReturnType<typeof render> {
+  return render(
+    <OrcinusAppProvider
+      apiClient={harness.api}
+      wsClient={harness.ws}
+      initialSession={TEST_SESSION}
+      initialPolicyLock={null}
+    >
+      <WorkspaceProvider {...props}>
+        <nav aria-label="Conversations nav">
+          <ConversationList />
+        </nav>
+        <main id="main-content">
+          <BotsAndChatView />
+        </main>
+      </WorkspaceProvider>
+    </OrcinusAppProvider>,
+  );
+}
+
+describe("BotsAndChatView", () => {
+  beforeEach(() => {
+    resetPlatformAdapterForTest();
+  });
+
+  afterEach(() => {
+    resetPlatformAdapterForTest();
+    vi.useRealTimers();
+    vi.restoreAllMocks();
+  });
+
+  it("loads bots and supports create, configure/update, and delete behind ConfirmDialog with audit feedback", async () => {
+    const user = userEvent.setup();
+    const harness = createTestHarness();
+    const { container } = renderChatView(harness);
+
+    expect(
+      await within(screen.getByRole("main")).findByRole("button", { name: /^Research Bot/ }),
+    ).toBeInTheDocument();
+
+    // Create a new bot
+    await user.click(screen.getByRole("button", { name: /create bot/i }));
+    await user.type(screen.getByLabelText(/bot name/i), "Ops Bot");
+    await user.type(screen.getByLabelText(/primary model/i), "gpt-4.1");
+    await user.click(screen.getByRole("button", { name: /save bot/i }));
+
+    expect(harness.spies.createBot).toHaveBeenCalledWith({
+      name: "Ops Bot",
+      model: "gpt-4.1",
+      config: {},
+    });
+    expect(
+      await within(screen.getByRole("main")).findByRole("button", { name: /^Ops Bot/ }),
+    ).toBeInTheDocument();
+
+    // Configure / Update bot
+    await user.click(screen.getByRole("button", { name: /configure bot/i }));
+    const editNameInput = screen.getByLabelText(/edit bot name/i);
+    await user.clear(editNameInput);
+    await user.type(editNameInput, "Ops Bot v2");
+    await user.click(screen.getByRole("button", { name: /update bot/i }));
+
+    expect(harness.spies.updateBot).toHaveBeenCalledWith(
+      "bot-2",
+      expect.objectContaining({
+        name: "Ops Bot v2",
+      }),
+    );
+    expect(
+      await within(screen.getByRole("main")).findByRole("button", { name: /^Ops Bot v2/ }),
+    ).toBeInTheDocument();
+
+    // Delete behind ConfirmDialog
+    await user.click(screen.getByRole("button", { name: /configure bot/i }));
+    await user.click(screen.getByRole("button", { name: /delete bot/i }));
+    const dialog = await screen.findByRole("dialog");
+    await user.click(within(dialog).getByRole("button", { name: /^confirm$/i }));
+
+    expect(harness.spies.deleteBot).toHaveBeenCalledWith("bot-2");
+    const auditBanner = await screen.findByText(/deleted\/archived bot ops bot v2/i);
+    expect(auditBanner.closest("[role='status']")).not.toBeNull();
+
+    // The first message of a new chat creates and names the session
+    await user.click(screen.getByRole("button", { name: /new chat/i }));
+    await user.type(screen.getByLabelText(/message input/i), "Incident Triage{Enter}");
+    await waitFor(() => {
+      expect(harness.spies.createBotSession).toHaveBeenCalledWith("bot-1", {
+        title: "Incident Triage",
+      });
+    });
+    expect(await screen.findByRole("button", { name: /Incident Triage$/ })).toBeInTheDocument();
+
+    const axeResults = await axe.run(container);
+    expect(axeResults.violations).toEqual([]);
+  }, 15_000);
+
+  it("renders SafeMarkdown, explicit timestamps, taint badges, live WS deltas, collapsible tool trace, and Cancel Run", async () => {
+    const user = userEvent.setup();
+    const harness = createTestHarness({
+      messages: [
+        {
+          id: "m-1",
+          seq: 1,
+          role: "assistant",
+          content: "Hello **operator** <script>alert(1)</script> [bad](javascript:alert(1))",
+          tainted: true,
+        },
+      ],
+    });
+    renderChatView(harness, { initialBotId: BOT_1.id, initialSessionId: SESSION_1.id });
+
+    // Wait for initial message and WS connection
+    expect(await screen.findByText("operator")).toBeInTheDocument();
+    expect(document.querySelector("script")).toBeNull();
+    expect(screen.getByText(/tainted/i)).toBeInTheDocument();
+    expect(screen.getByText(/UTC/)).toBeInTheDocument();
+
+    await waitFor(() => {
+      expect(harness.sockets).toHaveLength(1);
+    });
+    const sock = harness.sockets[0];
+    if (!sock) {
+      throw new Error("Expected WebSocket");
+    }
+    act(() => {
+      sock.simulateOpen();
+    });
+
+    expect(sock.sent).toContainEqual(
+      JSON.stringify({ type: "subscribe", session_id: SESSION_1.id, last_seq: 0 }),
+    );
+
+    // Send a message
+    const composer = screen.getByLabelText(/message input/i);
+    await user.type(composer, "Inspect workspace");
+    await user.click(screen.getByRole("button", { name: /^send$/i }));
+
+    expect(harness.spies.postMessage).toHaveBeenCalledWith(SESSION_1.id, {
+      content: "Inspect workspace",
+      model: "claude-sonnet-4-20250514",
+    });
+
+    // Stream delta tokens, tool_call, and tainted tool_result
+    act(() => {
+      sock.simulateMessage({
+        event_seq: 1,
+        session_id: SESSION_1.id,
+        delta: { run_id: "run-2", text: "Checking " },
+      });
+      sock.simulateMessage({
+        event_seq: 2,
+        session_id: SESSION_1.id,
+        delta: { run_id: "run-2", text: "files now." },
+      });
+      sock.simulateMessage({
+        event_seq: 3,
+        session_id: SESSION_1.id,
+        tool_call: {
+          run_id: "run-2",
+          call_id: "call-1",
+          tool: "fetch_url",
+          args_redacted: '{"url":"https://example.com","token":"[REDACTED]"}',
+        },
+      });
+      sock.simulateMessage({
+        event_seq: 4,
+        session_id: SESSION_1.id,
+        tool_result: {
+          run_id: "run-2",
+          call_id: "call-1",
+          tool: "fetch_url",
+          summary_redacted: "200 OK (external HTML)",
+          tainted: true,
+        },
+      });
+    });
+
+    expect(await screen.findByText(/Checking files now\./)).toBeInTheDocument();
+
+    // Collapsible <details> tool trace
+    const detailsEl = document.querySelector("details");
+    if (!detailsEl) {
+      throw new Error("Expected <details> tool trace");
+    }
+    expect(within(detailsEl).getByText(/fetch_url/)).toBeInTheDocument();
+    expect(within(detailsEl).getByText(/\[REDACTED\]/)).toBeInTheDocument();
+    expect(within(detailsEl).getByText(/200 OK \(external HTML\)/)).toBeInTheDocument();
+
+    // Cancel Run
+    const cancelButton = screen.getByRole("button", { name: /cancel run/i });
+    await user.click(cancelButton);
+    expect(harness.spies.cancelRun).toHaveBeenCalledWith("run-2");
+    expect(sock.sent).toContainEqual(JSON.stringify({ type: "cancel", run_id: "run-2" }));
+  });
+
+  it("shows reconnecting banner and resumes streaming seamlessly after mid-stream WS reconnect", async () => {
+    vi.useFakeTimers({ shouldAdvanceTime: true });
+    const harness = createTestHarness();
+    renderChatView(harness, { initialBotId: BOT_1.id, initialSessionId: SESSION_1.id });
+
+    await waitFor(() => {
+      expect(harness.sockets).toHaveLength(1);
+    });
+    const sock1 = harness.sockets[0];
+    if (!sock1) {
+      throw new Error("Expected first WebSocket");
+    }
+    act(() => {
+      sock1.simulateOpen();
+      sock1.simulateMessage({
+        event_seq: 1,
+        session_id: SESSION_1.id,
+        delta: { run_id: "run-reconnect", text: "Part 1 " },
+      });
+    });
+
+    expect(await screen.findByText(/Part 1/)).toBeInTheDocument();
+
+    // Drop connection -> banner appears
+    act(() => {
+      sock1.simulateDrop();
+    });
+    expect(await screen.findByText(/reconnecting/i)).toBeInTheDocument();
+
+    // Advance timer for reconnect
+    act(() => {
+      vi.advanceTimersByTime(100);
+    });
+    expect(harness.sockets).toHaveLength(2);
+    const sock2 = harness.sockets[1];
+    if (!sock2) {
+      throw new Error("Expected second WebSocket");
+    }
+
+    act(() => {
+      sock2.simulateOpen();
+      // Duplicate seq 1 should be ignored, seq 2 should append cleanly
+      sock2.simulateMessage({
+        event_seq: 1,
+        session_id: SESSION_1.id,
+        delta: { run_id: "run-reconnect", text: "Part 1 " },
+      });
+      sock2.simulateMessage({
+        event_seq: 2,
+        session_id: SESSION_1.id,
+        delta: { run_id: "run-reconnect", text: "Part 2" },
+      });
+    });
+
+    expect(await screen.findByText(/Part 1 Part 2/)).toBeInTheDocument();
+  });
+
+  it("windows 1200+ messages smoothly with <100ms streaming delta frame update", async () => {
+    const bulkMessages: MessageView[] = Array.from({ length: 1200 }, (_, idx) => ({
+      id: `bulk-${String(idx + 1)}`,
+      seq: idx + 1,
+      role: idx % 2 === 0 ? "user" : "assistant",
+      content: `Historical message #${String(idx + 1)}`,
+      tainted: false,
+    }));
+
+    const harness = createTestHarness({ messages: bulkMessages });
+    renderChatView(harness, { initialBotId: BOT_1.id, initialSessionId: SESSION_1.id });
+
+    const timeline = await screen.findByRole("log", { name: /chat timeline/i });
+    await waitFor(() => {
+      expect(timeline.getAttribute("data-total-count")).toBe("1200");
+    });
+
+    // Only a bounded window of messages is rendered in the DOM (not all 1200)
+    const renderedItems = timeline.querySelectorAll("[data-timeline-item='true']");
+    expect(renderedItems.length).toBeGreaterThan(0);
+    expect(renderedItems.length).toBeLessThan(100);
+    expect(screen.getByText(/Historical message #1200/)).toBeInTheDocument();
+    expect(screen.queryByText(/Historical message #1$/)).not.toBeInTheDocument();
+
+    // Measure streaming delta update latency
+    const sock = harness.sockets[0];
+    if (!sock) {
+      throw new Error("Expected WebSocket");
+    }
+    act(() => {
+      sock.simulateOpen();
+    });
+
+    const t0 = performance.now();
+    act(() => {
+      sock.simulateMessage({
+        event_seq: 1,
+        session_id: SESSION_1.id,
+        delta: { run_id: "run-perf", text: "Fast streaming token" },
+      });
+    });
+    const elapsedMs = performance.now() - t0;
+
+    expect(screen.getByText(/Fast streaming token/)).toBeInTheDocument();
+    expect(elapsedMs).toBeLessThan(100);
+
+    // Scrolling up updates window to earlier messages
+    fireEvent.scroll(timeline, { target: { scrollTop: 0 } });
+    await waitFor(() => {
+      expect(screen.getByText(/Historical message #1$/)).toBeInTheDocument();
+    });
+  });
+
+  it("inserts voice transcript into composer via deliverVoiceTranscript without auto-sending", async () => {
+    const user = userEvent.setup();
+    let voiceListener: VoiceTranscriptListener | null = null;
+
+    const mockPlatform: PlatformCapabilities = {
+      kind: "tauri-desktop",
+      onVoiceTranscript(cb) {
+        voiceListener = cb;
+        return () => {
+          voiceListener = null;
+        };
+      },
+      requestBiometricConfirm: () => Promise.resolve({ confirmed: false, method: "unsupported" }),
+      registerPushNotifications: () => Promise.resolve({ supported: false, granted: false }),
+      registerHotkeys: () =>
+        Promise.resolve({ supported: false, registeredIds: [], unsubscribe: () => {} }),
+    };
+    setPlatformAdapterForTest(mockPlatform);
+
+    const harness = createTestHarness();
+    renderChatView(harness, { initialBotId: BOT_1.id, initialSessionId: SESSION_1.id });
+
+    const composer = await screen.findByLabelText<HTMLTextAreaElement>(/message input/i);
+    await user.type(composer, "Draft:");
+
+    expect(voiceListener).not.toBeNull();
+    act(() => {
+      voiceListener?.({
+        text: "please summarize today's logs",
+        isFinal: true,
+        source: "whisper",
+        autoSubmit: false,
+      });
+    });
+
+    expect(composer.value).toBe("Draft: please summarize today's logs");
+    expect(harness.spies.postMessage).not.toHaveBeenCalled();
+    expect(screen.getByText(/voice transcript inserted/i)).toBeInTheDocument();
+  });
+});

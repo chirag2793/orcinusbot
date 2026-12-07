@@ -1,0 +1,58 @@
+[connector]
+id = "discord"
+name = "Discord"
+publisher = "OrcinusBot"
+version = "0.1.0"
+category = "first_party"
+visibility = "first_party"
+
+[transport]
+kind = "http_api"
+endpoint = "https://discord.com/api/v10"
+
+[auth]
+kind = "api_key"
+scopes = ["bot"]
+
+[egress]
+domains = ["discord.com", "cdn.discordapp.com"]
+
+[permissions]
+scopes = ["bot"]
+data_access = "read_write"
+requires_user_approval_for_writes = true
+
+[[tool]]
+name = "list_guilds"
+description = "List Discord guilds accessible to the configured bot."
+risk_class = "read"
+idempotent = true
+read_only_hint = true
+
+[[tool]]
+name = "list_channels"
+description = "List channels in a Discord guild."
+risk_class = "read"
+idempotent = true
+read_only_hint = true
+
+[[tool]]
+name = "read_messages"
+description = "Read recent messages from a Discord channel."
+risk_class = "read"
+idempotent = true
+read_only_hint = true
+
+[[tool]]
+name = "send_message"
+description = "Send a message to a Discord channel."
+risk_class = "send"
+idempotent = false
+read_only_hint = false
+
+[[tool]]
+name = "add_reaction"
+description = "Add an emoji reaction to a Discord message."
+risk_class = "external_write"
+idempotent = true
+read_only_hint = false

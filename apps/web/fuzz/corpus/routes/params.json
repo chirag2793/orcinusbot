@@ -1,0 +1,122 @@
+[
+  {
+    "label": "normal-root-path",
+    "input": "/",
+    "expectValidUrl": true
+  },
+  {
+    "label": "normal-bots-path",
+    "input": "/bots",
+    "expectValidUrl": true
+  },
+  {
+    "label": "normal-approvals-query-hash",
+    "input": "/approvals/req-123?tab=details#summary",
+    "expectValidUrl": true
+  },
+  {
+    "label": "normal-https-url",
+    "input": "https://app.orcinus.dev/chat/bot-1?view=timeline",
+    "expectValidUrl": true
+  },
+  {
+    "label": "leak-query-token",
+    "input": "https://app.orcinus.dev/auth?token=abc",
+    "expectValidUrl": false
+  },
+  {
+    "label": "leak-relative-query-token",
+    "input": "/chat?bot=1&token=abc",
+    "expectValidUrl": false
+  },
+  {
+    "label": "leak-query-access-token",
+    "input": "https://app.orcinus.dev/callback?access_token=xyz",
+    "expectValidUrl": false
+  },
+  {
+    "label": "leak-query-id-token",
+    "input": "/auth?id_token=eyJhbGciOiJIUzI1NiJ9",
+    "expectValidUrl": false
+  },
+  {
+    "label": "leak-query-session-token",
+    "input": "/auth?session_token=sess-999",
+    "expectValidUrl": false
+  },
+  {
+    "label": "leak-fragment-access-token",
+    "input": "https://app.orcinus.dev/#access_token=xyz",
+    "expectValidUrl": false
+  },
+  {
+    "label": "leak-hash-route-id-token",
+    "input": "https://app.orcinus.dev/#/callback?id_token=jwt.here",
+    "expectValidUrl": false
+  },
+  {
+    "label": "leak-userinfo-credentials",
+    "input": "https://user:pass@app.orcinus.dev/chat",
+    "expectValidUrl": false
+  },
+  {
+    "label": "traversal-dot-dot-slash",
+    "input": "../etc/passwd",
+    "expectValidUrl": true
+  },
+  {
+    "label": "traversal-nested-dots",
+    "input": "/bots/../../secrets",
+    "expectValidUrl": true
+  },
+  {
+    "label": "traversal-percent-encoded",
+    "input": "/bots/%2f%2e%2e%2fadmin",
+    "expectValidUrl": true
+  },
+  {
+    "label": "traversal-double-encoded",
+    "input": "%252e%252e%252fsecrets",
+    "expectValidUrl": true
+  },
+  {
+    "label": "null-byte-raw",
+    "input": "/bots/id\u0000admin",
+    "expectValidUrl": true
+  },
+  {
+    "label": "null-byte-encoded",
+    "input": "/bots/id%00admin",
+    "expectValidUrl": true
+  },
+  {
+    "label": "rtl-bidi-override",
+    "input": "/bots/\u202eadmin\u202c",
+    "expectValidUrl": true
+  },
+  {
+    "label": "unicode-cjk-emoji",
+    "input": "/bots/日本語テスト-🦀",
+    "expectValidUrl": true
+  },
+  {
+    "label": "long-unicode-path",
+    "input": "/chat/long-segment-🦀🦀🦀🦀🦀🦀🦀🦀🦀🦀🦀🦀🦀🦀🦀🦀🦀🦀🦀🦀",
+    "expectValidUrl": true
+  },
+  {
+    "label": "empty-string",
+    "input": "",
+    "expectValidUrl": false
+  },
+  {
+    "label": "whitespace-only",
+    "input": "   ",
+    "expectValidUrl": false
+  },
+  {
+    "label": "malformed-ipv6-url",
+    "input": "http://[::1",
+    "expectValidUrl": false
+  }
+]

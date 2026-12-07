@@ -475,6 +475,27 @@ impl SecretRepo for SqliteOrgScope {
         })
         .transpose()
     }
+
+    async fn get_sealed_by_id(
+        &self,
+        id: Uuid,
+    ) -> Result<Option<(SecretMetadataRecord, Vec<u8>)>, StoreError> {
+        let row = sqlx::query(
+            "SELECT id, org_id, handle, kind, key_id, origin_pattern, created_at, value_enc
+             FROM secrets WHERE org_id = ?1 AND id = ?2",
+        )
+        .bind(self.org_id.as_uuid().as_bytes().as_slice())
+        .bind(id.as_bytes().as_slice())
+        .fetch_optional(&self.pool)
+        .await
+        .map_err(map_sqlx_error)?;
+        row.map(|r| {
+            let meta = parse_secret_meta(&r)?;
+            let value_enc: Vec<u8> = r.get("value_enc");
+            Ok((meta, value_enc))
+        })
+        .transpose()
+    }
 }
 
 #[async_trait]

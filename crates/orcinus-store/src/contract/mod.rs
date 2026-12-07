@@ -6,11 +6,14 @@ use orcinus_core::{ActorId, OrgId, OrgResidency, SubjectId, Waiver, ZdrStatus};
 use uuid::Uuid;
 
 use crate::{
-    ApprovalRecord, AuditRow, BotRecord, BotState, BudgetRecord, ChainStatus, ControlLeaseRecord,
+    ApprovalRecord, AuditRow, BotRecord, BotState, BudgetRecord, ChainStatus,
+    ConnectorBreakerState, ConnectorGrantRecord, ConnectorInstallRecord, ConnectorInstallState,
+    ConnectorListingRecord, ConnectorRateStateRecord, ConnectorReviewStatus,
+    ConnectorToolRiskRecord, ConnectorTrust, ConnectorVisibility, ControlLeaseRecord,
     DekEnvelopeRecord, ErasureRequestRecord, MediaArtifactRecord, MessageRole, NewAudit,
     NewSecretRecord, PolicyRuleRecord, ProviderZdrPolicyRecord, RetentionPolicyRecord, RunRecord,
     RunState, RunStepRecord, SandboxRecord, SecretGrantRecord, SessionRecord, Store, StoreError,
-    SubjectKeyRecord, TokenMapRecord, UsageRecord, audit,
+    SubjectKeyRecord, TokenMapRecord, TrustRootRecord, UsageRecord, audit,
 };
 use chrono::Duration as ChronoDuration;
 use orcinus_core::SandboxId;
@@ -274,6 +277,9 @@ where
 
     // Item 8: 002-agent-core repository contract (bots, sandboxes, sessions, messages, runs, steps, connections, usage, leases)
     run_all_002(store, org_a, org_b).await;
+
+    // Item 9: 005-connector-framework repository contract
+    run_all_005(store, org_a, org_b).await;
 
     // Item 7b: DB with higher schema version -> SchemaTooNew.
     raw.raw_insert_future_migration(999).await.unwrap();
@@ -948,4 +954,506 @@ where
         .await
         .unwrap();
     assert_eq!(scope_a.erasures().list_incomplete().await.unwrap().len(), 1);
+}
+
+pub async fn run_all_005<S>(store: &S, org_a: OrgId, org_b: OrgId)
+where
+    S: Store + Sync,
+{
+    let scope_a = store.scope(org_a).await.expect("scope A 005");
+    let scope_b = store.scope(org_b).await.expect("scope B 005");
+    let now = audit::normalize_timestamp(Utc::now());
+    let actor = SubjectId::new();
+
+    // 1. Trust roots CRUD + revocation
+    let root_id = Uuid::new_v4();
+    let root = TrustRootRecord {
+        id: root_id,
+        name: "orcinus-prod-root-v1".into(),
+        public_key: vec![0x11u8; 32],
+        valid_from: now,
+        revoked_at: None,
+    };
+    scope_a
+        .connectors_catalog()
+        .upsert_trust_root(root.clone())
+        .await
+        .unwrap();
+    assert!(
+        scope_a
+            .connectors_catalog()
+            .list_trust_roots(false)
+            .await
+            .unwrap()
+            .iter()
+            .any(|r| r.id == root_id)
+    );
+    assert!(
+        scope_a
+            .connectors_catalog()
+            .revoke_trust_root(root_id, now)
+            .await
+            .unwrap()
+    );
+    assert!(
+        !scope_a
+            .connectors_catalog()
+            .revoke_trust_root(root_id, now)
+            .await
+            .unwrap()
+    );
+    assert!(
+        !scope_a
+            .connectors_catalog()
+            .list_trust_roots(false)
+            .await
+            .unwrap()
+            .iter()
+            .any(|r| r.id == root_id)
+    );
+    assert!(
+        scope_a
+            .connectors_catalog()
+            .list_trust_roots(true)
+            .await
+            .unwrap()
+            .iter()
+            .any(|r| r.id == root_id && r.revoked_at.is_some())
+    );
+
+    // 2. Connector listings CRUD + unique (connector_id, version)
+    let connector_id = format!("github-{}", Uuid::new_v4());
+    let listing_v1_id = Uuid::new_v4();
+    let digest_v1 = [0xAAu8; 32];
+    let listing_v1 = ConnectorListingRecord {
+        id: listing_v1_id,
+        connector_id: connector_id.clone(),
+        version: "1.0.0".into(),
+        manifest_digest: digest_v1,
+        manifest: serde_json::json!({"connector": {"id": connector_id, "version": "1.0.0"}}),
+        publisher: "orcinus-first-party".into(),
+        signature: Some(vec![1, 2, 3, 4]),
+        countersignature: Some(vec![5, 6, 7, 8]),
+        review_status: ConnectorReviewStatus::Verified,
+        visibility: ConnectorVisibility::FirstParty,
+        created_at: now,
+    };
+    scope_a
+        .connectors_catalog()
+        .upsert_listing(listing_v1.clone())
+        .await
+        .unwrap();
+    assert_eq!(
+        scope_a
+            .connectors_catalog()
+            .get_listing(listing_v1_id)
+            .await
+            .unwrap(),
+        Some(listing_v1.clone())
+    );
+    assert_eq!(
+        scope_a
+            .connectors_catalog()
+            .get_listing_by_version(&connector_id, "1.0.0")
+            .await
+            .unwrap(),
+        Some(listing_v1.clone())
+    );
+
+    let listing_v2_id = Uuid::new_v4();
+    let digest_v2 = [0xBBu8; 32];
+    let listing_v2 = ConnectorListingRecord {
+        id: listing_v2_id,
+        connector_id: connector_id.clone(),
+        version: "2.0.0".into(),
+        manifest_digest: digest_v2,
+        manifest: serde_json::json!({"connector": {"id": connector_id, "version": "2.0.0"}}),
+        publisher: "orcinus-first-party".into(),
+        signature: Some(vec![9, 10]),
+        countersignature: Some(vec![11, 12]),
+        review_status: ConnectorReviewStatus::Verified,
+        visibility: ConnectorVisibility::FirstParty,
+        created_at: now,
+    };
+    scope_a
+        .connectors_catalog()
+        .upsert_listing(listing_v2.clone())
+        .await
+        .unwrap();
+    let listed = scope_a
+        .connectors_catalog()
+        .list_listings(Some(&connector_id))
+        .await
+        .unwrap();
+    assert_eq!(listed.len(), 2);
+    assert_eq!(listed[0].version, "1.0.0");
+    assert_eq!(listed[1].version, "2.0.0");
+
+    // 3. Seed bot + DEK + secret for token_secret_id & get_sealed_by_id
+    let bot_id = Uuid::new_v4();
+    scope_a
+        .bots()
+        .upsert(BotRecord {
+            id: bot_id,
+            org_id: org_a,
+            name: "connector-bot".into(),
+            owner_subject: actor,
+            config: serde_json::json!({}),
+            state: BotState::Active,
+            created_at: now,
+            updated_at: now,
+        })
+        .await
+        .unwrap();
+
+    let dek_id = Uuid::new_v4();
+    scope_a
+        .dek_envelopes()
+        .upsert(DekEnvelopeRecord {
+            key_id: dek_id,
+            org_id: org_a,
+            scope: "org".into(),
+            subject_id: None,
+            wrapped_dek: vec![7, 7, 7, 7],
+            kek_ref: "local://test".into(),
+            state: "active".into(),
+            created_at: now,
+            shredded_at: None,
+        })
+        .await
+        .unwrap();
+
+    let secret_id = Uuid::new_v4();
+    let secret_handle = format!("oauth://connector/{}", Uuid::new_v4());
+    scope_a
+        .secrets()
+        .put_sealed(NewSecretRecord {
+            id: secret_id,
+            org_id: org_a,
+            handle: secret_handle.clone(),
+            kind: "oauth_token".into(),
+            value_enc: vec![0xDE, 0xAD, 0xBE, 0xEF],
+            key_id: dek_id,
+            origin_pattern: "https://api.github.com".into(),
+            created_at: now,
+        })
+        .await
+        .unwrap();
+    let sealed = scope_a
+        .secrets()
+        .get_sealed_by_id(secret_id)
+        .await
+        .unwrap()
+        .expect("get_sealed_by_id returns sealed secret");
+    assert_eq!(sealed.0.handle, secret_handle);
+    assert_eq!(sealed.1, vec![0xDE, 0xAD, 0xBE, 0xEF]);
+    assert!(
+        scope_b
+            .secrets()
+            .get_sealed_by_id(secret_id)
+            .await
+            .unwrap()
+            .is_none()
+    );
+
+    // 4. Connector installs + uniqueness + FK constraint + state/pin updates
+    let install_id = Uuid::new_v4();
+    let install_rec = ConnectorInstallRecord {
+        id: install_id,
+        org_id: org_a,
+        listing_id: listing_v1_id,
+        pinned_digest: digest_v1,
+        trust: ConnectorTrust::Verified,
+        state: ConnectorInstallState::Installed,
+        oauth_app_ref: Some("byo-app-1".into()),
+        token_secret_id: None,
+        installed_by: actor,
+        created_at: now,
+    };
+    scope_a
+        .connector_installs()
+        .install(install_rec.clone())
+        .await
+        .unwrap();
+    assert_eq!(
+        scope_a
+            .connector_installs()
+            .get_install(install_id)
+            .await
+            .unwrap(),
+        Some(install_rec.clone())
+    );
+    assert_eq!(
+        scope_a
+            .connector_installs()
+            .get_install_by_listing(listing_v1_id)
+            .await
+            .unwrap(),
+        Some(install_rec)
+    );
+
+    // Duplicate (org_id, listing_id) -> Conflict
+    let mut dup_install = ConnectorInstallRecord {
+        id: Uuid::new_v4(),
+        org_id: org_a,
+        listing_id: listing_v1_id,
+        pinned_digest: digest_v1,
+        trust: ConnectorTrust::Verified,
+        state: ConnectorInstallState::Installed,
+        oauth_app_ref: None,
+        token_secret_id: None,
+        installed_by: actor,
+        created_at: now,
+    };
+    assert!(matches!(
+        scope_a.connector_installs().install(dup_install.clone()).await,
+        Err(StoreError::Conflict(_))
+    ));
+    // Nonexistent listing_id -> Constraint
+    dup_install.listing_id = Uuid::new_v4();
+    assert!(matches!(
+        scope_a.connector_installs().install(dup_install).await,
+        Err(StoreError::Constraint(_))
+    ));
+
+    // State update -> Connected with token_secret_id, then NeedsReauth preserving token_secret_id
+    assert!(
+        scope_a
+            .connector_installs()
+            .update_install_state(install_id, ConnectorInstallState::Connected, Some(secret_id))
+            .await
+            .unwrap()
+    );
+    let after_conn = scope_a
+        .connector_installs()
+        .get_install(install_id)
+        .await
+        .unwrap()
+        .unwrap();
+    assert_eq!(after_conn.state, ConnectorInstallState::Connected);
+    assert_eq!(after_conn.token_secret_id, Some(secret_id));
+
+    assert!(
+        scope_a
+            .connector_installs()
+            .update_install_state(install_id, ConnectorInstallState::NeedsReauth, None)
+            .await
+            .unwrap()
+    );
+    let after_reauth = scope_a
+        .connector_installs()
+        .get_install(install_id)
+        .await
+        .unwrap()
+        .unwrap();
+    assert_eq!(after_reauth.state, ConnectorInstallState::NeedsReauth);
+    assert_eq!(after_reauth.token_secret_id, Some(secret_id));
+
+    // Update pinned listing to v2
+    assert!(
+        scope_a
+            .connector_installs()
+            .update_pinned_listing(install_id, listing_v2_id, digest_v2, ConnectorTrust::Verified)
+            .await
+            .unwrap()
+    );
+    let after_pin = scope_a
+        .connector_installs()
+        .get_install(install_id)
+        .await
+        .unwrap()
+        .unwrap();
+    assert_eq!(after_pin.listing_id, listing_v2_id);
+    assert_eq!(after_pin.pinned_digest, digest_v2);
+
+    // 5. Tool risks & rate state
+    scope_a
+        .connector_installs()
+        .upsert_tool_risks(vec![
+            ConnectorToolRiskRecord {
+                install_id,
+                org_id: org_a,
+                tool: "issues.list".into(),
+                risk_class: "read".into(),
+                idempotent: true,
+            },
+            ConnectorToolRiskRecord {
+                install_id,
+                org_id: org_a,
+                tool: "issues.create".into(),
+                risk_class: "external_write".into(),
+                idempotent: false,
+            },
+        ])
+        .await
+        .unwrap();
+    let risks = scope_a
+        .connector_installs()
+        .list_tool_risks(install_id)
+        .await
+        .unwrap();
+    assert_eq!(risks.len(), 2);
+    assert_eq!(risks[0].tool, "issues.create");
+    assert_eq!(risks[1].tool, "issues.list");
+
+    let rate = ConnectorRateStateRecord {
+        install_id,
+        org_id: org_a,
+        tool: "issues.list".into(),
+        window_start: now,
+        calls: 5,
+        breaker: ConnectorBreakerState::Open,
+    };
+    scope_a
+        .connector_installs()
+        .upsert_rate_state(rate.clone())
+        .await
+        .unwrap();
+    assert_eq!(
+        scope_a
+            .connector_installs()
+            .get_rate_state(install_id, "issues.list")
+            .await
+            .unwrap(),
+        Some(rate)
+    );
+
+    // 6. Connector grants + is_tool_granted + revocation
+    let grant_id = Uuid::new_v4();
+    let grant = ConnectorGrantRecord {
+        id: grant_id,
+        org_id: org_a,
+        install_id,
+        bot_id,
+        tools_allowed: vec!["issues.list".into()],
+        granted_by: actor,
+        revoked_at: None,
+        created_at: now,
+    };
+    scope_a.connector_grants().grant(grant.clone()).await.unwrap();
+    assert!(
+        scope_a
+            .connector_grants()
+            .is_tool_granted(install_id, bot_id, "issues.list")
+            .await
+            .unwrap()
+    );
+    assert!(
+        !scope_a
+            .connector_grants()
+            .is_tool_granted(install_id, bot_id, "issues.create")
+            .await
+            .unwrap()
+    );
+    assert_eq!(
+        scope_a
+            .connector_grants()
+            .list_grants_for_bot(bot_id)
+            .await
+            .unwrap(),
+        vec![grant.clone()]
+    );
+    assert_eq!(
+        scope_a
+            .connector_grants()
+            .list_grants_for_install(install_id)
+            .await
+            .unwrap(),
+        vec![grant]
+    );
+
+    assert!(scope_a.connector_grants().revoke(grant_id, now).await.unwrap());
+    assert!(!scope_a.connector_grants().revoke(grant_id, now).await.unwrap());
+    assert!(
+        !scope_a
+            .connector_grants()
+            .is_tool_granted(install_id, bot_id, "issues.list")
+            .await
+            .unwrap()
+    );
+
+    // 7. Cross-tenant isolation (org_b never sees org_a's installs, risks, rate state, or grants)
+    assert!(
+        scope_b
+            .connector_installs()
+            .get_install(install_id)
+            .await
+            .unwrap()
+            .is_none()
+    );
+    assert!(
+        scope_b
+            .connector_installs()
+            .get_install_by_listing(listing_v2_id)
+            .await
+            .unwrap()
+            .is_none()
+    );
+    assert!(
+        scope_b
+            .connector_installs()
+            .list_installs()
+            .await
+            .unwrap()
+            .is_empty()
+    );
+    assert!(
+        scope_b
+            .connector_installs()
+            .list_tool_risks(install_id)
+            .await
+            .unwrap()
+            .is_empty()
+    );
+    assert!(
+        scope_b
+            .connector_installs()
+            .get_rate_state(install_id, "issues.list")
+            .await
+            .unwrap()
+            .is_none()
+    );
+    assert!(
+        scope_b
+            .connector_grants()
+            .list_grants_for_bot(bot_id)
+            .await
+            .unwrap()
+            .is_empty()
+    );
+    assert!(
+        scope_b
+            .connector_grants()
+            .list_grants_for_install(install_id)
+            .await
+            .unwrap()
+            .is_empty()
+    );
+    assert!(
+        !scope_b
+            .connector_grants()
+            .is_tool_granted(install_id, bot_id, "issues.list")
+            .await
+            .unwrap()
+    );
+
+    // org_b can install the same global listing_v2 independently
+    let install_b_id = Uuid::new_v4();
+    scope_b
+        .connector_installs()
+        .install(ConnectorInstallRecord {
+            id: install_b_id,
+            org_id: org_b,
+            listing_id: listing_v2_id,
+            pinned_digest: digest_v2,
+            trust: ConnectorTrust::Verified,
+            state: ConnectorInstallState::Installed,
+            oauth_app_ref: None,
+            token_secret_id: None,
+            installed_by: SubjectId::new(),
+            created_at: now,
+        })
+        .await
+        .unwrap();
+    assert_eq!(scope_b.connector_installs().list_installs().await.unwrap().len(), 1);
 }

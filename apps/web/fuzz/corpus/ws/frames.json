@@ -1,0 +1,147 @@
+[
+  {
+    "label": "valid-delta-frame",
+    "expectValid": true,
+    "raw": "{\"event_seq\":1,\"session_id\":\"sess-1\",\"delta\":{\"run_id\":\"run-1\",\"text\":\"Hello\"}}"
+  },
+  {
+    "label": "valid-tool-call-frame",
+    "expectValid": true,
+    "raw": "{\"event_seq\":2,\"session_id\":\"sess-1\",\"tool_call\":{\"run_id\":\"run-1\",\"call_id\":\"call-1\",\"tool\":\"web_fetch\",\"args_redacted\":\"{\\\"url\\\":\\\"https://example.com\\\"}\"}}"
+  },
+  {
+    "label": "valid-tool-result-frame",
+    "expectValid": true,
+    "raw": "{\"event_seq\":3,\"session_id\":\"sess-1\",\"tool_result\":{\"run_id\":\"run-1\",\"call_id\":\"call-1\",\"tool\":\"web_fetch\",\"summary_redacted\":\"200 OK\",\"tainted\":true}}"
+  },
+  {
+    "label": "valid-run-state-frame",
+    "expectValid": true,
+    "raw": "{\"event_seq\":4,\"session_id\":\"sess-1\",\"run_state\":{\"run_id\":\"run-1\",\"state\":\"suspended_approval\",\"reason\":\"Approval required\"}}"
+  },
+  {
+    "label": "valid-lease-state-frame",
+    "expectValid": true,
+    "raw": "{\"event_seq\":5,\"session_id\":\"sess-1\",\"lease_state\":{\"sandbox_id\":\"sbx-1\",\"lease_id\":\"lease-1\",\"holder_subject\":\"user-1\",\"expires_at\":\"2026-12-08T00:00:00Z\"}}"
+  },
+  {
+    "label": "valid-usage-frame",
+    "expectValid": true,
+    "raw": "{\"event_seq\":6,\"session_id\":\"sess-1\",\"usage\":{\"run_id\":\"run-1\",\"summary\":{\"provider\":\"anthropic\",\"model\":\"claude-3-7-sonnet\",\"usage\":{\"input_tokens\":100,\"output_tokens\":50,\"cached_tokens\":10},\"cost_micro_eur\":420,\"price_table_version\":\"v1\",\"figures\":[{\"kind\":\"computed\",\"metric\":\"total_tokens\",\"value\":150,\"unit\":\"tokens\",\"price_table_version\":\"v1\"}]}}}"
+  },
+  {
+    "label": "valid-error-frame",
+    "expectValid": true,
+    "raw": "{\"event_seq\":7,\"session_id\":\"sess-1\",\"error\":{\"run_id\":\"run-1\",\"message\":\"Tool execution denied\"}}"
+  },
+  {
+    "label": "valid-duplicate-seq-frame",
+    "expectValid": true,
+    "raw": "{\"event_seq\":1,\"session_id\":\"sess-1\",\"delta\":{\"run_id\":\"run-1\",\"text\":\"Hello\"}}"
+  },
+  {
+    "label": "invalid-negative-event-seq",
+    "expectValid": false,
+    "raw": "{\"event_seq\":-1,\"session_id\":\"sess-1\",\"delta\":{\"run_id\":\"run-1\",\"text\":\"bad\"}}"
+  },
+  {
+    "label": "invalid-float-event-seq",
+    "expectValid": false,
+    "raw": "{\"event_seq\":1.5,\"session_id\":\"sess-1\",\"delta\":{\"run_id\":\"run-1\",\"text\":\"bad\"}}"
+  },
+  {
+    "label": "invalid-string-event-seq",
+    "expectValid": false,
+    "raw": "{\"event_seq\":\"1\",\"session_id\":\"sess-1\",\"delta\":{\"run_id\":\"run-1\",\"text\":\"bad\"}}"
+  },
+  {
+    "label": "invalid-null-event-seq",
+    "expectValid": false,
+    "raw": "{\"event_seq\":null,\"session_id\":\"sess-1\",\"delta\":{\"run_id\":\"run-1\",\"text\":\"bad\"}}"
+  },
+  {
+    "label": "invalid-unsafe-int-event-seq",
+    "expectValid": false,
+    "raw": "{\"event_seq\":9007199254740992,\"session_id\":\"sess-1\",\"delta\":{\"run_id\":\"run-1\",\"text\":\"bad\"}}"
+  },
+  {
+    "label": "invalid-unknown-variant-key",
+    "expectValid": false,
+    "raw": "{\"event_seq\":8,\"session_id\":\"sess-1\",\"unknown_variant\":{\"run_id\":\"run-1\"}}"
+  },
+  {
+    "label": "invalid-untagged-type-field",
+    "expectValid": false,
+    "raw": "{\"event_seq\":8,\"session_id\":\"sess-1\",\"type\":\"delta\",\"run_id\":\"run-1\",\"text\":\"bad\"}"
+  },
+  {
+    "label": "invalid-multiple-variant-keys",
+    "expectValid": false,
+    "raw": "{\"event_seq\":8,\"session_id\":\"sess-1\",\"delta\":{\"run_id\":\"run-1\",\"text\":\"hi\"},\"error\":{\"run_id\":\"run-1\",\"message\":\"err\"}}"
+  },
+  {
+    "label": "invalid-truncated-json",
+    "expectValid": false,
+    "raw": "{\"event_seq\":9,\"session_id\":\"sess-1\",\"delta\":{\"run_id\":"
+  },
+  {
+    "label": "invalid-open-brace",
+    "expectValid": false,
+    "raw": "{"
+  },
+  {
+    "label": "invalid-empty-string",
+    "expectValid": false,
+    "raw": ""
+  },
+  {
+    "label": "invalid-json-array",
+    "expectValid": false,
+    "raw": "[1, 2, 3]"
+  },
+  {
+    "label": "invalid-json-null",
+    "expectValid": false,
+    "raw": "null"
+  },
+  {
+    "label": "invalid-empty-session-id",
+    "expectValid": false,
+    "raw": "{\"event_seq\":10,\"session_id\":\"\",\"delta\":{\"run_id\":\"run-1\",\"text\":\"hi\"}}"
+  },
+  {
+    "label": "invalid-delta-non-string-text",
+    "expectValid": false,
+    "raw": "{\"event_seq\":11,\"session_id\":\"sess-1\",\"delta\":{\"run_id\":\"run-1\",\"text\":12345}}"
+  },
+  {
+    "label": "invalid-delta-empty-run-id",
+    "expectValid": false,
+    "raw": "{\"event_seq\":12,\"session_id\":\"sess-1\",\"delta\":{\"run_id\":\"\",\"text\":\"hi\"}}"
+  },
+  {
+    "label": "invalid-tool-result-non-boolean-tainted",
+    "expectValid": false,
+    "raw": "{\"event_seq\":13,\"session_id\":\"sess-1\",\"tool_result\":{\"run_id\":\"run-1\",\"call_id\":\"c1\",\"tool\":\"t\",\"summary_redacted\":\"ok\",\"tainted\":\"yes\"}}"
+  },
+  {
+    "label": "invalid-run-state-unknown-enum",
+    "expectValid": false,
+    "raw": "{\"event_seq\":14,\"session_id\":\"sess-1\",\"run_state\":{\"run_id\":\"run-1\",\"state\":\"compromised\",\"reason\":null}}"
+  },
+  {
+    "label": "invalid-usage-unknown-provider",
+    "expectValid": false,
+    "raw": "{\"event_seq\":15,\"session_id\":\"sess-1\",\"usage\":{\"run_id\":\"run-1\",\"summary\":{\"provider\":\"unknown_llm\",\"model\":\"m\",\"usage\":{\"input_tokens\":1,\"output_tokens\":1},\"figures\":[]}}}"
+  },
+  {
+    "label": "invalid-oversized-malformed-string",
+    "expectValid": false,
+    "raw": "{\"event_seq\":16,\"session_id\":\"sess-1\",\"delta\":{\"run_id\":\"run-1\",\"text\":null,\"extra\":\"AAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAA\"}}"
+  },
+  {
+    "label": "valid-oversized-delta-text",
+    "expectValid": true,
+    "raw": "{\"event_seq\":17,\"session_id\":\"sess-1\",\"delta\":{\"run_id\":\"run-1\",\"text\":\"XXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXX\"}}"
+  }
+]

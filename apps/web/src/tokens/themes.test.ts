@@ -1,0 +1,165 @@
+import { afterEach, describe, expect, it, vi } from "vitest";
+import {
+  DEFAULT_THEME,
+  THEME_ATTRIBUTE,
+  THEME_DESCRIPTORS,
+  THEMES,
+  applyTheme,
+  getAppliedTheme,
+  getSystemPreferredTheme,
+  isThemeName,
+  prefersReducedMotion,
+} from "./themes";
+
+describe("themes", () => {
+  const originalMatchMedia =
+    typeof window.matchMedia === "function" ? window.matchMedia.bind(window) : undefined;
+
+  afterEach(() => {
+    vi.unstubAllGlobals();
+    document.documentElement.removeAttribute(THEME_ATTRIBUTE);
+    Object.defineProperty(window, "matchMedia", {
+      configurable: true,
+      writable: true,
+      value: originalMatchMedia,
+    });
+  });
+
+  it("validates theme names with isThemeName and exposes descriptors", () => {
+    expect(THEMES).toEqual(["light", "dark", "high-contrast"]);
+    expect(DEFAULT_THEME).toBe("light");
+    expect(THEME_DESCRIPTORS["high-contrast"].defaultLabel).toBe("High contrast");
+
+    expect(isThemeName("light")).toBe(true);
+    expect(isThemeName("dark")).toBe(true);
+    expect(isThemeName("high-contrast")).toBe(true);
+
+    expect(isThemeName("sepia")).toBe(false);
+    expect(isThemeName("")).toBe(false);
+    expect(isThemeName(null)).toBe(false);
+    expect(isThemeName(undefined)).toBe(false);
+    expect(isThemeName(42)).toBe(false);
+  });
+
+  it("applies and reads themes on custom target and documentElement", () => {
+    const el = document.createElement("div");
+    expect(getAppliedTheme(el)).toBe("light");
+
+    el.setAttribute(THEME_ATTRIBUTE, "unknown-theme");
+    expect(getAppliedTheme(el)).toBe("light");
+
+    applyTheme("dark", el);
+    expect(el.getAttribute(THEME_ATTRIBUTE)).toBe("dark");
+    expect(getAppliedTheme(el)).toBe("dark");
+
+    applyTheme("high-contrast");
+    expect(document.documentElement.getAttribute(THEME_ATTRIBUTE)).toBe("high-contrast");
+    expect(getAppliedTheme()).toBe("high-contrast");
+  });
+
+  it("handles missing document gracefully in applyTheme and getAppliedTheme", () => {
+    vi.stubGlobal("document", undefined);
+    expect(() => {
+      applyTheme("dark");
+    }).not.toThrow();
+    expect(getAppliedTheme()).toBe(DEFAULT_THEME);
+  });
+
+  it("detects system preferred theme via matchMedia", () => {
+    Object.defineProperty(window, "matchMedia", {
+      configurable: true,
+      writable: true,
+      value: undefined,
+    });
+    expect(getSystemPreferredTheme()).toBe("light");
+
+    Object.defineProperty(window, "matchMedia", {
+      configurable: true,
+      writable: true,
+      value: (query: string) => ({
+        matches: query === "(prefers-contrast: more)",
+        media: query,
+        onchange: null,
+        addListener: vi.fn(),
+        removeListener: vi.fn(),
+        addEventListener: vi.fn(),
+        removeEventListener: vi.fn(),
+        dispatchEvent: vi.fn(),
+      }),
+    });
+    expect(getSystemPreferredTheme()).toBe("high-contrast");
+
+    Object.defineProperty(window, "matchMedia", {
+      configurable: true,
+      writable: true,
+      value: (query: string) => ({
+        matches: query === "(prefers-color-scheme: dark)",
+        media: query,
+        onchange: null,
+        addListener: vi.fn(),
+        removeListener: vi.fn(),
+        addEventListener: vi.fn(),
+        removeEventListener: vi.fn(),
+        dispatchEvent: vi.fn(),
+      }),
+    });
+    expect(getSystemPreferredTheme()).toBe("dark");
+
+    Object.defineProperty(window, "matchMedia", {
+      configurable: true,
+      writable: true,
+      value: (query: string) => ({
+        matches: false,
+        media: query,
+        onchange: null,
+        addListener: vi.fn(),
+        removeListener: vi.fn(),
+        addEventListener: vi.fn(),
+        removeEventListener: vi.fn(),
+        dispatchEvent: vi.fn(),
+      }),
+    });
+    expect(getSystemPreferredTheme()).toBe("light");
+  });
+
+  it("detects prefers-reduced-motion", () => {
+    Object.defineProperty(window, "matchMedia", {
+      configurable: true,
+      writable: true,
+      value: undefined,
+    });
+    expect(prefersReducedMotion()).toBe(false);
+
+    Object.defineProperty(window, "matchMedia", {
+      configurable: true,
+      writable: true,
+      value: (query: string) => ({
+        matches: query === "(prefers-reduced-motion: reduce)",
+        media: query,
+        onchange: null,
+        addListener: vi.fn(),
+        removeListener: vi.fn(),
+        addEventListener: vi.fn(),
+        removeEventListener: vi.fn(),
+        dispatchEvent: vi.fn(),
+      }),
+    });
+    expect(prefersReducedMotion()).toBe(true);
+
+    Object.defineProperty(window, "matchMedia", {
+      configurable: true,
+      writable: true,
+      value: (query: string) => ({
+        matches: false,
+        media: query,
+        onchange: null,
+        addListener: vi.fn(),
+        removeListener: vi.fn(),
+        addEventListener: vi.fn(),
+        removeEventListener: vi.fn(),
+        dispatchEvent: vi.fn(),
+      }),
+    });
+    expect(prefersReducedMotion()).toBe(false);
+  });
+});

@@ -2,9 +2,9 @@ name: CI
 
 on:
   pull_request:
-    branches: ["main", "001-core-platform-foundation", "002-agent-core", "003-vault-policy-approvals"]
+    branches: ["main", "001-core-platform-foundation", "002-agent-core", "003-vault-policy-approvals", "004-web-ui"]
   push:
-    branches: ["main", "001-core-platform-foundation", "002-agent-core", "003-vault-policy-approvals"]
+    branches: ["main", "001-core-platform-foundation", "002-agent-core", "003-vault-policy-approvals", "004-web-ui"]
 
 permissions:
   contents: read
@@ -254,3 +254,74 @@ jobs:
           done
         env:
           GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+
+  web-ci:
+    name: Web CI (Typecheck, Lint, Format, OpenAPI Drift, Supply Chain, Coverage & Bench)
+    runs-on:
+      - self-hosted
+      - rust
+    steps:
+      - uses: actions/checkout@v4
+      - uses: pnpm/action-setup@v4
+        with:
+          version: 12
+      - uses: actions/setup-node@v4
+        with:
+          node-version: "22"
+          cache: "pnpm"
+          cache-dependency-path: "apps/web/pnpm-lock.yaml"
+      - name: Install web dependencies (frozen lockfile)
+        run: pnpm --dir apps/web install --frozen-lockfile
+      - name: TypeScript strict typecheck
+        run: pnpm --dir apps/web run typecheck
+      - name: ESLint security & a11y lint
+        run: pnpm --dir apps/web run lint
+      - name: Prettier format check
+        run: pnpm --dir apps/web run format:check
+      - name: OpenAPI contract drift check
+        run: pnpm --dir apps/web run check:openapi-drift
+      - name: Web dependency license check
+        run: pnpm --dir apps/web run check:licenses
+      - name: Web dependency vulnerability audit (high+)
+        working-directory: apps/web
+        run: pnpm audit --audit-level=high
+      - name: Unit, property, security & coverage gate (>=85% lines)
+        run: pnpm --dir apps/web exec vitest run --coverage
+      - name: Production Vite build
+        run: pnpm --dir apps/web exec vite build
+      - name: Web benchmark & bundle size regression check (<=20%)
+        working-directory: apps/web
+        run: node scripts/bench-web.mjs
+
+  web-e2e:
+    name: Web E2E Matrix (Chromium, Firefox, WebKit) & Lighthouse CI
+    needs: [web-ci]
+    runs-on:
+      - self-hosted
+      - rust
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@v4
+      - uses: pnpm/action-setup@v4
+        with:
+          version: 12
+      - uses: actions/setup-node@v4
+        with:
+          node-version: "22"
+          cache: "pnpm"
+          cache-dependency-path: "apps/web/pnpm-lock.yaml"
+      - name: Install web dependencies (frozen lockfile)
+        run: pnpm --dir apps/web install --frozen-lockfile
+      - name: Install Playwright browsers
+        run: pnpm --dir apps/web exec playwright install --with-deps chromium firefox webkit
+      - name: Run Playwright E2E across Chromium, Firefox, and WebKit
+        working-directory: apps/web
+        env:
+          PLAYWRIGHT_ALL_BROWSERS: "1"
+        run: PLAYWRIGHT_ALL_BROWSERS=1 pnpm run test:e2e
+      - name: Build production bundle for Lighthouse CI
+        working-directory: apps/web
+        run: pnpm exec vite build
+      - name: Run Lighthouse CI budgets
+        working-directory: apps/web
+        run: pnpm dlx @lhci/cli@0.14.x autorun --config=lighthouserc.json

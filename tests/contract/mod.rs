@@ -3,5 +3,7 @@ mod differential_003;
 mod migrations;
 mod migrations_002;
 mod migrations_003;
+mod migrations_004;
+mod migrations_005;
 mod pg;
 mod sqlite;

@@ -1,0 +1,22 @@
+{
+  "regression_threshold_pct": 20.0,
+  "benchmarks": {
+    "event_reducer_10k": {
+      "duration_ms": 374.717,
+      "ops": 10000,
+      "ops_per_sec": 26686.8,
+      "unit": "ms"
+    },
+    "safe_markdown_sanitize_1k": {
+      "duration_ms": 1168.504,
+      "ops": 1000,
+      "ops_per_sec": 855.8,
+      "unit": "ms"
+    },
+    "dist_bundle_gzip": {
+      "bytes": 241740,
+      "file_count": 13,
+      "unit": "bytes"
+    }
+  }
+}

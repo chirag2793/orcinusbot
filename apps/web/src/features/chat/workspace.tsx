@@ -1,0 +1,242 @@
+import * as React from "react";
+import { useIntl } from "react-intl";
+import type { BotRecord, SessionRecord } from "../../api/types";
+import { formatExplicitTimestamp } from "../../i18n";
+import { useOrcinusApp } from "../../state/sessionStore";
+import { BotDialogs } from "./BotDialogs";
+
+export const DEFAULT_MODEL = "claude-sonnet-4-20250514";
+
+export function getBotModel(bot: BotRecord | null): string {
+  const raw = bot?.config["model"];
+  return typeof raw === "string" && raw.trim().length > 0 ? raw.trim() : DEFAULT_MODEL;
+}
+
+export type BotDialog = "create" | "configure" | "delete" | null;
+
+export interface Workspace {
+  readonly bots: readonly BotRecord[];
+  readonly sessions: readonly SessionRecord[];
+  readonly selectedBot: BotRecord | null;
+  readonly selectedSession: SessionRecord | null;
+  readonly loading: boolean;
+  readonly errorMessage: string | null;
+  readonly auditFeedback: string | null;
+  readonly dialog: BotDialog;
+  readonly setDialog: (dialog: BotDialog) => void;
+  readonly setError: (message: string | null) => void;
+  readonly selectBot: (botId: string) => void;
+  readonly selectSession: (session: SessionRecord) => void;
+  /** Leaves the open conversation, so the next message starts a new one. */
+  readonly startNewChat: () => void;
+  readonly createSession: (title?: string) => Promise<SessionRecord | null>;
+  readonly createBot: (name: string, model: string, prompt: string) => Promise<void>;
+  readonly updateBot: (name: string, model: string, prompt: string) => Promise<void>;
+  readonly deleteBot: () => Promise<void>;
+}
+
+const WorkspaceContext = React.createContext<Workspace | null>(null);
+
+export function useWorkspace(): Workspace {
+  const value = React.useContext(WorkspaceContext);
+  if (!value) {
+    throw new Error("useWorkspace requires WorkspaceProvider");
+  }
+  return value;
+}
+
+function messageOf(err: unknown, fallback: string): string {
+  return err instanceof Error ? err.message : fallback;
+}
+
+export interface WorkspaceProviderProps {
+  readonly children: React.ReactNode;
+  readonly initialBotId?: string;
+  readonly initialSessionId?: string;
+}
+
+export function WorkspaceProvider({
+  children,
+  initialBotId,
+  initialSessionId,
+}: WorkspaceProviderProps): React.ReactElement {
+  const intl = useIntl();
+  const { api, session, timeZone } = useOrcinusApp();
+  const signedIn = Boolean(session?.authenticated);
+
+  const [bots, setBots] = React.useState<readonly BotRecord[]>([]);
+  const [sessions, setSessions] = React.useState<readonly SessionRecord[]>([]);
+  const [botId, setBotId] = React.useState<string | null>(initialBotId ?? null);
+  const [sessionId, setSessionId] = React.useState<string | null>(initialSessionId ?? null);
+  const [loading, setLoading] = React.useState(true);
+  const [errorMessage, setError] = React.useState<string | null>(null);
+  const [auditFeedback, setAudit] = React.useState<string | null>(null);
+  const [dialog, setDialog] = React.useState<BotDialog>(null);
+
+  React.useEffect(() => {
+    if (!signedIn) {
+      setBots([]);
+      setSessions([]);
+      return;
+    }
+    let cancelled = false;
+    const load = async (): Promise<void> => {
+      setLoading(true);
+      try {
+        const list: unknown = await api.listBots();
+        const nextBots = Array.isArray(list) ? (list as BotRecord[]) : [];
+        const perBot = await Promise.all(nextBots.map((b) => api.listBotSessions(b.id)));
+        if (cancelled) {
+          return;
+        }
+        const all = perBot.flatMap((s) => (Array.isArray(s) ? s : []));
+        const first = nextBots.find((b) => b.id === initialBotId) ?? nextBots[0];
+        const open =
+          all.find((s) => s.id === initialSessionId) ?? all.find((s) => s.bot_id === first?.id);
+        setBots(nextBots);
+        setSessions(all);
+        setBotId(open?.bot_id ?? first?.id ?? null);
+        setSessionId(open?.id ?? null);
+      } catch (err: unknown) {
+        if (!cancelled) {
+          setError(messageOf(err, "Failed to load bots"));
+        }
+      } finally {
+        if (!cancelled) {
+          setLoading(false);
+        }
+      }
+    };
+    void load();
+    return () => {
+      cancelled = true;
+    };
+  }, [api, initialBotId, initialSessionId, signedIn]);
+
+  const selectedBot = bots.find((b) => b.id === botId) ?? null;
+  const selectedSession = sessions.find((s) => s.id === sessionId) ?? null;
+
+  const audit = (id: string, defaultMessage: string, values: Record<string, string>): void => {
+    setAudit(intl.formatMessage({ id, defaultMessage }, values));
+  };
+
+  const value: Workspace = {
+    bots,
+    sessions,
+    selectedBot,
+    selectedSession,
+    loading,
+    errorMessage,
+    auditFeedback,
+    dialog,
+    setDialog,
+    setError,
+    selectBot: (id) => {
+      setBotId(id);
+      setSessionId(sessions.find((s) => s.bot_id === id)?.id ?? null);
+    },
+    selectSession: (next) => {
+      setBotId(next.bot_id);
+      setSessionId(next.id);
+    },
+    startNewChat: () => {
+      setSessionId(null);
+    },
+    createSession: async (title) => {
+      if (!botId) {
+        return null;
+      }
+      setError(null);
+      try {
+        const created = await api.createBotSession(botId, title ? { title } : {});
+        setSessions((prev) => [created, ...prev]);
+        setSessionId(created.id);
+        return created;
+      } catch (err: unknown) {
+        setError(messageOf(err, "Failed to create session"));
+        return null;
+      }
+    },
+    createBot: async (name, model, prompt) => {
+      setError(null);
+      try {
+        const created = await api.createBot({
+          name,
+          model: model || null,
+          config: prompt ? { system_prompt: prompt } : {},
+        });
+        setBots((prev) => [...prev, created]);
+        setBotId(created.id);
+        setSessionId(null);
+        setDialog(null);
+        audit("bots.createdAudit", "Created bot {name} at {timestamp}.", {
+          name: created.name,
+          timestamp: formatExplicitTimestamp(created.created_at, timeZone),
+        });
+      } catch (err: unknown) {
+        setError(messageOf(err, "Failed to create bot"));
+      }
+    },
+    updateBot: async (name, model, prompt) => {
+      if (!selectedBot) {
+        return;
+      }
+      setError(null);
+      const config: Record<string, unknown> = { ...selectedBot.config };
+      if (model) {
+        config["model"] = model;
+      }
+      if (prompt) {
+        config["system_prompt"] = prompt;
+      } else {
+        delete config["system_prompt"];
+      }
+      try {
+        const updated = await api.updateBot(selectedBot.id, {
+          name,
+          state: selectedBot.state,
+          config,
+        });
+        setBots((prev) => prev.map((b) => (b.id === updated.id ? updated : b)));
+        setDialog(null);
+        audit("bots.updatedAudit", "Updated bot {name} at {timestamp}.", {
+          name: updated.name,
+          timestamp: formatExplicitTimestamp(updated.updated_at, timeZone),
+        });
+      } catch (err: unknown) {
+        setError(messageOf(err, "Failed to update bot"));
+      }
+    },
+    deleteBot: async () => {
+      if (!selectedBot) {
+        return;
+      }
+      const target = selectedBot;
+      setError(null);
+      try {
+        await api.deleteBot(target.id);
+        const remaining = bots.filter((b) => b.id !== target.id);
+        const nextId = remaining[0]?.id ?? null;
+        setBots(remaining);
+        setSessions((prev) => prev.filter((s) => s.bot_id !== target.id));
+        setBotId(nextId);
+        setSessionId(sessions.find((s) => s.bot_id === nextId)?.id ?? null);
+        setDialog(null);
+        audit("bots.deletedAudit", "Deleted/archived bot {name} ({id}) at {timestamp}.", {
+          name: target.name,
+          id: target.id,
+          timestamp: formatExplicitTimestamp(new Date(), timeZone),
+        });
+      } catch (err: unknown) {
+        setError(messageOf(err, "Failed to delete bot"));
+      }
+    },
+  };
+
+  return (
+    <WorkspaceContext.Provider value={value}>
+      {children}
+      <BotDialogs />
+    </WorkspaceContext.Provider>
+  );
+}

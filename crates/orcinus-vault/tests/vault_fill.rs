@@ -168,4 +168,44 @@ async fn vault_put_grant_revoke_origin_and_shred_fail_closed() {
             .iter()
             .all(|a| a.payload_hmac != [0u8; 32] && a.payload_hmac != [1u8; 32])
     );
+
+    // open_secret_by_id decrypts directly for control-plane callers (e.g. OAuth token refresh)
+    // and records vault.secret.open audit entry without leaking secret bytes.
+    let (opened_meta, opened_bytes) = vault
+        .open_secret_by_id(scope.as_ref(), meta.id, sub, now)
+        .await
+        .unwrap();
+    assert_eq!(opened_meta.id, meta.id);
+    assert_eq!(opened_bytes.expose_utf8().unwrap(), canary);
+    assert!(!format!("{opened_bytes:?}").contains(canary));
+
+    let audits_after = scope.audit().list_from(1).await.unwrap();
+    assert_eq!(
+        audits_after.last().unwrap().action_class,
+        "vault.secret.open"
+    );
+
+    // Nonexistent secret -> NotFound
+    assert!(matches!(
+        vault
+            .open_secret_by_id(scope.as_ref(), Uuid::new_v4(), sub, now)
+            .await,
+        Err(VaultError::NotFound)
+    ));
+
+    // Shredded DEK -> KeyShredded (fail-closed)
+    assert!(
+        !scope
+            .dek_envelopes()
+            .shred_subject_keys(sub, now)
+            .await
+            .unwrap()
+            .is_empty()
+    );
+    assert!(matches!(
+        vault
+            .open_secret_by_id(scope.as_ref(), meta.id, sub, now)
+            .await,
+        Err(VaultError::KeyShredded(_))
+    ));
 }

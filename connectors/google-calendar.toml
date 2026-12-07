@@ -1,0 +1,81 @@
+[connector]
+id = "google-calendar"
+name = "Google Calendar"
+publisher = "Google"
+version = "0.1.0"
+category = "wave1"
+visibility = "public"
+
+[transport]
+kind = "remote_mcp"
+endpoint = "https://calendarmcp.googleapis.com/mcp/v1"
+
+[auth]
+kind = "oauth2_pkce"
+scopes = [
+  "https://www.googleapis.com/auth/calendar.readonly",
+  "https://www.googleapis.com/auth/calendar.events",
+]
+authorization_url = "https://accounts.google.com/o/oauth2/v2/auth"
+token_url = "https://oauth2.googleapis.com/token"
+resource_metadata_url = "https://calendarmcp.googleapis.com/.well-known/oauth-protected-resource"
+cimd_supported = false
+byo_oauth_supported = true
+
+[egress]
+domains = [
+  "calendarmcp.googleapis.com",
+  "www.googleapis.com",
+  "accounts.google.com",
+  "oauth2.googleapis.com",
+]
+
+[permissions]
+scopes = [
+  "https://www.googleapis.com/auth/calendar.readonly",
+  "https://www.googleapis.com/auth/calendar.events",
+]
+data_access = "read_write"
+requires_user_approval_for_writes = true
+
+[[tool]]
+name = "list_calendars"
+description = "List Google Calendars accessible to the connected account."
+risk_class = "read"
+idempotent = true
+read_only_hint = true
+
+[[tool]]
+name = "list_events"
+description = "List calendar events within a requested time window."
+risk_class = "read"
+idempotent = true
+read_only_hint = true
+
+[[tool]]
+name = "get_event"
+description = "Fetch details for a single Google Calendar event."
+risk_class = "read"
+idempotent = true
+read_only_hint = true
+
+[[tool]]
+name = "create_event"
+description = "Create a new Google Calendar event."
+risk_class = "external_write"
+idempotent = false
+read_only_hint = false
+
+[[tool]]
+name = "update_event"
+description = "Update an existing Google Calendar event."
+risk_class = "external_write"
+idempotent = true
+read_only_hint = false
+
+[[tool]]
+name = "delete_event"
+description = "Delete a Google Calendar event."
+risk_class = "external_write"
+idempotent = true
+read_only_hint = false

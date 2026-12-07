@@ -1,0 +1,171 @@
+import * as React from "react";
+import { FormattedMessage, useIntl } from "react-intl";
+import { SafeMarkdown } from "../../components/SafeMarkdown";
+import { Badge, Banner, Button } from "../../components/ui";
+import type { ApprovalView } from "../../api/types";
+import { formatExplicitTimestamp } from "../../i18n";
+import { useOrcinusApp } from "../../state/sessionStore";
+import {
+  buildSignedApprovalPayload,
+  isHighRiskClass,
+  normalizeOrigin,
+} from "../approvals/decision";
+import { usePendingApprovals } from "../approvals/usePendingApprovals";
+
+const POLL_MS = 4_000;
+
+type Outcome = { readonly kind: "recorded" | "failed"; readonly detail: string };
+
+export interface InlineApprovalsProps {
+  readonly sessionId: string;
+  /** Changes when a run changes state, to look for new approvals at once. */
+  readonly refreshKey: string;
+}
+
+/** Pending approvals for the open conversation. "Always" stays in the inbox (FR-009). */
+export function InlineApprovals({
+  sessionId,
+  refreshKey,
+}: InlineApprovalsProps): React.ReactElement | null {
+  const intl = useIntl();
+  const { api, timeZone } = useOrcinusApp();
+  const { pending, refresh } = usePendingApprovals(POLL_MS, refreshKey);
+  const [runSessions, setRunSessions] = React.useState<ReadonlyMap<string, string>>(new Map());
+  const [busyId, setBusyId] = React.useState<string | null>(null);
+  const [outcome, setOutcome] = React.useState<Outcome | null>(null);
+
+  React.useEffect(() => {
+    setOutcome(null);
+  }, [sessionId]);
+
+  React.useEffect(() => {
+    const unknown = [...new Set(pending.map((a) => a.run_id))].filter((id) => !runSessions.has(id));
+    if (unknown.length === 0) {
+      return;
+    }
+    let cancelled = false;
+    void Promise.allSettled(unknown.map((id) => api.getRun(id))).then((results) => {
+      const found = results.flatMap((r, i) =>
+        r.status === "fulfilled" ? [[unknown[i] ?? "", r.value.session_id] as const] : [],
+      );
+      if (!cancelled && found.length > 0) {
+        setRunSessions((prev) => new Map([...prev, ...found]));
+      }
+    });
+    return () => {
+      cancelled = true;
+    };
+  }, [api, pending, runSessions]);
+
+  const decide = async (approval: ApprovalView, approve: boolean, scope: "once" | "run") => {
+    setBusyId(approval.id);
+    setOutcome(null);
+    try {
+      const signed = await buildSignedApprovalPayload({ approval, approve, scope });
+      if (!signed.ok || signed.payload === undefined) {
+        setOutcome({ kind: "failed", detail: signed.reason ?? approval.request_hash_hex });
+        return;
+      }
+      const updated = await api.decideApproval(approval.id, signed.payload);
+      setOutcome({ kind: "recorded", detail: updated.request_hash_hex });
+    } catch (err: unknown) {
+      setOutcome({ kind: "failed", detail: err instanceof Error ? err.message : String(err) });
+    } finally {
+      await refresh();
+      setBusyId(null);
+    }
+  };
+
+  const mine = pending.filter((a) => runSessions.get(a.run_id) === sessionId);
+
+  return (
+    <>
+      {outcome ? (
+        <Banner variant={outcome.kind === "recorded" ? "info" : "danger"} role="status">
+          {outcome.kind === "recorded" ? (
+            <FormattedMessage
+              id="chat.approvalRecorded"
+              defaultMessage="Approval recorded. Audit reference {auditRef}"
+              values={{ auditRef: outcome.detail }}
+            />
+          ) : (
+            <FormattedMessage
+              id="chat.approvalFailed"
+              defaultMessage="Decision not recorded: {reason}"
+              values={{ reason: outcome.detail }}
+            />
+          )}
+        </Banner>
+      ) : null}
+      {mine.length > 0 ? (
+        <section
+          className="chat-approvals"
+          aria-label={intl.formatMessage({
+            id: "chat.approvalsRegion",
+            defaultMessage: "Waiting for your approval",
+          })}
+        >
+          {mine.map((approval) => {
+            const origin = normalizeOrigin(approval.origin);
+            return (
+              <article key={approval.id} className="chat-approval stack">
+                <div className="cluster">
+                  <Badge variant={isHighRiskClass(approval.risk_class) ? "danger" : "warning"}>
+                    <FormattedMessage
+                      id="chat.approvalRisk"
+                      defaultMessage="Risk: {level}"
+                      values={{ level: approval.risk_class }}
+                    />
+                  </Badge>
+                  {approval.tainted ? (
+                    <Badge variant="taint">
+                      <FormattedMessage
+                        id="approvals.taintedBadge"
+                        defaultMessage="Tainted input"
+                      />
+                    </Badge>
+                  ) : null}
+                </div>
+                <SafeMarkdown content={approval.summary} />
+                <small>
+                  {origin ? `${origin} · ` : ""}
+                  <FormattedMessage
+                    id="chat.approvalExpires"
+                    defaultMessage="Expires {expiresAt}"
+                    values={{ expiresAt: formatExplicitTimestamp(approval.expires_at, timeZone) }}
+                  />
+                </small>
+                <div className="cluster">
+                  <Button
+                    size="sm"
+                    variant="primary"
+                    disabled={busyId !== null}
+                    onClick={() => void decide(approval, true, "once")}
+                  >
+                    <FormattedMessage id="chat.approveOnce" defaultMessage="Approve once" />
+                  </Button>
+                  <Button
+                    size="sm"
+                    variant="secondary"
+                    disabled={busyId !== null}
+                    onClick={() => void decide(approval, true, "run")}
+                  >
+                    <FormattedMessage id="chat.approveRun" defaultMessage="Approve for this run" />
+                  </Button>
+                  <Button
+                    size="sm"
+                    variant="danger"
+                    disabled={busyId !== null}
+                    onClick={() => void decide(approval, false, "once")}
+                  >
+                    <FormattedMessage id="chat.deny" defaultMessage="Deny" />
+                  </Button>
+                </div>
+              </article>
+            );
+          })}
+        </section>
+      ) : null}
+    </>
+  );
+}

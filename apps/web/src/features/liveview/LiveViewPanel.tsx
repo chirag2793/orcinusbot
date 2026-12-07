@@ -1,0 +1,809 @@
+import * as React from "react";
+import { FormattedMessage, useIntl } from "react-intl";
+import { ApiError } from "../../api/client";
+import type { StreamClientMessage, StreamServerMessage } from "../../api/types";
+import type { WebSocketFactory, WebSocketLike } from "../../api/wsClient";
+import {
+  Badge,
+  Banner,
+  Button,
+  Card,
+  Input,
+  Select,
+  Tabs,
+  TabsContent,
+  TabsList,
+  TabsTrigger,
+} from "../../components/ui";
+import { formatExplicitTimestamp } from "../../i18n";
+import { useOrcinusApp } from "../../state/sessionStore";
+
+export type LiveViewTransportKind = "ws-png" | "novnc" | "webrtc";
+
+export interface LiveViewAdapterCallbacks {
+  readonly onPngFrame: (pngBytes: Uint8Array) => void;
+  readonly onTerminalOutput: (sessionId: string, text: string) => void;
+  readonly onConnectionChange: (state: "connecting" | "connected" | "disconnected") => void;
+  readonly onError: (message: string) => void;
+}
+
+export interface LiveViewAdapter {
+  readonly transport: LiveViewTransportKind;
+  connect(): void;
+  disconnect(): void;
+  sendPointer(x: number, y: number, button: number): boolean;
+  sendKey(key: string, pressed: boolean): boolean;
+  sendTerminalInput(sessionId: string, data: number[]): boolean;
+  attachExternalSurface?(container: HTMLElement): () => void;
+}
+
+export interface LiveViewStreamAdapterOptions {
+  readonly sandboxId: string;
+  readonly transport: LiveViewTransportKind;
+  readonly callbacks: LiveViewAdapterCallbacks;
+  readonly webSocketFactory?: WebSocketFactory;
+  /** Rendered beside the chat: use a subordinate heading. */
+  readonly embedded?: boolean;
+}
+
+export type LiveViewStreamAdapterFactory = (
+  options: LiveViewStreamAdapterOptions,
+) => LiveViewAdapter;
+
+export interface LiveViewPanelProps {
+  readonly sandboxId?: string;
+  readonly terminalSessionId?: string;
+  readonly defaultTransport?: LiveViewTransportKind;
+  readonly streamAdapterFactory?: LiveViewStreamAdapterFactory;
+  readonly webSocketFactory?: WebSocketFactory;
+  /** Rendered beside the chat: use a subordinate heading. */
+  readonly embedded?: boolean;
+}
+
+interface ActiveLeaseView {
+  readonly leaseId: string;
+  readonly sandboxId: string;
+  readonly holderSubject: string;
+  readonly expiresAt: string;
+}
+
+const WS_READY_STATE_OPEN = 1;
+const DEFAULT_SANDBOX_ID = "default-sandbox";
+const DEFAULT_TERMINAL_SESSION_ID = "00000000-0000-0000-0000-000000000001";
+const TERMINAL_BUFFER_MAX_CHARS = 32_768;
+
+function resolveWsEndpoint(path: string): string {
+  const normalizedPath = path.startsWith("/") ? path : `/${path}`;
+  if (typeof globalThis.location !== "undefined") {
+    const loc = globalThis.location;
+    const proto = loc.protocol === "https:" ? "wss:" : "ws:";
+    return `${proto}//${loc.host}${normalizedPath}`;
+  }
+  return `ws://127.0.0.1:8080${normalizedPath}`;
+}
+
+function isRecord(value: unknown): value is Record<string, unknown> {
+  return typeof value === "object" && value !== null && !Array.isArray(value);
+}
+
+function parseStreamServerMessage(raw: unknown): StreamServerMessage | null {
+  if (typeof raw !== "string") {
+    return null;
+  }
+  let parsed: unknown;
+  try {
+    parsed = JSON.parse(raw);
+  } catch {
+    return null;
+  }
+  if (!isRecord(parsed) || typeof parsed["type"] !== "string") {
+    return null;
+  }
+  switch (parsed["type"]) {
+    case "pong":
+      return { type: "pong" };
+    case "screen_png": {
+      const png = parsed["png"];
+      if (!Array.isArray(png) || !png.every((n) => typeof n === "number")) {
+        return null;
+      }
+      return { type: "screen_png", png };
+    }
+    case "terminal_output": {
+      const sessionId = parsed["session_id"];
+      const data = parsed["data"];
+      if (
+        typeof sessionId !== "string" ||
+        !Array.isArray(data) ||
+        !data.every((n) => typeof n === "number")
+      ) {
+        return null;
+      }
+      return { type: "terminal_output", session_id: sessionId, data };
+    }
+    case "error": {
+      const message = parsed["message"];
+      if (typeof message !== "string") {
+        return null;
+      }
+      return { type: "error", message };
+    }
+    default:
+      return null;
+  }
+}
+
+function bytesToDataUrl(bytes: Uint8Array): string {
+  if (typeof URL !== "undefined" && typeof URL.createObjectURL === "function") {
+    const copy = new Uint8Array(bytes.byteLength);
+    copy.set(bytes);
+    return URL.createObjectURL(new Blob([copy], { type: "image/png" }));
+  }
+  let binary = "";
+  for (let i = 0; i < bytes.length; i += 1) {
+    binary += String.fromCharCode(bytes[i] ?? 0);
+  }
+  return `data:image/png;base64,${btoa(binary)}`;
+}
+
+function extractContestedHolder(errorMessage: string): string {
+  const controlledMatch = /controlled by\s+([^\s.,()]+)/i.exec(errorMessage);
+  if (controlledMatch?.[1]) {
+    return controlledMatch[1];
+  }
+  const heldMatch = /held by\s+([^\s.,()]+)/i.exec(errorMessage);
+  if (heldMatch?.[1]) {
+    return heldMatch[1];
+  }
+  return errorMessage;
+}
+
+export function createDefaultLiveViewAdapter({
+  sandboxId,
+  transport,
+  callbacks,
+  webSocketFactory,
+}: LiveViewStreamAdapterOptions): LiveViewAdapter {
+  const factory: WebSocketFactory =
+    webSocketFactory ?? ((url: string) => new WebSocket(url) as unknown as WebSocketLike);
+  const decoder = new TextDecoder();
+
+  let streamSocket: WebSocketLike | null = null;
+  let terminalSocket: WebSocketLike | null = null;
+
+  const sendOnSocket = (sock: WebSocketLike | null, msg: StreamClientMessage): boolean => {
+    if (!sock || sock.readyState !== WS_READY_STATE_OPEN) {
+      return false;
+    }
+    try {
+      sock.send(JSON.stringify(msg));
+      return true;
+    } catch {
+      return false;
+    }
+  };
+
+  const handleServerData = (raw: unknown): void => {
+    const msg = parseStreamServerMessage(raw);
+    if (!msg) {
+      if (typeof raw === "string") {
+        callbacks.onTerminalOutput(DEFAULT_TERMINAL_SESSION_ID, raw);
+      }
+      return;
+    }
+    switch (msg.type) {
+      case "screen_png":
+        callbacks.onPngFrame(Uint8Array.from(msg.png));
+        break;
+      case "terminal_output":
+        callbacks.onTerminalOutput(msg.session_id, decoder.decode(Uint8Array.from(msg.data)));
+        break;
+      case "error":
+        callbacks.onError(msg.message);
+        break;
+      case "pong":
+        break;
+    }
+  };
+
+  return {
+    transport,
+    connect(): void {
+      callbacks.onConnectionChange("connecting");
+      const encodedId = encodeURIComponent(sandboxId);
+      const streamUrl = resolveWsEndpoint(`/v1/sandboxes/${encodedId}/stream`);
+      const terminalUrl = resolveWsEndpoint(`/v1/sandboxes/${encodedId}/terminal`);
+
+      const sSock = factory(streamUrl);
+      streamSocket = sSock;
+      sSock.onopen = () => {
+        if (streamSocket === sSock) {
+          callbacks.onConnectionChange("connected");
+        }
+      };
+      sSock.onmessage = (evt) => {
+        if (streamSocket === sSock) {
+          handleServerData(evt.data);
+        }
+      };
+      sSock.onerror = () => {
+        if (streamSocket === sSock) {
+          callbacks.onError("Live view stream socket error");
+        }
+      };
+      sSock.onclose = () => {
+        if (streamSocket === sSock) {
+          streamSocket = null;
+          callbacks.onConnectionChange("disconnected");
+        }
+      };
+
+      const tSock = factory(terminalUrl);
+      terminalSocket = tSock;
+      tSock.onmessage = (evt) => {
+        if (terminalSocket === tSock) {
+          handleServerData(evt.data);
+        }
+      };
+      tSock.onerror = () => {
+        if (terminalSocket === tSock) {
+          callbacks.onError("Sandbox terminal socket error");
+        }
+      };
+      tSock.onclose = () => {
+        if (terminalSocket === tSock) {
+          terminalSocket = null;
+        }
+      };
+    },
+    disconnect(): void {
+      if (streamSocket) {
+        sendOnSocket(streamSocket, { type: "close" });
+        streamSocket.close(1000, "client_disconnect");
+        streamSocket = null;
+      }
+      if (terminalSocket) {
+        sendOnSocket(terminalSocket, { type: "close" });
+        terminalSocket.close(1000, "client_disconnect");
+        terminalSocket = null;
+      }
+      callbacks.onConnectionChange("disconnected");
+    },
+    sendPointer(x: number, y: number, button: number): boolean {
+      return sendOnSocket(streamSocket, { type: "pointer", x, y, button });
+    },
+    sendKey(key: string, pressed: boolean): boolean {
+      return sendOnSocket(streamSocket, { type: "key", key, pressed });
+    },
+    sendTerminalInput(sessionId: string, data: number[]): boolean {
+      if (sendOnSocket(terminalSocket, { type: "terminal_input", session_id: sessionId, data })) {
+        return true;
+      }
+      return sendOnSocket(streamSocket, { type: "terminal_input", session_id: sessionId, data });
+    },
+  };
+}
+
+export function LiveViewPanel({
+  sandboxId: initialSandboxId,
+  terminalSessionId = DEFAULT_TERMINAL_SESSION_ID,
+  defaultTransport = "ws-png",
+  streamAdapterFactory,
+  webSocketFactory,
+  embedded = false,
+}: LiveViewPanelProps): React.ReactElement {
+  const intl = useIntl();
+  const Heading = embedded ? "h2" : "h1";
+  const { api, ws, session, timeZone } = useOrcinusApp();
+
+  const [sandboxId, setSandboxId] = React.useState<string>(initialSandboxId ?? DEFAULT_SANDBOX_ID);
+  const [transport, setTransport] = React.useState<LiveViewTransportKind>(defaultTransport);
+  const [connectionState, setConnectionState] = React.useState<
+    "connecting" | "connected" | "disconnected"
+  >("disconnected");
+
+  const [lease, setLease] = React.useState<ActiveLeaseView | null>(null);
+  const [contestedBy, setContestedBy] = React.useState<string | null>(null);
+  const [leaseExpiredNotice, setLeaseExpiredNotice] = React.useState<boolean>(false);
+  const [leaseError, setLeaseError] = React.useState<string | null>(null);
+  const [isLeasePending, setIsLeasePending] = React.useState<boolean>(false);
+  const [nowMs, setNowMs] = React.useState<number>(() => Date.now());
+
+  const [frameSrc, setFrameSrc] = React.useState<string | null>(null);
+  const previousObjectUrlRef = React.useRef<string | null>(null);
+  const externalSurfaceRef = React.useRef<HTMLDivElement | null>(null);
+  const adapterRef = React.useRef<LiveViewAdapter | null>(null);
+
+  const [terminalBuffer, setTerminalBuffer] = React.useState<string>("");
+  const [terminalCommand, setTerminalCommand] = React.useState<string>("");
+
+  React.useEffect(() => {
+    if (initialSandboxId !== undefined) {
+      setSandboxId(initialSandboxId);
+    }
+  }, [initialSandboxId]);
+
+  // Lease expiry timer & countdown tick
+  React.useEffect(() => {
+    if (!lease) {
+      return;
+    }
+    setNowMs(Date.now());
+    const interval = setInterval(() => {
+      setNowMs(Date.now());
+    }, 500);
+    return () => {
+      clearInterval(interval);
+    };
+  }, [lease]);
+
+  const expiresAtMs = lease ? Date.parse(lease.expiresAt) : Number.NaN;
+  const isUnexpired = lease !== null && Number.isFinite(expiresAtMs) && expiresAtMs > nowMs;
+  const isHeldByCurrentUser =
+    lease !== null && (session?.subject_id ? lease.holderSubject === session.subject_id : true);
+  const hasActiveLease = isUnexpired && isHeldByCurrentUser && contestedBy === null;
+
+  const hasActiveLeaseRef = React.useRef<boolean>(hasActiveLease);
+  hasActiveLeaseRef.current = hasActiveLease;
+
+  // Automatically disable input capture when lease expires
+  React.useEffect(() => {
+    if (lease && isHeldByCurrentUser && !isUnexpired) {
+      setLease(null);
+      setLeaseExpiredNotice(true);
+    }
+  }, [isHeldByCurrentUser, isUnexpired, lease]);
+
+  // Listen to WS lease_state updates
+  React.useEffect(() => {
+    return ws.onFrame((frame) => {
+      if (!("lease_state" in frame)) {
+        return;
+      }
+      const ls = frame.lease_state;
+      if (ls.sandbox_id !== sandboxId) {
+        return;
+      }
+      if (ls.lease_id === null) {
+        setLease(null);
+        setContestedBy(null);
+        return;
+      }
+      const currentSubject = session?.subject_id;
+      if (currentSubject && ls.holder_subject && ls.holder_subject !== currentSubject) {
+        setLease(null);
+        setContestedBy(ls.holder_subject);
+        return;
+      }
+      if (ls.expires_at) {
+        setContestedBy(null);
+        setLeaseExpiredNotice(false);
+        setLease({
+          leaseId: ls.lease_id,
+          sandboxId: ls.sandbox_id,
+          holderSubject: ls.holder_subject ?? currentSubject ?? "operator",
+          expiresAt: ls.expires_at,
+        });
+      }
+    });
+  }, [sandboxId, session?.subject_id, ws]);
+
+  // Connect LiveView + Terminal adapter
+  React.useEffect(() => {
+    const callbacks: LiveViewAdapterCallbacks = {
+      onPngFrame(pngBytes: Uint8Array) {
+        const nextUrl = bytesToDataUrl(pngBytes);
+        if (
+          previousObjectUrlRef.current &&
+          previousObjectUrlRef.current.startsWith("blob:") &&
+          typeof URL !== "undefined" &&
+          typeof URL.revokeObjectURL === "function"
+        ) {
+          URL.revokeObjectURL(previousObjectUrlRef.current);
+        }
+        previousObjectUrlRef.current = nextUrl;
+        setFrameSrc(nextUrl);
+      },
+      onTerminalOutput(_sid: string, text: string) {
+        setTerminalBuffer((prev) => {
+          const combined = prev + text;
+          return combined.length > TERMINAL_BUFFER_MAX_CHARS
+            ? combined.slice(combined.length - TERMINAL_BUFFER_MAX_CHARS)
+            : combined;
+        });
+      },
+      onConnectionChange(state) {
+        setConnectionState(state);
+      },
+      onError(message) {
+        setLeaseError(message);
+      },
+    };
+
+    const adapter = streamAdapterFactory
+      ? streamAdapterFactory({
+          sandboxId,
+          transport,
+          callbacks,
+          ...(webSocketFactory ? { webSocketFactory } : {}),
+        })
+      : createDefaultLiveViewAdapter({
+          sandboxId,
+          transport,
+          callbacks,
+          ...(webSocketFactory ? { webSocketFactory } : {}),
+        });
+
+    adapterRef.current = adapter;
+    adapter.connect();
+
+    let detachExternal: (() => void) | undefined;
+    if (adapter.attachExternalSurface && externalSurfaceRef.current) {
+      detachExternal = adapter.attachExternalSurface(externalSurfaceRef.current);
+    }
+
+    return () => {
+      detachExternal?.();
+      adapter.disconnect();
+      adapterRef.current = null;
+      if (
+        previousObjectUrlRef.current &&
+        previousObjectUrlRef.current.startsWith("blob:") &&
+        typeof URL !== "undefined" &&
+        typeof URL.revokeObjectURL === "function"
+      ) {
+        URL.revokeObjectURL(previousObjectUrlRef.current);
+        previousObjectUrlRef.current = null;
+      }
+    };
+  }, [sandboxId, streamAdapterFactory, transport, webSocketFactory]);
+
+  const handleTakeControl = async (): Promise<void> => {
+    setIsLeasePending(true);
+    setLeaseError(null);
+    setLeaseExpiredNotice(false);
+    try {
+      const record = await api.acquireLease(sandboxId);
+      const currentSubject = session?.subject_id;
+      if (currentSubject && record.holder_subject !== currentSubject) {
+        setLease(null);
+        setContestedBy(record.holder_subject);
+        return;
+      }
+      setContestedBy(null);
+      setLease({
+        leaseId: record.id,
+        sandboxId: record.sandbox_id,
+        holderSubject: record.holder_subject,
+        expiresAt: record.expires_at,
+      });
+    } catch (err: unknown) {
+      if (err instanceof ApiError && err.status === 409) {
+        const holder = extractContestedHolder(err.message);
+        setLease(null);
+        setContestedBy(holder);
+        setLeaseError(err.message);
+      } else {
+        setLeaseError(err instanceof Error ? err.message : "Failed to acquire control lease");
+      }
+    } finally {
+      setIsLeasePending(false);
+    }
+  };
+
+  const handleHandBack = async (): Promise<void> => {
+    if (!lease) {
+      return;
+    }
+    setIsLeasePending(true);
+    setLeaseError(null);
+    try {
+      await api.releaseLease(sandboxId, lease.leaseId);
+      setLease(null);
+      setContestedBy(null);
+      setLeaseExpiredNotice(false);
+    } catch (err: unknown) {
+      setLeaseError(err instanceof Error ? err.message : "Failed to release control lease");
+    } finally {
+      setIsLeasePending(false);
+    }
+  };
+
+  const handleCanvasMouseDown = (event: React.MouseEvent<HTMLDivElement>): void => {
+    if (!hasActiveLeaseRef.current) {
+      return;
+    }
+    const rect = event.currentTarget.getBoundingClientRect();
+    const x = Math.max(0, Math.round(event.clientX - rect.left));
+    const y = Math.max(0, Math.round(event.clientY - rect.top));
+    adapterRef.current?.sendPointer(x, y, event.button);
+  };
+
+  const handleCanvasKeyDown = (event: React.KeyboardEvent<HTMLDivElement>): void => {
+    if (!hasActiveLeaseRef.current) {
+      return;
+    }
+    adapterRef.current?.sendKey(event.key, true);
+  };
+
+  const handleCanvasKeyUp = (event: React.KeyboardEvent<HTMLDivElement>): void => {
+    if (!hasActiveLeaseRef.current) {
+      return;
+    }
+    adapterRef.current?.sendKey(event.key, false);
+  };
+
+  const handleSendTerminalCommand = (event: React.SubmitEvent<HTMLFormElement>): void => {
+    event.preventDefault();
+    if (!hasActiveLeaseRef.current) {
+      return;
+    }
+    if (terminalCommand.trim().length === 0) {
+      return;
+    }
+    const payload = terminalCommand.endsWith("\n") ? terminalCommand : `${terminalCommand}\n`;
+    const encoded = Array.from(new TextEncoder().encode(payload));
+    adapterRef.current?.sendTerminalInput(terminalSessionId, encoded);
+    setTerminalCommand("");
+  };
+
+  const remainingSeconds =
+    hasActiveLease && Number.isFinite(expiresAtMs)
+      ? Math.max(0, Math.ceil((expiresAtMs - nowMs) / 1000))
+      : 0;
+
+  const activeLease = hasActiveLease ? lease : null;
+
+  let bannerMessage: string;
+  if (contestedBy !== null) {
+    bannerMessage = intl.formatMessage(
+      {
+        id: "liveview.controlledByContested",
+        defaultMessage: "Controlled by {holderSubject} (contested)",
+      },
+      { holderSubject: contestedBy },
+    );
+  } else if (activeLease !== null) {
+    const formattedExpiry = formatExplicitTimestamp(activeLease.expiresAt, timeZone);
+    bannerMessage = intl.formatMessage(
+      {
+        id: "liveview.holdingControlUntil",
+        defaultMessage: "You hold control until {expiresAt} ({remainingSeconds}s remaining)",
+      },
+      { expiresAt: formattedExpiry, remainingSeconds },
+    );
+  } else {
+    bannerMessage = intl.formatMessage({
+      id: "liveview.viewOnlyMode",
+      defaultMessage: "View-only mode",
+    });
+  }
+
+  return (
+    <div className="stack">
+      <header className="cluster" style={{ justifyContent: "space-between" }}>
+        <div className="cluster">
+          <Heading style={{ margin: 0, fontSize: embedded ? "var(--text-lg)" : "var(--text-2xl)" }}>
+            <FormattedMessage id="liveview.title" defaultMessage="Live View" />
+          </Heading>
+          <Badge variant={connectionState === "connected" ? "success" : "neutral"}>
+            {connectionState}
+          </Badge>
+        </div>
+        {embedded ? null : (
+          <div className="cluster">
+            <Select
+              label={intl.formatMessage({
+                id: "liveview.transportLabel",
+                defaultMessage: "Stream transport",
+              })}
+              hideLabel
+              value={transport}
+              onValueChange={(val) => {
+                if (val === "ws-png" || val === "novnc" || val === "webrtc") {
+                  setTransport(val);
+                }
+              }}
+              options={[
+                { value: "ws-png", label: "WebSocket PNG" },
+                { value: "novnc", label: "noVNC" },
+                { value: "webrtc", label: "WebRTC" },
+              ]}
+            />
+          </div>
+        )}
+      </header>
+
+      <Banner
+        variant="control"
+        role="status"
+        title={bannerMessage}
+        actions={
+          hasActiveLease ? (
+            <Button
+              variant="secondary"
+              size="sm"
+              disabled={isLeasePending}
+              onClick={() => void handleHandBack()}
+            >
+              <FormattedMessage id="liveview.handBackShort" defaultMessage="Hand back" />
+            </Button>
+          ) : (
+            <Button
+              variant="primary"
+              size="sm"
+              disabled={isLeasePending}
+              onClick={() => void handleTakeControl()}
+            >
+              <FormattedMessage id="liveview.takeControl" defaultMessage="Take control" />
+            </Button>
+          )
+        }
+      >
+        {hasActiveLease ? (
+          <FormattedMessage
+            id="liveview.inputCaptured"
+            defaultMessage="Keyboard and pointer input captured (active lease)."
+          />
+        ) : leaseExpiredNotice ? (
+          <FormattedMessage
+            id="liveview.leaseExpired"
+            defaultMessage="Control lease expired. Input capture disabled."
+          />
+        ) : (
+          <FormattedMessage
+            id="liveview.inputBlockedNoLease"
+            defaultMessage="Read-only view. Take control to send keyboard or pointer input."
+          />
+        )}
+      </Banner>
+
+      {leaseError ? (
+        <Banner variant="danger" role="alert">
+          {leaseError}
+        </Banner>
+      ) : null}
+
+      <Tabs defaultValue="screen">
+        <TabsList>
+          <TabsTrigger value="screen">
+            <FormattedMessage id="liveview.screenTab" defaultMessage="Screen" />
+          </TabsTrigger>
+          <TabsTrigger value="terminal">
+            <FormattedMessage id="liveview.terminalTab" defaultMessage="Terminal" />
+          </TabsTrigger>
+        </TabsList>
+
+        <TabsContent value="screen">
+          <Card
+            title={intl.formatMessage(
+              {
+                id: "liveview.sandboxLabel",
+                defaultMessage: "Sandbox {sandboxId}",
+              },
+              { sandboxId },
+            )}
+          >
+            <div
+              ref={externalSurfaceRef}
+              data-testid="liveview-surface"
+              role="button"
+              aria-label={intl.formatMessage({
+                id: "liveview.surfaceAriaLabel",
+                defaultMessage: "Sandbox live screen",
+              })}
+              aria-disabled={!hasActiveLease}
+              tabIndex={hasActiveLease ? 0 : -1}
+              onMouseDown={handleCanvasMouseDown}
+              onKeyDown={handleCanvasKeyDown}
+              onKeyUp={handleCanvasKeyUp}
+              style={{
+                minHeight: "20rem",
+                borderRadius: "var(--radius-md)",
+                border: hasActiveLease
+                  ? "2px solid var(--status-control-border)"
+                  : "1px solid var(--border-subtle)",
+                backgroundColor: "var(--bg-canvas)",
+                display: "flex",
+                alignItems: "center",
+                justifyContent: "center",
+                overflow: "hidden",
+                cursor: hasActiveLease ? "crosshair" : "not-allowed",
+              }}
+            >
+              {frameSrc ? (
+                <img
+                  src={frameSrc}
+                  alt={intl.formatMessage({
+                    id: "liveview.screenFrameAlt",
+                    defaultMessage: "Live sandbox display frame",
+                  })}
+                  style={{ maxWidth: "100%", height: "auto", display: "block" }}
+                />
+              ) : (
+                <p style={{ color: "var(--text-secondary)", margin: "var(--space-4)" }}>
+                  <FormattedMessage
+                    id="liveview.awaitingFrame"
+                    defaultMessage="Awaiting live display frames ({transport})..."
+                    values={{ transport }}
+                  />
+                </p>
+              )}
+            </div>
+          </Card>
+        </TabsContent>
+
+        <TabsContent value="terminal">
+          <Card
+            title={intl.formatMessage({
+              id: "liveview.terminalTab",
+              defaultMessage: "Terminal",
+            })}
+          >
+            <pre
+              role="log"
+              aria-live="polite"
+              aria-label={intl.formatMessage({
+                id: "liveview.terminalOutputLabel",
+                defaultMessage: "Terminal output",
+              })}
+              style={{
+                minHeight: "16rem",
+                maxHeight: "24rem",
+                overflowY: "auto",
+                padding: "var(--space-3)",
+                margin: "0 0 var(--space-3)",
+                borderRadius: "var(--radius-md)",
+                border: "1px solid var(--border-subtle)",
+                backgroundColor: "var(--bg-subtle)",
+                fontFamily: "var(--font-mono)",
+                fontSize: "var(--text-xs)",
+                whiteSpace: "pre-wrap",
+              }}
+            >
+              {terminalBuffer ||
+                intl.formatMessage({
+                  id: "liveview.terminalEmpty",
+                  defaultMessage: "No terminal output yet.",
+                })}
+            </pre>
+
+            <form className="stack" onSubmit={handleSendTerminalCommand}>
+              <Input
+                label={intl.formatMessage({
+                  id: "liveview.terminalCommandLabel",
+                  defaultMessage: "Terminal command",
+                })}
+                value={terminalCommand}
+                onChange={(e) => {
+                  setTerminalCommand(e.target.value);
+                }}
+                disabled={!hasActiveLease}
+                placeholder={
+                  hasActiveLease
+                    ? intl.formatMessage({
+                        id: "liveview.terminalCommandPlaceholder",
+                        defaultMessage: "Enter command to run in sandbox...",
+                      })
+                    : intl.formatMessage({
+                        id: "liveview.terminalLockedPlaceholder",
+                        defaultMessage: "Take control to enable terminal input",
+                      })
+                }
+              />
+              <div className="cluster" style={{ justifyContent: "flex-end" }}>
+                <Button
+                  type="submit"
+                  variant="primary"
+                  disabled={!hasActiveLease || terminalCommand.trim().length === 0}
+                >
+                  <FormattedMessage id="liveview.sendCommand" defaultMessage="Send command" />
+                </Button>
+              </div>
+            </form>
+          </Card>
+        </TabsContent>
+      </Tabs>
+    </div>
+  );
+}

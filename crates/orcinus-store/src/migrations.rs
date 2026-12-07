@@ -3,7 +3,7 @@ use sha2::{Digest, Sha256};
 use crate::error::StoreError;
 
 /// Highest schema migration version understood by this binary.
-pub const MAX_SCHEMA_VERSION: u32 = 3;
+pub const MAX_SCHEMA_VERSION: u32 = 4;
 
 /// Embedded forward-only SQL migration for both Postgres and SQLite.
 #[derive(Debug, Clone, Copy)]
@@ -14,7 +14,7 @@ pub struct Migration {
     pub sqlite_sql: &'static str,
 }
 
-static MIGRATIONS: [Migration; 3] = [
+static MIGRATIONS: [Migration; 4] = [
     Migration {
         version: 1,
         name: "001_privacy_audit",
@@ -32,6 +32,12 @@ static MIGRATIONS: [Migration; 3] = [
         name: "003_vault_policy_approvals",
         pg_sql: include_str!("schema/pg/003_vault_policy_approvals.sql"),
         sqlite_sql: include_str!("schema/sqlite/003_vault_policy_approvals.sql"),
+    },
+    Migration {
+        version: 4,
+        name: "005_connectors",
+        pg_sql: include_str!("schema/pg/005_connectors.sql"),
+        sqlite_sql: include_str!("schema/sqlite/005_connectors.sql"),
     },
 ];
 
@@ -92,25 +98,34 @@ mod tests {
 
     #[test]
     fn pending_migrations_validates_versions_and_checksums() {
-        assert_eq!(migrations().len(), 3);
+        assert_eq!(migrations().len(), 4);
         let p_pg = pending_migrations(&[], true).unwrap();
-        assert_eq!(p_pg.len(), 3);
+        assert_eq!(p_pg.len(), 4);
         let p_sq = pending_migrations(&[], false).unwrap();
-        assert_eq!(p_sq.len(), 3);
+        assert_eq!(p_sq.len(), 4);
 
         let sum_pg = migration_checksum(migrations()[0].pg_sql).to_vec();
         let sum_pg_2 = migration_checksum(migrations()[1].pg_sql).to_vec();
         let sum_pg_3 = migration_checksum(migrations()[2].pg_sql).to_vec();
+        let sum_pg_4 = migration_checksum(migrations()[3].pg_sql).to_vec();
         assert_eq!(
             pending_migrations(&[(1, sum_pg.clone())], true)
                 .unwrap()
                 .len(),
-            2
+            3
         );
         assert!(
-            pending_migrations(&[(1, sum_pg), (2, sum_pg_2), (3, sum_pg_3)], true)
-                .unwrap()
-                .is_empty()
+            pending_migrations(
+                &[
+                    (1, sum_pg),
+                    (2, sum_pg_2),
+                    (3, sum_pg_3),
+                    (4, sum_pg_4),
+                ],
+                true
+            )
+            .unwrap()
+            .is_empty()
         );
 
         let too_new = pending_migrations(&[(MAX_SCHEMA_VERSION + 1, vec![0; 32])], true);

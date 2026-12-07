@@ -1,0 +1,56 @@
+[connector]
+id = "granola"
+name = "Granola"
+publisher = "Granola"
+version = "0.1.0"
+category = "batch2"
+visibility = "public"
+
+[transport]
+kind = "remote_mcp"
+endpoint = "https://mcp.granola.ai/mcp"
+
+[auth]
+kind = "oauth2_pkce"
+scopes = ["notes:read", "notes:write"]
+authorization_url = "https://mcp.granola.ai/oauth/authorize"
+token_url = "https://mcp.granola.ai/oauth/token"
+resource_metadata_url = "https://mcp.granola.ai/.well-known/oauth-protected-resource"
+cimd_supported = true
+byo_oauth_supported = false
+
+[egress]
+domains = ["mcp.granola.ai", "api.granola.ai"]
+
+[permissions]
+scopes = ["notes:read", "notes:write"]
+data_access = "read_write"
+requires_user_approval_for_writes = true
+
+[[tool]]
+name = "list_meetings"
+description = "List recent meetings recorded in Granola."
+risk_class = "read"
+idempotent = true
+read_only_hint = true
+
+[[tool]]
+name = "get_meeting_notes"
+description = "Retrieve structured notes for a Granola meeting."
+risk_class = "read"
+idempotent = true
+read_only_hint = true
+
+[[tool]]
+name = "search_transcripts"
+description = "Search meeting transcripts in Granola."
+risk_class = "read"
+idempotent = true
+read_only_hint = true
+
+[[tool]]
+name = "create_meeting_note"
+description = "Create or append a meeting note in Granola."
+risk_class = "external_write"
+idempotent = false
+read_only_hint = false

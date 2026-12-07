@@ -1,0 +1,8 @@
+dist
+coverage
+storybook-static
+playwright-report
+test-results
+node_modules
+src/api/generated
+pnpm-lock.yaml

@@ -1,0 +1,56 @@
+[connector]
+id = "canva"
+name = "Canva"
+publisher = "Canva"
+version = "0.1.0"
+category = "batch2"
+visibility = "public"
+
+[transport]
+kind = "remote_mcp"
+endpoint = "https://api.canva.com/connect/v1/mcp"
+
+[auth]
+kind = "oauth2_pkce"
+scopes = ["design:content:read", "design:content:write", "asset:read"]
+authorization_url = "https://www.canva.com/api/oauth/authorize"
+token_url = "https://api.canva.com/rest/v1/oauth/token"
+resource_metadata_url = "https://api.canva.com/.well-known/oauth-protected-resource"
+cimd_supported = true
+byo_oauth_supported = true
+
+[egress]
+domains = ["api.canva.com", "www.canva.com"]
+
+[permissions]
+scopes = ["design:content:read", "design:content:write", "asset:read"]
+data_access = "read_write"
+requires_user_approval_for_writes = true
+
+[[tool]]
+name = "list_designs"
+description = "List Canva designs accessible to the connected user."
+risk_class = "read"
+idempotent = true
+read_only_hint = true
+
+[[tool]]
+name = "get_design"
+description = "Retrieve metadata for a Canva design."
+risk_class = "read"
+idempotent = true
+read_only_hint = true
+
+[[tool]]
+name = "create_design"
+description = "Create a new Canva design from a template or dimensions."
+risk_class = "external_write"
+idempotent = false
+read_only_hint = false
+
+[[tool]]
+name = "export_design"
+description = "Start an export job for a Canva design."
+risk_class = "external_write"
+idempotent = false
+read_only_hint = false

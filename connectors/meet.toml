@@ -1,0 +1,61 @@
+[connector]
+id = "meet"
+name = "Google Meet"
+publisher = "OrcinusBot"
+version = "0.1.0"
+category = "first_party"
+visibility = "first_party"
+
+[transport]
+kind = "oauth_api"
+endpoint = "https://meet.googleapis.com/v2"
+
+[auth]
+kind = "oauth2_pkce"
+scopes = [
+  "https://www.googleapis.com/auth/meetings.space.readonly",
+  "https://www.googleapis.com/auth/meetings.space.created",
+]
+authorization_url = "https://accounts.google.com/o/oauth2/v2/auth"
+token_url = "https://oauth2.googleapis.com/token"
+cimd_supported = false
+byo_oauth_supported = true
+
+[egress]
+domains = ["meet.googleapis.com", "accounts.google.com", "oauth2.googleapis.com"]
+
+[permissions]
+scopes = [
+  "https://www.googleapis.com/auth/meetings.space.readonly",
+  "https://www.googleapis.com/auth/meetings.space.created",
+]
+data_access = "read_write"
+requires_user_approval_for_writes = true
+
+[[tool]]
+name = "get_space"
+description = "Retrieve metadata for a Google Meet space."
+risk_class = "read"
+idempotent = true
+read_only_hint = true
+
+[[tool]]
+name = "list_conference_records"
+description = "List past Google Meet conference records."
+risk_class = "read"
+idempotent = true
+read_only_hint = true
+
+[[tool]]
+name = "get_transcript"
+description = "Read transcript entries for a Google Meet conference."
+risk_class = "read"
+idempotent = true
+read_only_hint = true
+
+[[tool]]
+name = "create_space"
+description = "Create a new Google Meet space."
+risk_class = "external_write"
+idempotent = false
+read_only_hint = false

@@ -1,0 +1,367 @@
+import type * as React from "react";
+import { act, fireEvent, render, screen, waitFor } from "@testing-library/react";
+import userEvent from "@testing-library/user-event";
+import axe from "axe-core";
+import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
+import { ApiError, createApiClient, type OrcinusApiClient } from "../../api/client";
+import type { ControlLeaseRecord, UiSession } from "../../api/types";
+import { OrcinusWsClient, type WebSocketLike } from "../../api/wsClient";
+import { OrcinusAppProvider } from "../../state/sessionStore";
+import { LiveViewPanel, type LiveViewAdapter } from "./LiveViewPanel";
+
+class MockWebSocket implements WebSocketLike {
+  readyState = 0;
+  readonly sent: string[] = [];
+  onopen: ((event: unknown) => void) | null = null;
+  onclose: ((event: unknown) => void) | null = null;
+  onerror: ((event: unknown) => void) | null = null;
+  onmessage: ((event: { data: unknown }) => void) | null = null;
+
+  constructor(readonly url: string) {}
+
+  send(data: string): void {
+    this.sent.push(data);
+  }
+
+  close(): void {
+    this.readyState = 3;
+    this.onclose?.({});
+  }
+
+  simulateOpen(): void {
+    this.readyState = 1;
+    this.onopen?.({});
+  }
+
+  simulateMessage(payload: unknown): void {
+    this.onmessage?.({
+      data: typeof payload === "string" ? payload : JSON.stringify(payload),
+    });
+  }
+}
+
+const TEST_SESSION: UiSession = {
+  authenticated: true,
+  edition: "local",
+  subject_id: "user-owner-1",
+  org_id: "org-1",
+  display_name: "Owner",
+  roles: ["owner"],
+  device_id: "device-1",
+  device_bound: true,
+  csrf_token: "csrf-test",
+  expires_at: "2030-01-01T00:00:00Z",
+};
+
+function createHarness(): {
+  api: OrcinusApiClient;
+  ws: OrcinusWsClient;
+  wsSockets: MockWebSocket[];
+  streamSockets: MockWebSocket[];
+} {
+  const wsSockets: MockWebSocket[] = [];
+  const streamSockets: MockWebSocket[] = [];
+
+  const ws = new OrcinusWsClient({
+    url: "wss://orcinus.local/v1/ws",
+    baseDelayMs: 50,
+    maxDelayMs: 200,
+    jitterFactor: 0,
+    webSocketFactory: (url) => {
+      const sock = new MockWebSocket(url);
+      wsSockets.push(sock);
+      return sock;
+    },
+  });
+
+  const api = createApiClient({
+    fetchImpl: () => Promise.resolve(new Response("{}", { status: 200 })),
+  });
+
+  return { api, ws, wsSockets, streamSockets };
+}
+
+describe("LiveViewPanel", () => {
+  beforeEach(() => {
+    vi.restoreAllMocks();
+  });
+
+  afterEach(() => {
+    vi.useRealTimers();
+    vi.restoreAllMocks();
+  });
+
+  it("renders with zero required props, defaults to View-only mode, and passes axe accessibility checks", async () => {
+    const harness = createHarness();
+    const { container } = render(
+      <OrcinusAppProvider
+        apiClient={harness.api}
+        wsClient={harness.ws}
+        initialSession={TEST_SESSION}
+        initialPolicyLock={null}
+      >
+        <main id="main-content">
+          <LiveViewPanel />
+        </main>
+      </OrcinusAppProvider>,
+    );
+
+    const banner = await screen.findByRole("status");
+    expect(banner).toHaveAttribute("data-variant", "control");
+    expect(banner).toHaveTextContent(/view-only mode/i);
+    expect(screen.getByRole("button", { name: /take control/i })).toBeInTheDocument();
+
+    const axeResults = await axe.run(container);
+    expect(axeResults.violations).toEqual([]);
+  }, 15_000);
+
+  it("strictly gates pointer, key, and terminal input behind an active unexpired lease", async () => {
+    const user = userEvent.setup();
+    const harness = createHarness();
+    const sentPointers: Array<{ x: number; y: number; button: number }> = [];
+    const sentKeys: Array<{ key: string; pressed: boolean }> = [];
+    const sentTerminal: Array<{ sessionId: string; data: number[] }> = [];
+
+    const activeLease: ControlLeaseRecord = {
+      id: "lease-1",
+      org_id: "org-1",
+      sandbox_id: "sbx-1",
+      holder_subject: "user-owner-1",
+      acquired_at: "2026-01-10T10:00:00Z",
+      heartbeat_at: "2026-01-10T10:00:00Z",
+      expires_at: new Date(Date.now() + 60_000).toISOString(),
+      released_at: null,
+      release_reason: null,
+    };
+
+    const acquireLeaseSpy = vi.spyOn(harness.api, "acquireLease").mockResolvedValue(activeLease);
+    const releaseLeaseSpy = vi.spyOn(harness.api, "releaseLease").mockResolvedValue();
+
+    let capturedCallbacks:
+      | Parameters<
+          NonNullable<React.ComponentProps<typeof LiveViewPanel>["streamAdapterFactory"]>
+        >[0]["callbacks"]
+      | null = null;
+
+    render(
+      <OrcinusAppProvider
+        apiClient={harness.api}
+        wsClient={harness.ws}
+        initialSession={TEST_SESSION}
+        initialPolicyLock={null}
+      >
+        <LiveViewPanel
+          sandboxId="sbx-1"
+          streamAdapterFactory={({ callbacks }): LiveViewAdapter => {
+            capturedCallbacks = callbacks;
+            return {
+              transport: "ws-png",
+              connect: () => {
+                callbacks.onConnectionChange("connected");
+              },
+              disconnect: () => {
+                callbacks.onConnectionChange("disconnected");
+              },
+              sendPointer: (x, y, button) => {
+                sentPointers.push({ x, y, button });
+                return true;
+              },
+              sendKey: (key, pressed) => {
+                sentKeys.push({ key, pressed });
+                return true;
+              },
+              sendTerminalInput: (sessionId, data) => {
+                sentTerminal.push({ sessionId, data });
+                return true;
+              },
+            };
+          }}
+        />
+      </OrcinusAppProvider>,
+    );
+
+    // Deliver PNG frame and terminal output
+    act(() => {
+      capturedCallbacks?.onPngFrame(new Uint8Array([137, 80, 78, 71]));
+      capturedCallbacks?.onTerminalOutput("term-1", "orcinus@sandbox:~$ ");
+    });
+
+    const canvas = screen.getByTestId("liveview-surface");
+    // View-only mode MUST NOT capture or send pointer/key frames
+    fireEvent.mouseDown(canvas, { clientX: 40, clientY: 60, button: 0 });
+    fireEvent.keyDown(canvas, { key: "Enter" });
+    expect(sentPointers).toHaveLength(0);
+    expect(sentKeys).toHaveLength(0);
+
+    // Switch to Terminal tab -> terminal input must be disabled in view-only mode
+    await user.click(screen.getByRole("tab", { name: /terminal/i }));
+    expect(screen.getByText(/orcinus@sandbox:~\$/)).toBeInTheDocument();
+    const termInput = screen.getByLabelText(/terminal command/i);
+    expect(termInput).toBeDisabled();
+    expect(sentTerminal).toHaveLength(0);
+
+    // Switch back to Screen and Take control
+    await user.click(screen.getByRole("tab", { name: /screen/i }));
+    await user.click(screen.getByRole("button", { name: /take control/i }));
+
+    expect(acquireLeaseSpy).toHaveBeenCalledWith("sbx-1");
+    await waitFor(() => {
+      expect(screen.getByText(/you hold control until/i)).toBeInTheDocument();
+    });
+    expect(screen.getByText(/UTC/)).toBeInTheDocument();
+
+    // Now pointer and key events ARE sent
+    const activeCanvas = screen.getByTestId("liveview-surface");
+    fireEvent.mouseDown(activeCanvas, { clientX: 120, clientY: 80, button: 0 });
+    fireEvent.keyDown(activeCanvas, { key: "a" });
+    expect(sentPointers).toHaveLength(1);
+    expect(sentKeys).toEqual([{ key: "a", pressed: true }]);
+
+    // Terminal input is now enabled and sends terminal_input
+    await user.click(screen.getByRole("tab", { name: /terminal/i }));
+    const activeTermInput = screen.getByLabelText(/terminal command/i);
+    expect(activeTermInput).toBeEnabled();
+    await user.type(activeTermInput, "ls -la");
+    await user.click(screen.getByRole("button", { name: /send command/i }));
+    expect(sentTerminal).toHaveLength(1);
+
+    // Hand back control
+    await user.click(screen.getByRole("button", { name: /hand back/i }));
+    expect(releaseLeaseSpy).toHaveBeenCalledWith("sbx-1", "lease-1");
+    await waitFor(() => {
+      expect(screen.getByText(/view-only mode/i)).toBeInTheDocument();
+    });
+    expect(screen.getByLabelText(/terminal command/i)).toBeDisabled();
+  }, 15_000);
+
+  it("handles 409 Conflict contested lease gracefully with error banner and disabled input", async () => {
+    const user = userEvent.setup();
+    const harness = createHarness();
+    const sentTerminal: number[][] = [];
+
+    vi.spyOn(harness.api, "acquireLease").mockRejectedValue(
+      new ApiError(409, "Controlled by user-bob", "LEASE_CONFLICT"),
+    );
+
+    render(
+      <OrcinusAppProvider
+        apiClient={harness.api}
+        wsClient={harness.ws}
+        initialSession={TEST_SESSION}
+        initialPolicyLock={null}
+      >
+        <LiveViewPanel
+          sandboxId="sbx-contested"
+          streamAdapterFactory={({ callbacks }): LiveViewAdapter => ({
+            transport: "novnc",
+            connect: () => {
+              callbacks.onConnectionChange("connected");
+            },
+            disconnect: () => {
+              callbacks.onConnectionChange("disconnected");
+            },
+            sendPointer: () => true,
+            sendKey: () => true,
+            sendTerminalInput: (_sid, data) => {
+              sentTerminal.push(data);
+              return true;
+            },
+            attachExternalSurface: () => () => {},
+          })}
+        />
+      </OrcinusAppProvider>,
+    );
+
+    await user.click(screen.getByRole("button", { name: /take control/i }));
+
+    await waitFor(() => {
+      expect(screen.getByRole("alert")).toHaveTextContent(/user-bob/i);
+    });
+    expect(screen.getByRole("status")).toHaveTextContent(/controlled by user-bob \(contested\)/i);
+
+    await user.click(screen.getByRole("tab", { name: /terminal/i }));
+    expect(screen.getByLabelText(/terminal command/i)).toBeDisabled();
+    expect(sentTerminal).toHaveLength(0);
+  });
+
+  it("automatically disables input capture when lease expires and wires /v1/sandboxes/{id}/stream & /terminal WebSockets", async () => {
+    vi.useFakeTimers({ shouldAdvanceTime: true });
+    const now = Date.now();
+    const harness = createHarness();
+    const createdSockets: MockWebSocket[] = [];
+
+    const expiringLease: ControlLeaseRecord = {
+      id: "lease-expiring",
+      org_id: "org-1",
+      sandbox_id: "sbx-ws",
+      holder_subject: "user-owner-1",
+      acquired_at: new Date(now).toISOString(),
+      heartbeat_at: new Date(now).toISOString(),
+      expires_at: new Date(now + 4000).toISOString(),
+      released_at: null,
+      release_reason: null,
+    };
+    vi.spyOn(harness.api, "acquireLease").mockResolvedValue(expiringLease);
+
+    render(
+      <OrcinusAppProvider
+        apiClient={harness.api}
+        wsClient={harness.ws}
+        initialSession={TEST_SESSION}
+        initialPolicyLock={null}
+      >
+        <LiveViewPanel
+          sandboxId="sbx-ws"
+          webSocketFactory={(url) => {
+            const s = new MockWebSocket(url);
+            createdSockets.push(s);
+            return s;
+          }}
+        />
+      </OrcinusAppProvider>,
+    );
+
+    await waitFor(() => {
+      expect(createdSockets.some((s) => s.url.includes("/v1/sandboxes/sbx-ws/stream"))).toBe(true);
+      expect(createdSockets.some((s) => s.url.includes("/v1/sandboxes/sbx-ws/terminal"))).toBe(
+        true,
+      );
+    });
+
+    const streamSock = createdSockets.find((s) => s.url.includes("/stream"));
+    const termSock = createdSockets.find((s) => s.url.includes("/terminal"));
+    if (!streamSock || !termSock) {
+      throw new Error("Expected both stream and terminal sockets");
+    }
+    act(() => {
+      streamSock.simulateOpen();
+      termSock.simulateOpen();
+      termSock.simulateMessage({
+        type: "terminal_output",
+        session_id: "term-1",
+        data: Array.from(new TextEncoder().encode("ready\n")),
+      });
+    });
+
+    // Acquire lease
+    fireEvent.click(screen.getByRole("button", { name: /take control/i }));
+    await waitFor(() => {
+      expect(screen.getByText(/you hold control until/i)).toBeInTheDocument();
+    });
+
+    // Advance past 4s expiry
+    act(() => {
+      vi.advanceTimersByTime(4500);
+    });
+
+    await waitFor(() => {
+      expect(screen.getByText(/view-only mode/i)).toBeInTheDocument();
+    });
+
+    // Sending key now MUST NOT emit a key frame
+    const surface = screen.getByTestId("liveview-surface");
+    const sentBefore = streamSock.sent.length;
+    fireEvent.keyDown(surface, { key: "x" });
+    expect(streamSock.sent).toHaveLength(sentBefore);
+  });
+});

@@ -18,12 +18,14 @@ use zeroize::Zeroizing;
 pub use error::StoreError;
 pub use models::{
     ApprovalRecord, AuditRow, BotRecord, BotState, BudgetRecord, BudgetReservationRecord,
-    ChainKeyRotationPolicy, ChainReport, ChainStatus, ControlLeaseRecord, DekEnvelopeRecord,
-    ErasureRequestRecord, MediaArtifactRecord, MessageRecord, MessageRole, NewAudit,
-    NewSecretRecord, OrganizationRecord, PolicyRuleRecord, ProviderConnectionRecord,
-    ProviderZdrPolicyRecord, RetentionPolicyRecord, RunRecord, RunState, RunStepRecord,
-    SandboxRecord, SecretGrantRecord, SecretMetadataRecord, SessionRecord, SubjectKeyRecord,
-    TokenMapRecord, UsageRecord,
+    ChainKeyRotationPolicy, ChainReport, ChainStatus, ConnectorBreakerState, ConnectorGrantRecord,
+    ConnectorInstallRecord, ConnectorInstallState, ConnectorListingRecord, ConnectorRateStateRecord,
+    ConnectorReviewStatus, ConnectorToolRiskRecord, ConnectorTrust, ConnectorVisibility,
+    ControlLeaseRecord, DekEnvelopeRecord, ErasureRequestRecord, MediaArtifactRecord,
+    MessageRecord, MessageRole, NewAudit, NewSecretRecord, OrganizationRecord, PolicyRuleRecord,
+    ProviderConnectionRecord, ProviderZdrPolicyRecord, RetentionPolicyRecord, RunRecord, RunState,
+    RunStepRecord, SandboxRecord, SecretGrantRecord, SecretMetadataRecord, SessionRecord,
+    SubjectKeyRecord, TokenMapRecord, TrustRootRecord, UsageRecord,
 };
 
 pub const CORE_CRATE: &str = orcinus_core::CRATE_NAME;
@@ -67,6 +69,9 @@ pub trait OrgScope: Send + Sync {
     fn budgets(&self) -> &dyn BudgetRepo;
     fn erasures(&self) -> &dyn ErasureRepo;
     fn media_artifacts(&self) -> &dyn MediaArtifactRepo;
+    fn connectors_catalog(&self) -> &dyn ConnectorCatalogRepo;
+    fn connector_installs(&self) -> &dyn ConnectorInstallRepo;
+    fn connector_grants(&self) -> &dyn ConnectorGrantRepo;
 }
 
 #[async_trait]
@@ -277,6 +282,10 @@ pub trait SecretRepo: Send + Sync {
         handle: &str,
         bot_id: Uuid,
     ) -> Result<Option<(SecretMetadataRecord, Vec<u8>)>, StoreError>;
+    async fn get_sealed_by_id(
+        &self,
+        id: Uuid,
+    ) -> Result<Option<(SecretMetadataRecord, Vec<u8>)>, StoreError>;
 }
 
 #[async_trait]
@@ -388,4 +397,81 @@ pub trait MediaArtifactRepo: Send + Sync {
         limit: u32,
     ) -> Result<Vec<MediaArtifactRecord>, StoreError>;
     async fn delete_by_ids(&self, ids: &[Uuid]) -> Result<u64, StoreError>;
+}
+
+#[async_trait]
+pub trait ConnectorCatalogRepo: Send + Sync {
+    async fn upsert_listing(&self, record: ConnectorListingRecord) -> Result<(), StoreError>;
+    async fn get_listing(&self, id: Uuid) -> Result<Option<ConnectorListingRecord>, StoreError>;
+    async fn get_listing_by_version(
+        &self,
+        connector_id: &str,
+        version: &str,
+    ) -> Result<Option<ConnectorListingRecord>, StoreError>;
+    async fn list_listings(
+        &self,
+        connector_id: Option<&str>,
+    ) -> Result<Vec<ConnectorListingRecord>, StoreError>;
+    async fn upsert_trust_root(&self, record: TrustRootRecord) -> Result<(), StoreError>;
+    async fn list_trust_roots(&self, include_revoked: bool)
+    -> Result<Vec<TrustRootRecord>, StoreError>;
+    async fn revoke_trust_root(&self, id: Uuid, now: DateTime<Utc>) -> Result<bool, StoreError>;
+}
+
+#[async_trait]
+pub trait ConnectorInstallRepo: Send + Sync {
+    async fn install(&self, record: ConnectorInstallRecord) -> Result<(), StoreError>;
+    async fn get_install(&self, id: Uuid) -> Result<Option<ConnectorInstallRecord>, StoreError>;
+    async fn get_install_by_listing(
+        &self,
+        listing_id: Uuid,
+    ) -> Result<Option<ConnectorInstallRecord>, StoreError>;
+    async fn list_installs(&self) -> Result<Vec<ConnectorInstallRecord>, StoreError>;
+    async fn update_install_state(
+        &self,
+        id: Uuid,
+        state: ConnectorInstallState,
+        token_secret_id: Option<Uuid>,
+    ) -> Result<bool, StoreError>;
+    async fn update_pinned_listing(
+        &self,
+        id: Uuid,
+        listing_id: Uuid,
+        pinned_digest: [u8; 32],
+        trust: ConnectorTrust,
+    ) -> Result<bool, StoreError>;
+    async fn upsert_tool_risks(
+        &self,
+        records: Vec<ConnectorToolRiskRecord>,
+    ) -> Result<(), StoreError>;
+    async fn list_tool_risks(
+        &self,
+        install_id: Uuid,
+    ) -> Result<Vec<ConnectorToolRiskRecord>, StoreError>;
+    async fn upsert_rate_state(&self, record: ConnectorRateStateRecord) -> Result<(), StoreError>;
+    async fn get_rate_state(
+        &self,
+        install_id: Uuid,
+        tool: &str,
+    ) -> Result<Option<ConnectorRateStateRecord>, StoreError>;
+}
+
+#[async_trait]
+pub trait ConnectorGrantRepo: Send + Sync {
+    async fn grant(&self, record: ConnectorGrantRecord) -> Result<(), StoreError>;
+    async fn revoke(&self, grant_id: Uuid, now: DateTime<Utc>) -> Result<bool, StoreError>;
+    async fn list_grants_for_bot(
+        &self,
+        bot_id: Uuid,
+    ) -> Result<Vec<ConnectorGrantRecord>, StoreError>;
+    async fn list_grants_for_install(
+        &self,
+        install_id: Uuid,
+    ) -> Result<Vec<ConnectorGrantRecord>, StoreError>;
+    async fn is_tool_granted(
+        &self,
+        install_id: Uuid,
+        bot_id: Uuid,
+        tool: &str,
+    ) -> Result<bool, StoreError>;
 }
