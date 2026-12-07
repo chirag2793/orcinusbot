@@ -128,8 +128,7 @@ impl fmt::Debug for OAuthCallback {
 
 /// Validates a redirect URI (valid `https` or loopback `http`, no fragment).
 pub fn validate_redirect_uri(raw: &str) -> Result<Url, McpError> {
-    let parsed = Url::parse(raw)
-        .map_err(|_| McpError::OAuth("invalid redirect_uri".into()))?;
+    let parsed = Url::parse(raw).map_err(|_| McpError::OAuth("invalid redirect_uri".into()))?;
     if parsed.fragment().is_some() {
         return Err(McpError::OAuth(
             "redirect_uri must not contain a URI fragment".into(),

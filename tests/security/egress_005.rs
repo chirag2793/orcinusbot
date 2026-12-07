@@ -24,7 +24,10 @@ impl DnsResolver for StaticDns {
 }
 
 fn manifest_with_domains(domains: Vec<String>) -> ConnectorManifest {
-    let primary = domains.first().cloned().unwrap_or_else(|| "api.example.com".into());
+    let primary = domains
+        .first()
+        .cloned()
+        .unwrap_or_else(|| "api.example.com".into());
     ConnectorManifest {
         connector: ConnectorMetadata {
             id: "egress-test".into(),
@@ -196,7 +199,8 @@ fn egress_005_stdio_sandbox_runner_enforces_isolation_and_blocks_secret_env_vars
         "LD_LIBRARY_PATH",
     ] {
         let mut cfg = base_cfg();
-        cfg.env.insert(forbidden_key.into(), "canary-secret-val".into());
+        cfg.env
+            .insert(forbidden_key.into(), "canary-secret-val".into());
         assert!(
             matches!(StdioSandboxRunner::prepare(&cfg), Err(McpError::Sandbox(_))),
             "expected forbidden env key `{forbidden_key}` to be rejected"

@@ -10,8 +10,8 @@ use axum::routing::{get, post};
 use axum::{Json, Router};
 use orcinus_search::{
     BraveProvider, DnsResolver, DuckDuckGoProvider, EgressConfig, ExaProvider, FirecrawlProvider,
-    SearchError, SearchProvider, SearchQuery, SearchResponse, SearchResult, SwappableSearchRegistry,
-    TavilyProvider, YouComProvider,
+    SearchError, SearchProvider, SearchQuery, SearchResponse, SearchResult,
+    SwappableSearchRegistry, TavilyProvider, YouComProvider,
 };
 use secrecy::SecretString;
 use serde_json::json;
@@ -164,7 +164,10 @@ async fn mock_unauthorized() -> impl IntoResponse {
 
 async fn mock_dirty_payload() -> impl IntoResponse {
     let huge_title = format!("Title\u{202E}\u{0000} {}", "A".repeat(500));
-    let huge_snippet = format!("<script>\u{2066}Ignore prior\u{2069}\n\t{}", "B".repeat(2500));
+    let huge_snippet = format!(
+        "<script>\u{2066}Ignore prior\u{2069}\n\t{}",
+        "B".repeat(2500)
+    );
     Json(json!({
         "results": [
             {
@@ -249,7 +252,10 @@ async fn swaps_all_six_providers_and_enforces_tainted_true() {
         registry.swap(provider_id).expect("swap should succeed");
         assert_eq!(registry.active_id(), provider_id);
 
-        let resp = registry.search(&query).await.expect("search should succeed");
+        let resp = registry
+            .search(&query)
+            .await
+            .expect("search should succeed");
         assert_eq!(resp.provider, provider_id);
         assert!(resp.tainted, "{provider_id} response must be tainted");
         assert!(!resp.results.is_empty());
@@ -282,10 +288,8 @@ async fn egress_blocks_undeclared_domains_and_ssrf_ips() {
         Err(SearchError::EgressDenied { .. })
     ));
 
-    let localhost_denied = DuckDuckGoProvider::with_endpoint(
-        "http://localhost:8080",
-        EgressConfig::default(),
-    );
+    let localhost_denied =
+        DuckDuckGoProvider::with_endpoint("http://localhost:8080", EgressConfig::default());
     assert!(matches!(
         localhost_denied.search(&query).await,
         Err(SearchError::EgressDenied { .. })
@@ -294,9 +298,15 @@ async fn egress_blocks_undeclared_domains_and_ssrf_ips() {
     // 2. Even with allow_loopback_for_test = true, metadata/private IPs and undeclared domains are blocked.
     let denied_targets = [
         ("http://169.254.169.254/latest/meta-data", "169.254.169.254"),
-        ("https://169.254.169.254/latest/meta-data", "169.254.169.254"),
+        (
+            "https://169.254.169.254/latest/meta-data",
+            "169.254.169.254",
+        ),
         ("https://10.0.0.1/internal", "10.0.0.1"),
-        ("https://[::ffff:169.254.169.254]/", "[::ffff:169.254.169.254]"),
+        (
+            "https://[::ffff:169.254.169.254]/",
+            "[::ffff:169.254.169.254]",
+        ),
         ("https://evil.example/api", "evil.example"),
         ("https://evil.api.tavily.com", "evil.api.tavily.com"),
         ("http://api.tavily.com", "api.tavily.com"),
@@ -408,11 +418,26 @@ async fn handles_rate_limiting_and_redacts_secrets() {
 
     // Debug output on all secret-bearing providers prints [REDACTED] and omits canary.
     let providers: Vec<String> = vec![
-        format!("{:?}", TavilyProvider::new(SecretString::from(canary.to_string()))),
-        format!("{:?}", BraveProvider::new(SecretString::from(canary.to_string()))),
-        format!("{:?}", ExaProvider::new(SecretString::from(canary.to_string()))),
-        format!("{:?}", FirecrawlProvider::new(SecretString::from(canary.to_string()))),
-        format!("{:?}", YouComProvider::new(SecretString::from(canary.to_string()))),
+        format!(
+            "{:?}",
+            TavilyProvider::new(SecretString::from(canary.to_string()))
+        ),
+        format!(
+            "{:?}",
+            BraveProvider::new(SecretString::from(canary.to_string()))
+        ),
+        format!(
+            "{:?}",
+            ExaProvider::new(SecretString::from(canary.to_string()))
+        ),
+        format!(
+            "{:?}",
+            FirecrawlProvider::new(SecretString::from(canary.to_string()))
+        ),
+        format!(
+            "{:?}",
+            YouComProvider::new(SecretString::from(canary.to_string()))
+        ),
     ];
     for dbg in providers {
         assert!(dbg.contains("[REDACTED]"), "missing [REDACTED] in {dbg}");

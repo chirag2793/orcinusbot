@@ -44,11 +44,15 @@ fn web_csp_forbids_unsafe_eval_and_frames() {
         .and_then(Value::as_array)
         .expect("profiles.web.script-src array");
     assert!(
-        !script_src.iter().any(|v| v.as_str() == Some("'unsafe-inline'")),
+        !script_src
+            .iter()
+            .any(|v| v.as_str() == Some("'unsafe-inline'")),
         "profiles.web.script-src must forbid 'unsafe-inline'"
     );
     assert!(
-        !script_src.iter().any(|v| v.as_str() == Some("'unsafe-eval'")),
+        !script_src
+            .iter()
+            .any(|v| v.as_str() == Some("'unsafe-eval'")),
         "profiles.web.script-src must forbid 'unsafe-eval'"
     );
 

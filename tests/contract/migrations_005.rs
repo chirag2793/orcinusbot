@@ -316,7 +316,14 @@ async fn sqlite_upgrade_from_every_prior_schema_with_existing_data() {
 
         // Pre-v5 bot, secret, and audit chain survived intact
         assert!(scope_a.bots().get(bot_id).await.unwrap().is_some());
-        assert!(scope_a.secrets().get_sealed_by_id(sec_id).await.unwrap().is_some());
+        assert!(
+            scope_a
+                .secrets()
+                .get_sealed_by_id(sec_id)
+                .await
+                .unwrap()
+                .is_some()
+        );
         assert!(scope_a.audit().verify(1).await.unwrap().is_valid());
 
         store.ensure_org(org_b, OrgResidency::Other).await.unwrap();

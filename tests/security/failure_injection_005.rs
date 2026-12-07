@@ -5,21 +5,19 @@ use axum::http::StatusCode;
 use axum::routing::post;
 use chrono::Utc;
 use orcinus_core::{Edition, EnterprisePolicyLock, OrgId, OrgResidency, SubjectId};
+use orcinus_mcp::manifest::SignedManifestEnvelope;
 use orcinus_mcp::manifest::{
     AuthKind, ConnectorManifest, ConnectorMetadata, ManifestAuth, ManifestEgress,
     ManifestPermissions, ManifestTool, ManifestTransport, TransportKind,
 };
+use orcinus_mcp::marketplace::install_connector;
 use orcinus_mcp::{
     CircuitBreaker, Connector, ConnectorContext, ConnectorEgressGuard, ConnectorRateLimiter,
     McpError, OAuthTokenBundle, RateLimitConfig, RmcpConnectorAdapter,
     authorize_and_audit_tool_call, publish_listing, refresh_oauth_token, store_oauth_tokens,
 };
-use orcinus_mcp::manifest::SignedManifestEnvelope;
-use orcinus_mcp::marketplace::install_connector;
 use orcinus_search::{EgressConfig, SearchError, SearchProvider, SearchQuery, TavilyProvider};
-use orcinus_store::{
-    BotRecord, BotState, ConnectorInstallState, ConnectorVisibility, Store,
-};
+use orcinus_store::{BotRecord, BotState, ConnectorInstallState, ConnectorVisibility, Store};
 use orcinus_store_sqlite::{SqliteKeySource, SqliteStore, SqliteStoreConfig};
 use orcinus_vault::{
     AwsKmsBackend, AwsKmsConfig, DekScope, LocalKeySource, LocalKeychainBackend, SecretBytes,
@@ -165,8 +163,14 @@ fn test_manifest(token_url: &str, host: &str) -> ConnectorManifest {
 async fn failure_injection_005_outage_schema_drift_revocation_truncation_and_kms_fail_closed() {
     // 1. Upstream outage: 503 + connection refused + circuit breaker trip
     let outage_app = Router::new()
-        .route("/search", post(|| async { StatusCode::SERVICE_UNAVAILABLE }))
-        .route("/oauth/token", post(|| async { (StatusCode::BAD_REQUEST, r#"{"error":"invalid_grant"}"#) }));
+        .route(
+            "/search",
+            post(|| async { StatusCode::SERVICE_UNAVAILABLE }),
+        )
+        .route(
+            "/oauth/token",
+            post(|| async { (StatusCode::BAD_REQUEST, r#"{"error":"invalid_grant"}"#) }),
+        );
     let listener = TcpListener::bind("127.0.0.1:0").await.unwrap();
     let outage_addr = listener.local_addr().unwrap();
     tokio::spawn(async move {
@@ -177,13 +181,22 @@ async fn failure_injection_005_outage_schema_drift_revocation_truncation_and_kms
     let search_503 = TavilyProvider::new(SecretString::from("k-test-123".to_string()))
         .with_endpoint(format!("http://{outage_addr}/search"))
         .with_egress(EgressConfig::loopback_for_test());
-    let err_503 = search_503.search(&SearchQuery::new("rust")).await.unwrap_err();
-    assert!(matches!(err_503, SearchError::UpstreamStatus { status: 503 }));
+    let err_503 = search_503
+        .search(&SearchQuery::new("rust"))
+        .await
+        .unwrap_err();
+    assert!(matches!(
+        err_503,
+        SearchError::UpstreamStatus { status: 503 }
+    ));
 
     let search_refused = TavilyProvider::new(SecretString::from("k-test-123".to_string()))
         .with_endpoint(format!("{closed_url}/search"))
         .with_egress(EgressConfig::loopback_for_test());
-    let err_refused = search_refused.search(&SearchQuery::new("rust")).await.unwrap_err();
+    let err_refused = search_refused
+        .search(&SearchQuery::new("rust"))
+        .await
+        .unwrap_err();
     assert!(matches!(err_refused, SearchError::Transport(_)));
 
     let limiter = ConnectorRateLimiter::new(RateLimitConfig {
@@ -195,18 +208,25 @@ async fn failure_injection_005_outage_schema_drift_revocation_truncation_and_kms
     let now = Utc::now();
     assert!(matches!(
         limiter.record_failure(&rl_key, now),
-        CircuitBreaker::Closed { consecutive_failures: 1 }
+        CircuitBreaker::Closed {
+            consecutive_failures: 1
+        }
     ));
     assert!(matches!(
         limiter.record_failure(&rl_key, now),
         CircuitBreaker::Open { .. }
     ));
-    assert!(matches!(limiter.check(&rl_key, now), Err(McpError::CircuitOpen)));
+    assert!(matches!(
+        limiter.check(&rl_key, now),
+        Err(McpError::CircuitOpen)
+    ));
 
     // 2. Schema drift & giant output truncation over real duplex rmcp session
     let (client_io, server_io) = tokio::io::duplex(256 * 1024);
     let server_task = tokio::spawn(async move {
-        let running = serve_server(DriftAndGiantMcpServer, server_io).await.unwrap();
+        let running = serve_server(DriftAndGiantMcpServer, server_io)
+            .await
+            .unwrap();
         let _ = running.waiting().await;
     });
 
@@ -230,12 +250,19 @@ async fn failure_injection_005_outage_schema_drift_revocation_truncation_and_kms
     };
 
     // Missing required field -> SchemaValidation
-    let missing_err = adapter.call(&ctx, "get_issue", json!({"issue_id": 42})).await.unwrap_err();
+    let missing_err = adapter
+        .call(&ctx, "get_issue", json!({"issue_id": 42}))
+        .await
+        .unwrap_err();
     assert!(matches!(missing_err, McpError::SchemaValidation(_)));
 
     // Wrong type for field -> SchemaValidation
     let wrong_type_err = adapter
-        .call(&ctx, "get_issue", json!({"issue_id": "forty-two", "repo": "orcinus"}))
+        .call(
+            &ctx,
+            "get_issue",
+            json!({"issue_id": "forty-two", "repo": "orcinus"}),
+        )
         .await
         .unwrap_err();
     assert!(matches!(wrong_type_err, McpError::SchemaValidation(_)));
@@ -252,7 +279,10 @@ async fn failure_injection_005_outage_schema_drift_revocation_truncation_and_kms
     assert!(matches!(extra_err, McpError::SchemaValidation(_)));
 
     // Unknown/drifted tool -> ToolNotFound
-    let unknown_err = adapter.call(&ctx, "renamed_get_issue", json!({})).await.unwrap_err();
+    let unknown_err = adapter
+        .call(&ctx, "renamed_get_issue", json!({}))
+        .await
+        .unwrap_err();
     assert!(matches!(unknown_err, McpError::ToolNotFound { .. }));
 
     // Giant output -> bounded & tainted = true
@@ -442,7 +472,12 @@ async fn failure_injection_005_outage_schema_drift_revocation_truncation_and_kms
 
     // Ensure no secret canary was written anywhere in secrets or connector_installs
     let _secret_bytes_sentinel = SecretBytes::from_vec(b"check".to_vec());
-    let install_after = scope.connector_installs().get(install.id).await.unwrap().unwrap();
+    let install_after = scope
+        .connector_installs()
+        .get(install.id)
+        .await
+        .unwrap()
+        .unwrap();
     let install_dbg = format!("{install_after:?}");
     assert!(!install_dbg.contains("CANARY_NO_FALLBACK_OAUTH_ACCESS"));
     assert!(!install_dbg.contains("CANARY_NO_FALLBACK_OAUTH_REFRESH"));

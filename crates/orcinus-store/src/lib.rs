@@ -19,13 +19,13 @@ pub use error::StoreError;
 pub use models::{
     ApprovalRecord, AuditRow, BotRecord, BotState, BudgetRecord, BudgetReservationRecord,
     ChainKeyRotationPolicy, ChainReport, ChainStatus, ConnectorBreakerState, ConnectorGrantRecord,
-    ConnectorInstallRecord, ConnectorInstallState, ConnectorListingRecord, ConnectorRateStateRecord,
-    ConnectorReviewStatus, ConnectorToolRiskRecord, ConnectorTrust, ConnectorVisibility,
-    ControlLeaseRecord, DekEnvelopeRecord, ErasureRequestRecord, MediaArtifactRecord,
-    MessageRecord, MessageRole, NewAudit, NewSecretRecord, OrganizationRecord, PolicyRuleRecord,
-    ProviderConnectionRecord, ProviderZdrPolicyRecord, RetentionPolicyRecord, RunRecord, RunState,
-    RunStepRecord, SandboxRecord, SecretGrantRecord, SecretMetadataRecord, SessionRecord,
-    SubjectKeyRecord, TokenMapRecord, TrustRootRecord, UsageRecord,
+    ConnectorInstallRecord, ConnectorInstallState, ConnectorListingRecord,
+    ConnectorRateStateRecord, ConnectorReviewStatus, ConnectorToolRiskRecord, ConnectorTrust,
+    ConnectorVisibility, ControlLeaseRecord, DekEnvelopeRecord, ErasureRequestRecord,
+    MediaArtifactRecord, MessageRecord, MessageRole, NewAudit, NewSecretRecord, OrganizationRecord,
+    PolicyRuleRecord, ProviderConnectionRecord, ProviderZdrPolicyRecord, RetentionPolicyRecord,
+    RunRecord, RunState, RunStepRecord, SandboxRecord, SecretGrantRecord, SecretMetadataRecord,
+    SessionRecord, SubjectKeyRecord, TokenMapRecord, TrustRootRecord, UsageRecord,
 };
 
 pub const CORE_CRATE: &str = orcinus_core::CRATE_NAME;
@@ -413,8 +413,10 @@ pub trait ConnectorCatalogRepo: Send + Sync {
         connector_id: Option<&str>,
     ) -> Result<Vec<ConnectorListingRecord>, StoreError>;
     async fn upsert_trust_root(&self, record: TrustRootRecord) -> Result<(), StoreError>;
-    async fn list_trust_roots(&self, include_revoked: bool)
-    -> Result<Vec<TrustRootRecord>, StoreError>;
+    async fn list_trust_roots(
+        &self,
+        include_revoked: bool,
+    ) -> Result<Vec<TrustRootRecord>, StoreError>;
     async fn revoke_trust_root(&self, id: Uuid, now: DateTime<Utc>) -> Result<bool, StoreError>;
 }
 

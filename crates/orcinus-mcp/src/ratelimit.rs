@@ -92,9 +92,13 @@ pub fn parse_retry_after(
     let base_secs = if let Ok(secs) = trimmed.parse::<u64>() {
         secs.min(max_secs)
     } else if let Ok(dt) = DateTime::parse_from_rfc2822(trimmed) {
-        let delta = dt.with_timezone(&Utc).signed_duration_since(now).num_seconds();
+        let delta = dt
+            .with_timezone(&Utc)
+            .signed_duration_since(now)
+            .num_seconds();
         u64::try_from(delta.max(0)).unwrap_or(0).min(max_secs)
-    } else if let Ok(ndt) = chrono::NaiveDateTime::parse_from_str(trimmed, "%a, %d %b %Y %H:%M:%S GMT")
+    } else if let Ok(ndt) =
+        chrono::NaiveDateTime::parse_from_str(trimmed, "%a, %d %b %Y %H:%M:%S GMT")
     {
         let dt = ndt.and_utc();
         let delta = dt.signed_duration_since(now).num_seconds();
@@ -252,8 +256,9 @@ impl ConnectorRateLimiter {
         let retry_secs = wait.as_secs().max(1);
         if let Ok(mut guard) = self.states.lock() {
             let st = guard.entry(key.clone()).or_default();
-            let chrono_wait = chrono::Duration::from_std(wait)
-                .unwrap_or_else(|_| chrono::Duration::seconds(self.config.max_retry_after_secs as i64));
+            let chrono_wait = chrono::Duration::from_std(wait).unwrap_or_else(|_| {
+                chrono::Duration::seconds(self.config.max_retry_after_secs as i64)
+            });
             st.retry_until = Some(now + chrono_wait);
         }
         McpError::RateLimited {
@@ -288,7 +293,8 @@ impl ConnectorRateLimiter {
                 .map_err(|_| McpError::Transport("rate limiter mutex poisoned".into()))?;
             match guard.get(&key) {
                 Some(st) => (
-                    st.window_start.unwrap_or_else(|| audit::normalize_timestamp(now)),
+                    st.window_start
+                        .unwrap_or_else(|| audit::normalize_timestamp(now)),
                     st.calls_in_window,
                     st.breaker.as_store_state(),
                 ),

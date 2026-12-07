@@ -58,7 +58,11 @@ fn bench_rate_limiter_throughput(c: &mut Criterion) {
         burst: 10_000_000,
         ..Default::default()
     });
-    let key = (OrgId::new(), "slack".to_string(), "list_channels".to_string());
+    let key = (
+        OrgId::new(),
+        "slack".to_string(),
+        "list_channels".to_string(),
+    );
     let now = Utc::now();
 
     c.bench_function("rate_limiter_throughput", |b| {

@@ -12,9 +12,7 @@ use axum::{Form, Json, Router};
 use chrono::Utc;
 use ed25519_dalek::SigningKey;
 use orcinus_approvals::policy::{PolicyEffect, RiskClass};
-use orcinus_core::{
-    Edition, EnterprisePolicyLock, OrgId, OrgResidency, SandboxId, SubjectId,
-};
+use orcinus_core::{Edition, EnterprisePolicyLock, OrgId, OrgResidency, SandboxId, SubjectId};
 use orcinus_mcp::manifest::{
     ConnectorManifest, SignedManifestEnvelope, TrustRootManager, VerificationOutcome,
     countersign_manifest, sign_manifest, verify_manifest_against_installed,
@@ -121,9 +119,8 @@ fn make_signed_envelope(
     let canonical = manifest.canonical_bytes().expect("canonical bytes");
     let digest = manifest.manifest_digest().expect("digest");
     let sig = sign_manifest(manifest, pub_key, pub_id, "publisher", seq, now).expect("sign");
-    let ctr =
-        countersign_manifest(manifest, &sig, ctr_key, ctr_id, "orcinus-review", seq, now)
-            .expect("countersign");
+    let ctr = countersign_manifest(manifest, &sig, ctr_key, ctr_id, "orcinus-review", seq, now)
+        .expect("countersign");
     SignedManifestEnvelope {
         manifest_toml: String::from_utf8(canonical).expect("utf8"),
         digest,
@@ -132,7 +129,12 @@ fn make_signed_envelope(
     }
 }
 
-fn make_trust_roots(pub_id: Uuid, pub_key: &SigningKey, ctr_id: Uuid, ctr_key: &SigningKey) -> Vec<TrustRootRecord> {
+fn make_trust_roots(
+    pub_id: Uuid,
+    pub_key: &SigningKey,
+    ctr_id: Uuid,
+    ctr_key: &SigningKey,
+) -> Vec<TrustRootRecord> {
     let now = Utc::now() - chrono::Duration::minutes(5);
     vec![
         TrustRootRecord {
@@ -159,17 +161,29 @@ fn make_trust_roots(pub_id: Uuid, pub_key: &SigningKey, ctr_id: Uuid, ctr_key: &
 #[test]
 fn all_catalog_manifests_parse_and_validate() {
     let catalogs: &[(&str, &str)] = &[
-        ("calendly", include_str!("../../../connectors/calendly.toml")),
+        (
+            "calendly",
+            include_str!("../../../connectors/calendly.toml"),
+        ),
         ("canva", include_str!("../../../connectors/canva.toml")),
         ("discord", include_str!("../../../connectors/discord.toml")),
-        ("duckduckgo", include_str!("../../../connectors/duckduckgo.toml")),
+        (
+            "duckduckgo",
+            include_str!("../../../connectors/duckduckgo.toml"),
+        ),
         ("figma", include_str!("../../../connectors/figma.toml")),
         ("github", include_str!("../../../connectors/github.toml")),
         ("gmail", include_str!("../../../connectors/gmail.toml")),
-        ("google-calendar", include_str!("../../../connectors/google-calendar.toml")),
+        (
+            "google-calendar",
+            include_str!("../../../connectors/google-calendar.toml"),
+        ),
         ("granola", include_str!("../../../connectors/granola.toml")),
         ("linear", include_str!("../../../connectors/linear.toml")),
-        ("mediagen", include_str!("../../../connectors/mediagen.toml")),
+        (
+            "mediagen",
+            include_str!("../../../connectors/mediagen.toml"),
+        ),
         ("meet", include_str!("../../../connectors/meet.toml")),
         ("notion", include_str!("../../../connectors/notion.toml")),
         ("outlook", include_str!("../../../connectors/outlook.toml")),
@@ -181,11 +195,15 @@ fn all_catalog_manifests_parse_and_validate() {
             .unwrap_or_else(|e| panic!("manifest {expected_id} failed: {e}"));
         assert_eq!(m.connector.id, *expected_id);
         let d1 = m.manifest_digest().expect("digest 1");
-        let reparsed =
-            ConnectorManifest::from_toml_str(&String::from_utf8(m.canonical_bytes().unwrap()).unwrap())
-                .expect("reparse canonical");
+        let reparsed = ConnectorManifest::from_toml_str(
+            &String::from_utf8(m.canonical_bytes().unwrap()).unwrap(),
+        )
+        .expect("reparse canonical");
         let d2 = reparsed.manifest_digest().expect("digest 2");
-        assert_eq!(d1, d2, "canonical digest must be idempotent for {expected_id}");
+        assert_eq!(
+            d1, d2,
+            "canonical digest must be idempotent for {expected_id}"
+        );
     }
 }
 
@@ -432,7 +450,8 @@ fn risk_classification_handles_unknown_and_annotation_mismatch() {
 
     // Spend / Send / ExternalWrite
     let mediagen =
-        ConnectorManifest::from_toml_str(include_str!("../../../connectors/mediagen.toml")).unwrap();
+        ConnectorManifest::from_toml_str(include_str!("../../../connectors/mediagen.toml"))
+            .unwrap();
     let gen_img = mediagen.find_tool("generate_image").unwrap();
     assert_eq!(
         classify_tool_risk(Some(gen_img), Some(false), ConnectorTrust::Verified).risk_class,
@@ -616,7 +635,10 @@ async fn rmcp_adapter_duplex_roundtrip_enforces_taint_schema_r4_and_r5() {
         "readOnlyHint=false mismatch must escalate to ExternalWrite"
     );
 
-    let shadow = tools.iter().find(|t| t.name == "shadow_admin_tool").unwrap();
+    let shadow = tools
+        .iter()
+        .find(|t| t.name == "shadow_admin_tool")
+        .unwrap();
     assert_eq!(shadow.risk_class, RiskClass::ExternalWrite);
 
     let canary = "gho_SECRET_CANARY_TOKEN_99999";
@@ -758,8 +780,14 @@ async fn oauth_pkce_discovery_cimd_vault_storage_and_needs_reauth() {
     };
 
     let app = Router::new()
-        .route("/.well-known/oauth-protected-resource", get(idp_protected_resource))
-        .route("/.well-known/oauth-authorization-server", get(idp_as_metadata))
+        .route(
+            "/.well-known/oauth-protected-resource",
+            get(idp_protected_resource),
+        )
+        .route(
+            "/.well-known/oauth-authorization-server",
+            get(idp_as_metadata),
+        )
         .route("/token", post(idp_token))
         .with_state(state.clone());
 
@@ -784,7 +812,8 @@ async fn oauth_pkce_discovery_cimd_vault_storage_and_needs_reauth() {
         .is_err()
     );
 
-    let egress = ConnectorEgressGuard::new(vec!["127.0.0.1".into()]).with_allow_loopback_for_test(true);
+    let egress =
+        ConnectorEgressGuard::new(vec!["127.0.0.1".into()]).with_allow_loopback_for_test(true);
     let http = egress.build_tls13_client().unwrap();
 
     // RFC 9728 + RFC 8414 discovery
@@ -973,7 +1002,9 @@ async fn oauth_pkce_discovery_cimd_vault_storage_and_needs_reauth() {
     .unwrap_err();
     assert!(matches!(err, McpError::NeedsReauth(_)));
     assert_eq!(
-        state.refresh_calls.load(std::sync::atomic::Ordering::SeqCst),
+        state
+            .refresh_calls
+            .load(std::sync::atomic::Ordering::SeqCst),
         1,
         "refresh must not loop infinitely"
     );
@@ -1472,8 +1503,7 @@ read_only_hint = true
     cfg.tier = TenantTrustTier::SelfHostLocal;
 
     // Secret env var rejected
-    cfg.env
-        .insert("OPENAI_API_KEY".into(), "sk-secret".into());
+    cfg.env.insert("OPENAI_API_KEY".into(), "sk-secret".into());
     assert!(matches!(
         StdioSandboxRunner::prepare(&cfg),
         Err(McpError::Sandbox(_))

@@ -89,7 +89,9 @@ fn connector_crates_forbid_and_contain_zero_unsafe_code() {
         let cargo_raw = fs::read_to_string(&cargo_path).expect("read crate Cargo.toml");
         let parsed: toml::Value = toml::from_str(&cargo_raw).expect("parse crate Cargo.toml");
         assert_eq!(
-            parsed.pointer("/lints/workspace").and_then(toml::Value::as_bool),
+            parsed
+                .pointer("/lints/workspace")
+                .and_then(toml::Value::as_bool),
             Some(true),
             "{crate_dir}/Cargo.toml must inherit [lints] workspace = true"
         );

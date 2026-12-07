@@ -26,9 +26,7 @@ fn usage() -> ! {
 }
 
 fn flag_val(args: &[String], name: &str) -> Option<String> {
-    args.windows(2)
-        .find(|w| w[0] == name)
-        .map(|w| w[1].clone())
+    args.windows(2).find(|w| w[0] == name).map(|w| w[1].clone())
 }
 
 fn req_flag(args: &[String], name: &str) -> String {
@@ -122,8 +120,9 @@ fn main() {
                 .as_ref()
                 .expect("envelope must already contain publisher signature");
             let key = load_signing_key(&key_arg);
-            let ctr = countersign_manifest(&manifest, pub_sig, &key, key_id, signer, seq, Utc::now())
-                .expect("countersign_manifest failed");
+            let ctr =
+                countersign_manifest(&manifest, pub_sig, &key, key_id, signer, seq, Utc::now())
+                    .expect("countersign_manifest failed");
             envelope.countersignature = Some(ctr);
             let json = serde_json::to_string_pretty(&envelope).expect("serialize envelope");
             write_output(out, &json);

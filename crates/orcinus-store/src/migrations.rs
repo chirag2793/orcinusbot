@@ -116,12 +116,7 @@ mod tests {
         );
         assert!(
             pending_migrations(
-                &[
-                    (1, sum_pg),
-                    (2, sum_pg_2),
-                    (3, sum_pg_3),
-                    (4, sum_pg_4),
-                ],
+                &[(1, sum_pg), (2, sum_pg_2), (3, sum_pg_3), (4, sum_pg_4),],
                 true
             )
             .unwrap()

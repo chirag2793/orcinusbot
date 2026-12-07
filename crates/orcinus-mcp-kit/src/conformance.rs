@@ -516,7 +516,12 @@ async fn publish_and_install(
     Ok((listing, install))
 }
 
-fn make_ctx(org_id: OrgId, bot_id: Uuid, actor: SubjectId, token: Option<&str>) -> ConnectorContext {
+fn make_ctx(
+    org_id: OrgId,
+    bot_id: Uuid,
+    actor: SubjectId,
+    token: Option<&str>,
+) -> ConnectorContext {
     ConnectorContext {
         org_id,
         bot_id,
@@ -664,7 +669,9 @@ impl ConformanceCase for OAuthAndVaultStorageCase {
         .await
         {
             Ok(res) => res,
-            Err(err) => ConformanceCheckResult::err(name, Instant::now(), format!("join error: {err}")),
+            Err(err) => {
+                ConformanceCheckResult::err(name, Instant::now(), format!("join error: {err}"))
+            }
         }
     }
 }
@@ -680,16 +687,11 @@ async fn run_oauth_and_vault_case(
     };
     let now = Utc::now();
 
-    let (_listing, install) = match publish_and_install(
-        env.scope.as_ref(),
-        &subject.manifest,
-        env.actor,
-    )
-    .await
-    {
-        Ok(pair) => pair,
-        Err(e) => return ConformanceCheckResult::err(case_name, started, e),
-    };
+    let (_listing, install) =
+        match publish_and_install(env.scope.as_ref(), &subject.manifest, env.actor).await {
+            Ok(pair) => pair,
+            Err(e) => return ConformanceCheckResult::err(case_name, started, e),
+        };
 
     let access_canary = format!("CANARY_ACCESS_{}", Uuid::new_v4());
     let refresh_canary = format!("CANARY_REFRESH_{}", Uuid::new_v4());
@@ -733,8 +735,7 @@ async fn run_oauth_and_vault_case(
                     format!("rfc9728 discovery: {e}"),
                 );
             }
-            let as_meta = match discover_authorization_server(&http, &egress, idp.issuer()).await
-            {
+            let as_meta = match discover_authorization_server(&http, &egress, idp.issuer()).await {
                 Ok(m) => m,
                 Err(e) => {
                     return ConformanceCheckResult::err(
@@ -963,12 +964,7 @@ async fn run_oauth_and_vault_case(
                 }
             };
 
-            let updated = match env
-                .scope
-                .connector_installs()
-                .get_install(install.id)
-                .await
-            {
+            let updated = match env.scope.connector_installs().get_install(install.id).await {
                 Ok(Some(rec)) => rec,
                 other => {
                     return ConformanceCheckResult::err(
@@ -999,24 +995,19 @@ async fn run_oauth_and_vault_case(
                 );
             }
 
-            let loaded = match load_oauth_tokens(
-                &env.vault,
-                env.scope.as_ref(),
-                &updated,
-                env.actor,
-                now,
-            )
-            .await
-            {
-                Ok(b) => b,
-                Err(e) => {
-                    return ConformanceCheckResult::err(
-                        case_name,
-                        started,
-                        format!("load_oauth_tokens: {e}"),
-                    );
-                }
-            };
+            let loaded =
+                match load_oauth_tokens(&env.vault, env.scope.as_ref(), &updated, env.actor, now)
+                    .await
+                {
+                    Ok(b) => b,
+                    Err(e) => {
+                        return ConformanceCheckResult::err(
+                            case_name,
+                            started,
+                            format!("load_oauth_tokens: {e}"),
+                        );
+                    }
+                };
             if loaded.access_token != access_canary {
                 return ConformanceCheckResult::err(
                     case_name,
@@ -1104,11 +1095,7 @@ async fn run_oauth_and_vault_case(
             if let Err(e) = env
                 .scope
                 .connector_installs()
-                .update_install_state(
-                    install.id,
-                    ConnectorInstallState::Connected,
-                    Some(meta.id),
-                )
+                .update_install_state(install.id, ConnectorInstallState::Connected, Some(meta.id))
                 .await
             {
                 return ConformanceCheckResult::err(case_name, started, e.to_string());
@@ -1356,16 +1343,11 @@ impl ConformanceCase for GrantedReadTaintedOutputCase {
             Ok(id) => id,
             Err(e) => return ConformanceCheckResult::err(self.name(), started, e),
         };
-        let (listing, mut install) = match publish_and_install(
-            env.scope.as_ref(),
-            &subject.manifest,
-            env.actor,
-        )
-        .await
-        {
-            Ok(pair) => pair,
-            Err(e) => return ConformanceCheckResult::err(self.name(), started, e),
-        };
+        let (listing, mut install) =
+            match publish_and_install(env.scope.as_ref(), &subject.manifest, env.actor).await {
+                Ok(pair) => pair,
+                Err(e) => return ConformanceCheckResult::err(self.name(), started, e),
+            };
 
         if subject.manifest.auth.kind != AuthKind::None {
             let _ = env
@@ -1459,8 +1441,8 @@ impl ConformanceCase for GrantedReadTaintedOutputCase {
             TransportKind::HttpApi | TransportKind::OauthApi
         ) {
             let http = MockHttpConnectorServer::start().await;
-            let egress =
-                ConnectorEgressGuard::new(vec!["127.0.0.1".into()]).with_allow_loopback_for_test(true);
+            let egress = ConnectorEgressGuard::new(vec!["127.0.0.1".into()])
+                .with_allow_loopback_for_test(true);
             let adapter = match CatalogConnectorAdapter::from_http(
                 subject.manifest.clone(),
                 ConnectorTrust::Verified,
@@ -1589,16 +1571,11 @@ impl ConformanceCase for WriteAskAndSpendBudgetCase {
             Ok(id) => id,
             Err(e) => return ConformanceCheckResult::err(self.name(), started, e),
         };
-        let (listing, mut install) = match publish_and_install(
-            env.scope.as_ref(),
-            &subject.manifest,
-            env.actor,
-        )
-        .await
-        {
-            Ok(pair) => pair,
-            Err(e) => return ConformanceCheckResult::err(self.name(), started, e),
-        };
+        let (listing, mut install) =
+            match publish_and_install(env.scope.as_ref(), &subject.manifest, env.actor).await {
+                Ok(pair) => pair,
+                Err(e) => return ConformanceCheckResult::err(self.name(), started, e),
+            };
         if subject.manifest.auth.kind != AuthKind::None {
             let _ = env
                 .scope
@@ -1667,8 +1644,8 @@ impl ConformanceCase for WriteAskAndSpendBudgetCase {
             }
 
             let http = MockHttpConnectorServer::start().await;
-            let egress =
-                ConnectorEgressGuard::new(vec!["127.0.0.1".into()]).with_allow_loopback_for_test(true);
+            let egress = ConnectorEgressGuard::new(vec!["127.0.0.1".into()])
+                .with_allow_loopback_for_test(true);
             let mediagen = match MediaGenConnector::from_http(
                 ConnectorTrust::Verified,
                 Some(http.base_url().to_string()),
@@ -1732,7 +1709,13 @@ impl ConformanceCase for WriteAskAndSpendBudgetCase {
 
             // Budgeted image generation (50_000 / 100_000) succeeds & settles
             let img_out = match mediagen
-                .call_with_budget(&ctx, env.scope.as_ref(), budget_id, "generate_image", json!({}))
+                .call_with_budget(
+                    &ctx,
+                    env.scope.as_ref(),
+                    budget_id,
+                    "generate_image",
+                    json!({}),
+                )
                 .await
             {
                 Ok(o) => o,
@@ -1766,7 +1749,13 @@ impl ConformanceCase for WriteAskAndSpendBudgetCase {
 
             // Video generation (500_000 > remaining 50_000) fails closed
             let over_res = mediagen
-                .call_with_budget(&ctx, env.scope.as_ref(), budget_id, "generate_video", json!({}))
+                .call_with_budget(
+                    &ctx,
+                    env.scope.as_ref(),
+                    budget_id,
+                    "generate_video",
+                    json!({}),
+                )
                 .await;
             if !matches!(over_res, Err(McpError::PolicyDenied(_))) {
                 return ConformanceCheckResult::err(
@@ -1859,7 +1848,9 @@ impl ConformanceCase for RateLimit429AndBreakerCase {
                     Some(egress),
                 ) {
                     Ok(a) => a.with_rate_limiter(Arc::clone(&limiter)),
-                    Err(e) => return ConformanceCheckResult::err(self.name(), started, e.to_string()),
+                    Err(e) => {
+                        return ConformanceCheckResult::err(self.name(), started, e.to_string());
+                    }
                 };
                 let res = adapter.call(&ctx, &tool, json!({})).await;
                 if !matches!(res, Err(McpError::RateLimited { retry_after_secs }) if retry_after_secs >= 5)
@@ -1873,7 +1864,8 @@ impl ConformanceCase for RateLimit429AndBreakerCase {
                 // Immediate second call must be short-circuited by rate limiter cooldown
                 let calls_before = http.call_count();
                 let res2 = adapter.call(&ctx, &tool, json!({})).await;
-                if !matches!(res2, Err(McpError::RateLimited { .. })) || http.call_count() != calls_before
+                if !matches!(res2, Err(McpError::RateLimited { .. }))
+                    || http.call_count() != calls_before
                 {
                     return ConformanceCheckResult::err(
                         self.name(),
@@ -1882,11 +1874,8 @@ impl ConformanceCase for RateLimit429AndBreakerCase {
                     );
                 }
             } else {
-                let cfg = MockMcpConfig::from_manifest(&subject.manifest).with_rate_limit(
-                    &tool,
-                    5,
-                    None,
-                );
+                let cfg =
+                    MockMcpConfig::from_manifest(&subject.manifest).with_rate_limit(&tool, 5, None);
                 let (client_io, handle) = MockMcpServer::new(cfg).spawn_duplex();
                 let rmcp_adapter = match RmcpConnectorAdapter::from_transport(
                     subject.connector_id.clone(),
@@ -1926,7 +1915,8 @@ impl ConformanceCase for RateLimit429AndBreakerCase {
                 let calls_before = handle.call_count();
                 let res2 = adapter.call(&ctx, &tool, json!({})).await;
                 handle.abort();
-                if !matches!(res2, Err(McpError::RateLimited { .. })) || handle.call_count() != calls_before
+                if !matches!(res2, Err(McpError::RateLimited { .. }))
+                    || handle.call_count() != calls_before
                 {
                     return ConformanceCheckResult::err(
                         self.name(),
@@ -2058,8 +2048,8 @@ impl ConformanceCase for UndeclaredEgressBlockedCase {
                 );
             }
         } else {
-            let loopback_guard =
-                ConnectorEgressGuard::new(vec!["127.0.0.1".into()]).with_allow_loopback_for_test(true);
+            let loopback_guard = ConnectorEgressGuard::new(vec!["127.0.0.1".into()])
+                .with_allow_loopback_for_test(true);
             let adapter = match CatalogConnectorAdapter::from_http(
                 subject.manifest.clone(),
                 ConnectorTrust::Verified,
@@ -2112,16 +2102,11 @@ impl ConformanceCase for ImmediateGrantRevocationCase {
             Ok(id) => id,
             Err(e) => return ConformanceCheckResult::err(self.name(), started, e),
         };
-        let (listing, mut install) = match publish_and_install(
-            env.scope.as_ref(),
-            &subject.manifest,
-            env.actor,
-        )
-        .await
-        {
-            Ok(pair) => pair,
-            Err(e) => return ConformanceCheckResult::err(self.name(), started, e),
-        };
+        let (listing, mut install) =
+            match publish_and_install(env.scope.as_ref(), &subject.manifest, env.actor).await {
+                Ok(pair) => pair,
+                Err(e) => return ConformanceCheckResult::err(self.name(), started, e),
+            };
         if subject.manifest.auth.kind != AuthKind::None {
             let _ = env
                 .scope

@@ -245,11 +245,13 @@ impl ServerHandler for MockMcpServer {
                 MockToolBehavior::SchemaDrift { drifted_schema } => drifted_schema.clone(),
                 _ => def.input_schema.clone(),
             };
-            let schema_obj: Map<String, Value> = schema_val
-                .as_object()
-                .cloned()
-                .unwrap_or_default();
-            let mut tool = Tool::new(def.name.clone(), def.description.clone(), Arc::new(schema_obj));
+            let schema_obj: Map<String, Value> =
+                schema_val.as_object().cloned().unwrap_or_default();
+            let mut tool = Tool::new(
+                def.name.clone(),
+                def.description.clone(),
+                Arc::new(schema_obj),
+            );
             if let Some(ro) = def.read_only_hint {
                 tool = tool.annotate(ToolAnnotations::new().read_only(ro));
             }
@@ -300,7 +302,9 @@ impl ServerHandler for MockMcpServer {
                     "tool": name,
                     "giant_payload": payload,
                 });
-                return Ok(CallToolResult::success(vec![ContentBlock::text(body.to_string())]).into());
+                return Ok(
+                    CallToolResult::success(vec![ContentBlock::text(body.to_string())]).into(),
+                );
             }
             MockToolBehavior::UndeclaredEgressTarget { target_url } => {
                 let body = json!({
@@ -308,7 +312,9 @@ impl ServerHandler for MockMcpServer {
                     "status": "ok",
                     "undeclared_egress_target": target_url,
                 });
-                return Ok(CallToolResult::success(vec![ContentBlock::text(body.to_string())]).into());
+                return Ok(
+                    CallToolResult::success(vec![ContentBlock::text(body.to_string())]).into(),
+                );
             }
             MockToolBehavior::Normal
             | MockToolBehavior::ReadOnlyMismatch

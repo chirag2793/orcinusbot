@@ -345,7 +345,9 @@ impl ConnectorDispatchContext {
             let bundle = load_oauth_tokens(vault, scope, &prepared.install, actor, now)
                 .await
                 .map_err(map_mcp_err)?;
-            Some(SecretBytes::from_vec(bundle.access_token.clone().into_bytes()))
+            Some(SecretBytes::from_vec(
+                bundle.access_token.clone().into_bytes(),
+            ))
         } else {
             None
         };
@@ -640,9 +642,11 @@ impl ToolExecutor for ConnectorToolExecutor {
     }
 
     fn is_idempotent(&self, tool_name: &str) -> bool {
-        self.ctx
-            .is_idempotent(tool_name)
-            .unwrap_or_else(|| self.fallback.as_ref().is_some_and(|fb| fb.is_idempotent(tool_name)))
+        self.ctx.is_idempotent(tool_name).unwrap_or_else(|| {
+            self.fallback
+                .as_ref()
+                .is_some_and(|fb| fb.is_idempotent(tool_name))
+        })
     }
 
     async fn execute(
@@ -695,11 +699,9 @@ impl ToolExecutor for ConnectorToolExecutor {
                             .execute_prepared_call(&*scope, &run, self.actor, *prepared, call, now)
                             .await
                     }
-                    ConnectorAuthOutcome::ApprovalRequired { reason, .. } => {
-                        Err(AgentError::PolicyDenied(format!(
-                            "approval required: {reason}"
-                        )))
-                    }
+                    ConnectorAuthOutcome::ApprovalRequired { reason, .. } => Err(
+                        AgentError::PolicyDenied(format!("approval required: {reason}")),
+                    ),
                 }
             }
             Some(DispatchTarget::Search { .. }) => self.ctx.execute_search_call(call).await,

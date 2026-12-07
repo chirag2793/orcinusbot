@@ -11,7 +11,8 @@ use std::path::PathBuf;
 use orcinus_core::SandboxId;
 use orcinus_sandbox::container::ContainerDriver;
 use orcinus_sandbox::driver::{
-    IsolationKind, SandboxDriver, SandboxQuota, SandboxSpec, TenantTrustTier, check_driver_admission,
+    IsolationKind, SandboxDriver, SandboxQuota, SandboxSpec, TenantTrustTier,
+    check_driver_admission,
 };
 use orcinus_sandbox::egress::EgressPolicyConfig;
 use orcinus_sandbox::protocol::ExecResult;
@@ -131,9 +132,7 @@ impl StdioSandboxRunner {
         }
         for arg in &config.args {
             if arg.chars().any(|c| c == '\0') {
-                return Err(McpError::Sandbox(
-                    "stdio argument contains NUL byte".into(),
-                ));
+                return Err(McpError::Sandbox("stdio argument contains NUL byte".into()));
             }
         }
         if config.allowed_domains.is_empty() {

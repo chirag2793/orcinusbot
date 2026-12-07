@@ -166,7 +166,9 @@ async fn check_or_request_approval(
                 .runs()
                 .update_state(run_id, RunState::Failed, run_tainted, Some(Utc::now()))
                 .await?;
-            Err(AgentError::PolicyDenied("approval denied or expired".into()))
+            Err(AgentError::PolicyDenied(
+                "approval denied or expired".into(),
+            ))
         }
         Some(_) => {
             scope
@@ -513,7 +515,10 @@ pub async fn execute_or_resume_run_governed(
             let step_no = next_step_no;
             let now = Utc::now();
             let mut approved_decision: Option<PolicyDecision> = None;
-            let mut prepared_connector: Option<(Arc<ConnectorDispatchContext>, PreparedConnectorCall)> = None;
+            let mut prepared_connector: Option<(
+                Arc<ConnectorDispatchContext>,
+                PreparedConnectorCall,
+            )> = None;
             let mut dispatch_search: Option<Arc<ConnectorDispatchContext>> = None;
             let mut is_idem = tools.is_idempotent(&tc.name);
 
@@ -552,8 +557,7 @@ pub async fn execute_or_resume_run_governed(
                                 origin,
                                 reason: _,
                             }) => {
-                                let eff_origin =
-                                    extract_origin_hint(&tc.arguments_json).or(origin);
+                                let eff_origin = extract_origin_hint(&tc.arguments_json).or(origin);
                                 match check_or_request_approval(
                                     scope,
                                     gov,

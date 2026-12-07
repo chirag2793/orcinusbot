@@ -82,14 +82,15 @@ pub async fn discover_authorization_server(
     let mut well_known = Url::parse(issuer_url)
         .map_err(|_| McpError::OAuth("invalid authorization server issuer url".into()))?;
     let base_path = well_known.path().trim_end_matches('/').to_string();
-    well_known.set_path(&format!("{base_path}/.well-known/oauth-authorization-server"));
+    well_known.set_path(&format!(
+        "{base_path}/.well-known/oauth-authorization-server"
+    ));
 
     let (validated_url, _) = egress.validate_url(well_known.as_str()).await?;
-    let resp = client
-        .get(validated_url)
-        .send()
-        .await
-        .map_err(|e| McpError::OAuth(format!("oauth authorization metadata fetch failed: {e}")))?;
+    let resp =
+        client.get(validated_url).send().await.map_err(|e| {
+            McpError::OAuth(format!("oauth authorization metadata fetch failed: {e}"))
+        })?;
 
     if !resp.status().is_success() {
         return Err(McpError::OAuth(format!(

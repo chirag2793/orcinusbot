@@ -164,7 +164,9 @@ pub async fn load_oauth_tokens(
     let secret_id = install.token_secret_id.ok_or_else(|| {
         McpError::NeedsReauth("connector has no stored vault token_secret_id".into())
     })?;
-    let (_meta, bytes) = vault.open_secret_by_id(scope, secret_id, actor, now).await?;
+    let (_meta, bytes) = vault
+        .open_secret_by_id(scope, secret_id, actor, now)
+        .await?;
     let bundle: OAuthTokenBundle = serde_json::from_slice(bytes.expose_bytes())
         .map_err(|e| McpError::OAuth(format!("corrupt token bundle in vault: {e}")))?;
     Ok(bundle)

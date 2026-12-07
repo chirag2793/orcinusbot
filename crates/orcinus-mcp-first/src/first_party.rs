@@ -228,16 +228,12 @@ impl MediaGenConnector {
 
         let estimated = self.estimate_cost_micro_eur(tool, &args)?;
         let now = Utc::now();
-        let outcome = BudgetService::reserve(
-            scope,
-            budget_id,
-            ctx.run_id,
-            estimated,
-            ctx.subject_id,
-            now,
-        )
-        .await
-        .map_err(|e| McpError::PolicyDenied(format!("mediagen budget reserve failed: {e}")))?;
+        let outcome =
+            BudgetService::reserve(scope, budget_id, ctx.run_id, estimated, ctx.subject_id, now)
+                .await
+                .map_err(|e| {
+                    McpError::PolicyDenied(format!("mediagen budget reserve failed: {e}"))
+                })?;
 
         let reservation = match outcome {
             ReserveOutcome::Reserved(rec) => rec,

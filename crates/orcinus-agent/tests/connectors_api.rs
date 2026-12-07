@@ -27,7 +27,9 @@ use orcinus_mcp::{
     countersign_manifest, publish_listing, sanitize_tool_description, sign_manifest,
 };
 use orcinus_mcp_first::manifest_by_id;
-use orcinus_search::{SearchError, SearchProvider, SearchQuery, SearchResponse, SearchResult, SwappableSearchRegistry};
+use orcinus_search::{
+    SearchError, SearchProvider, SearchQuery, SearchResponse, SearchResult, SwappableSearchRegistry,
+};
 use orcinus_store::{
     BotRecord, BotState, ConnectorGrantRecord, ConnectorInstallRecord, ConnectorInstallState,
     ConnectorTrust, ConnectorVisibility, MessageRole, PolicyRuleRecord, RunRecord, RunState,
@@ -56,7 +58,10 @@ impl ToolExecutor for NoopTools {
     }
 
     async fn execute(&self, call: &ToolCall, _k: &str) -> Result<ToolOutput, AgentError> {
-        Err(AgentError::ToolFailed(format!("unexpected tool {}", call.name)))
+        Err(AgentError::ToolFailed(format!(
+            "unexpected tool {}",
+            call.name
+        )))
     }
 }
 
@@ -306,7 +311,10 @@ async fn list_connectors_seeds_builtin_catalog_and_projects_listing_fields() {
     assert_eq!(resp.status(), StatusCode::OK);
     let listings: Vec<ConnectorListingView> = resp.json().await.unwrap();
     assert_eq!(listings.len(), 15);
-    let gh = listings.iter().find(|l| l.connector_id == "github").unwrap();
+    let gh = listings
+        .iter()
+        .find(|l| l.connector_id == "github")
+        .unwrap();
     assert!(!gh.permissions.is_empty());
     assert!(gh.tools.contains(&"get_issue".to_string()));
     assert_eq!(gh.install_state, ConnectorInstallState::Disabled);
@@ -664,14 +672,19 @@ async fn governed_connector_dispatch_enforces_taint_grants_approvals_and_search(
     .unwrap();
     let manifest = manifest_by_id("github").unwrap();
     let pub_sig = sign_manifest(&manifest, &pub_key, pub_id, "pub", 1, now).unwrap();
-    let ctr_sig = countersign_manifest(&manifest, &pub_sig, &ctr_key, ctr_id, "ctr", 1, now).unwrap();
+    let ctr_sig =
+        countersign_manifest(&manifest, &pub_sig, &ctr_key, ctr_id, "ctr", 1, now).unwrap();
     let envelope = SignedManifestEnvelope {
         manifest_toml: String::from_utf8(manifest.canonical_bytes().unwrap()).unwrap(),
         digest: manifest.manifest_digest().unwrap(),
         signature: Some(pub_sig),
         countersignature: Some(ctr_sig),
     };
-    let roots = scope.connectors_catalog().list_trust_roots(false).await.unwrap();
+    let roots = scope
+        .connectors_catalog()
+        .list_trust_roots(false)
+        .await
+        .unwrap();
     let listing = publish_listing(
         &*scope,
         &manifest,
@@ -780,7 +793,11 @@ async fn governed_connector_dispatch_enforces_taint_grants_approvals_and_search(
     // Ensure connector tool descriptions are sanitized & delimited
     let defs = dispatch_ctx.tool_definitions();
     let get_issue_def = defs.iter().find(|d| d.name == "github:get_issue").unwrap();
-    assert!(get_issue_def.description.starts_with("<untrusted_tool_description>"));
+    assert!(
+        get_issue_def
+            .description
+            .starts_with("<untrusted_tool_description>")
+    );
     assert!(!get_issue_def.description.contains('\u{202E}'));
 
     let provider = FakeProvider::new(Some(ProviderZdrMetadata {
@@ -928,7 +945,10 @@ async fn governed_connector_dispatch_enforces_taint_grants_approvals_and_search(
     assert_eq!(state1, RunState::SuspendedApproval);
 
     let run_mid = scope.runs().get(run_id).await.unwrap().unwrap();
-    assert!(run_mid.tainted, "connector/search tool outputs must taint run");
+    assert!(
+        run_mid.tainted,
+        "connector/search tool outputs must taint run"
+    );
     assert_eq!(*seen_tokens.lock().await, vec![true]);
 
     // Approve pending external_write call and resume

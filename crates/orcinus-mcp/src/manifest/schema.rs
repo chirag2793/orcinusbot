@@ -58,7 +58,10 @@ impl SemVer {
             )));
         }
         let parse_num = |s: &str| -> Result<u64, McpError> {
-            if s.is_empty() || (s.len() > 1 && s.starts_with('0')) || !s.bytes().all(|b| b.is_ascii_digit()) {
+            if s.is_empty()
+                || (s.len() > 1 && s.starts_with('0'))
+                || !s.bytes().all(|b| b.is_ascii_digit())
+            {
                 return Err(McpError::InvalidManifest(format!(
                     "invalid semver numeric component `{s}` in `{raw}`"
                 )));
@@ -294,11 +297,7 @@ impl ConnectorManifest {
             validate_url_against_egress("auth.token_url", url, &self.egress.domains)?;
         }
         if let Some(url) = self.auth.resource_metadata_url.as_deref() {
-            validate_url_against_egress(
-                "auth.resource_metadata_url",
-                url,
-                &self.egress.domains,
-            )?;
+            validate_url_against_egress("auth.resource_metadata_url", url, &self.egress.domains)?;
         }
         if self.auth.kind == AuthKind::Oauth2Pkce
             && (self.auth.authorization_url.is_none() || self.auth.token_url.is_none())
@@ -393,9 +392,9 @@ fn validate_url_against_egress(
 ) -> Result<(), McpError> {
     let parsed = Url::parse(raw_url)
         .map_err(|e| McpError::InvalidManifest(format!("invalid URL in `{field}`: {e}")))?;
-    let host = parsed.host_str().ok_or_else(|| {
-        McpError::InvalidManifest(format!("URL in `{field}` is missing host"))
-    })?;
+    let host = parsed
+        .host_str()
+        .ok_or_else(|| McpError::InvalidManifest(format!("URL in `{field}` is missing host")))?;
     let is_loopback = matches!(host, "localhost" | "127.0.0.1" | "[::1]" | "::1");
     let scheme = parsed.scheme();
     if scheme != "https" && !(scheme == "http" && is_loopback) {

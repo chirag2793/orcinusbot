@@ -282,10 +282,11 @@ async fn leak_canaries_005_oauth_tokens_and_client_secrets_absent_from_debug_db_
     observed_surfaces.push(format!("{audit_rows:?}"));
 
     // Inspect raw SQLite columns in connector_installs and secrets to ensure zero plaintext leaks
-    let rows = sqlx::query("SELECT id, state, oauth_app_ref, token_secret_id FROM connector_installs")
-        .fetch_all(store.pool())
-        .await
-        .unwrap();
+    let rows =
+        sqlx::query("SELECT id, state, oauth_app_ref, token_secret_id FROM connector_installs")
+            .fetch_all(store.pool())
+            .await
+            .unwrap();
     for r in rows {
         let state: String = r.get("state");
         let app_ref: Option<String> = r.get("oauth_app_ref");

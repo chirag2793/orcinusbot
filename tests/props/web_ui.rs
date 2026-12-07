@@ -14,7 +14,12 @@ fn arb_surface() -> impl Strategy<Value = Surface> {
 
 fn arb_policy_lock() -> impl Strategy<Value = EnterprisePolicyLock> {
     (any::<bool>(), any::<bool>(), any::<bool>(), any::<bool>()).prop_map(
-        |(disable_local_pc, disable_chrome_ext, require_verified_marketplace, disable_cloud_stt)| {
+        |(
+            disable_local_pc,
+            disable_chrome_ext,
+            require_verified_marketplace,
+            disable_cloud_stt,
+        )| {
             EnterprisePolicyLock {
                 disable_local_pc,
                 disable_chrome_ext,

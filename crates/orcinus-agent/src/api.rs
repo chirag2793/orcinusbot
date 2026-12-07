@@ -645,8 +645,14 @@ fn build_api_router_with_gov(state: ApiState, gov: Arc<GovernanceHandles>) -> Ro
         .route("/v1/sandboxes/{id}/stream", get(sandbox_stream_upgrade))
         .route("/v1/sandboxes/{id}/terminal", get(sandbox_terminal_upgrade))
         .route("/v1/connectors", get(list_connectors))
-        .route("/v1/connectors/{id}/install", post(install_connector_handler))
-        .route("/v1/connectors/{id}/connect", post(connect_connector_handler))
+        .route(
+            "/v1/connectors/{id}/install",
+            post(install_connector_handler),
+        )
+        .route(
+            "/v1/connectors/{id}/connect",
+            post(connect_connector_handler),
+        )
         .route("/v1/connectors/{id}/revoke", post(revoke_connector_handler))
         .route("/v1/connectors/{id}/grants", post(grant_connector_handler))
         .route(
@@ -1743,7 +1749,11 @@ async fn resolve_connector_install(
     if let Some(install) = scope.connector_installs().get_install(id).await? {
         return Ok(install);
     }
-    if let Some(install) = scope.connector_installs().get_install_by_listing(id).await? {
+    if let Some(install) = scope
+        .connector_installs()
+        .get_install_by_listing(id)
+        .await?
+    {
         return Ok(install);
     }
     Err(ApiError::not_found("connector install not found"))
@@ -2097,9 +2107,15 @@ async fn revoke_connector_grant_handler(
     if !belongs {
         return Err(ApiError::not_found("connector grant not found"));
     }
-    let revoked = revoke_bot_grant(&*scope, install.id, grant_id, principal.subject_id, Utc::now())
-        .await
-        .map_err(map_mcp_api_err)?;
+    let revoked = revoke_bot_grant(
+        &*scope,
+        install.id,
+        grant_id,
+        principal.subject_id,
+        Utc::now(),
+    )
+    .await
+    .map_err(map_mcp_api_err)?;
     if !revoked {
         return Err(ApiError::not_found(
             "connector grant not found or already revoked",

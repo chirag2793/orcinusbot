@@ -17,8 +17,8 @@ fn repo_root() -> PathBuf {
 #[test]
 fn web_ui_adds_no_relational_migrations_and_fixtures_remain_immutable() {
     let root = repo_root();
-    let data_model =
-        fs::read_to_string(root.join("specs/004-web-ui/data-model.md")).expect("read data-model.md");
+    let data_model = fs::read_to_string(root.join("specs/004-web-ui/data-model.md"))
+        .expect("read data-model.md");
     assert!(
         data_model.contains("No new relational tables"),
         "004 data-model.md unexpectedly specifies relational tables"
@@ -28,7 +28,11 @@ fn web_ui_adds_no_relational_migrations_and_fixtures_remain_immutable() {
     for version in ["v001", "v002", "v003"] {
         for dialect in ["pg", "sqlite"] {
             let path = schema_dir.join(format!("{version}_{dialect}.sql"));
-            assert!(path.exists(), "missing immutable fixture {}", path.display());
+            assert!(
+                path.exists(),
+                "missing immutable fixture {}",
+                path.display()
+            );
         }
     }
 

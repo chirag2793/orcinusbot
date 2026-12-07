@@ -305,10 +305,7 @@ impl SearchProvider for DuckDuckGoProvider {
             ("format", "json".to_string()),
             ("no_html", "1".to_string()),
             ("skip_disambig", "1".to_string()),
-            (
-                "kp",
-                if query.safe_search { "1" } else { "-1" }.to_string(),
-            ),
+            ("kp", if query.safe_search { "1" } else { "-1" }.to_string()),
         ];
         if let Some(region) = &query.region {
             params.push(("kl", region.trim().to_string()));

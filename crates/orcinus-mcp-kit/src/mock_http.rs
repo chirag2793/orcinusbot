@@ -118,12 +118,14 @@ fn check_faults(st: &HttpMockState) -> Option<Response> {
             axum::http::header::RETRY_AFTER,
             HeaderValue::from_str(&st.retry_after_secs.to_string()).unwrap(),
         );
-        return Some((
-            StatusCode::TOO_MANY_REQUESTS,
-            headers,
-            Json(json!({ "error": "rate_limited" })),
-        )
-            .into_response());
+        return Some(
+            (
+                StatusCode::TOO_MANY_REQUESTS,
+                headers,
+                Json(json!({ "error": "rate_limited" })),
+            )
+                .into_response(),
+        );
     }
     None
 }

@@ -11,13 +11,15 @@ use async_trait::async_trait;
 use chrono::Utc;
 use orcinus_mcp::rmcp_adapter::DEFAULT_MAX_TOOL_OUTPUT_BYTES;
 use orcinus_mcp::{
-    AuthKind, ByoOAuthConfig, Connector, ConnectorContext, ConnectorEgressGuard,
-    ConnectorManifest, ConnectorOutput, ConnectorRateLimiter, McpError, RateLimitConfig,
-    RmcpConnectorAdapter, ToolSpec, classify_tool_risk, sanitize_tool_description,
+    AuthKind, ByoOAuthConfig, Connector, ConnectorContext, ConnectorEgressGuard, ConnectorManifest,
+    ConnectorOutput, ConnectorRateLimiter, McpError, RateLimitConfig, RmcpConnectorAdapter,
+    ToolSpec, classify_tool_risk, sanitize_tool_description,
 };
 use orcinus_store::ConnectorTrust;
 use orcinus_vault::SecretBytes;
-use reqwest::header::{ACCEPT, AUTHORIZATION, CONTENT_TYPE, HeaderMap, HeaderName, HeaderValue, LOCATION, RETRY_AFTER};
+use reqwest::header::{
+    ACCEPT, AUTHORIZATION, CONTENT_TYPE, HeaderMap, HeaderName, HeaderValue, LOCATION, RETRY_AFTER,
+};
 use serde_json::Value;
 use url::Url;
 use zeroize::Zeroizing;
@@ -133,19 +135,16 @@ impl CatalogConnectorAdapter {
         endpoint_override: Option<String>,
         egress_override: Option<ConnectorEgressGuard>,
     ) -> Result<Self, McpError> {
-        let egress = egress_override.unwrap_or_else(|| ConnectorEgressGuard::from_manifest(&manifest));
+        let egress =
+            egress_override.unwrap_or_else(|| ConnectorEgressGuard::from_manifest(&manifest));
         let endpoint = match endpoint_override {
             Some(ep) => ep,
-            None => manifest
-                .transport
-                .endpoint
-                .clone()
-                .ok_or_else(|| {
-                    McpError::InvalidManifest(format!(
-                        "connector `{}` missing transport.endpoint",
-                        manifest.connector.id
-                    ))
-                })?,
+            None => manifest.transport.endpoint.clone().ok_or_else(|| {
+                McpError::InvalidManifest(format!(
+                    "connector `{}` missing transport.endpoint",
+                    manifest.connector.id
+                ))
+            })?,
         };
         check_url_syntax_and_host(&egress, &endpoint)?;
         let client = egress.build_tls13_client()?;
@@ -216,7 +215,9 @@ impl CatalogConnectorAdapter {
             )));
         }
         if config.client_id.trim().is_empty() {
-            return Err(McpError::OAuth("byo_oauth client_id must be non-empty".into()));
+            return Err(McpError::OAuth(
+                "byo_oauth client_id must be non-empty".into(),
+            ));
         }
         orcinus_mcp::oauth::pkce::validate_redirect_uri(&config.redirect_uri)?;
         self.byo_oauth = Some(config);
@@ -371,7 +372,10 @@ impl CatalogConnectorAdapter {
         }
 
         if status.as_u16() == 429 {
-            let retry_hdr = resp.headers().get(RETRY_AFTER).and_then(|v| v.to_str().ok());
+            let retry_hdr = resp
+                .headers()
+                .get(RETRY_AFTER)
+                .and_then(|v| v.to_str().ok());
             return Err(self.rate_limiter.record_upstream_429(&key, retry_hdr, now));
         }
 
@@ -526,7 +530,10 @@ fn compile_schema_validator(
     Ok(Some(validator))
 }
 
-fn check_url_syntax_and_host(egress: &ConnectorEgressGuard, raw_url: &str) -> Result<Url, McpError> {
+fn check_url_syntax_and_host(
+    egress: &ConnectorEgressGuard,
+    raw_url: &str,
+) -> Result<Url, McpError> {
     let parsed = Url::parse(raw_url)
         .map_err(|e| McpError::EgressDenied(format!("invalid url `{raw_url}`: {e}")))?;
     let host = parsed
@@ -561,13 +568,15 @@ fn looks_like_rate_limit(msg: &str) -> bool {
 
 fn extract_retry_after_token(msg: &str) -> Option<String> {
     let lower = msg.to_ascii_lowercase();
-    for needle in ["retry-after:", "retry-after=", "retry_after:", "retry_after="] {
+    for needle in [
+        "retry-after:",
+        "retry-after=",
+        "retry_after:",
+        "retry_after=",
+    ] {
         if let Some(pos) = lower.find(needle) {
             let rest = msg[pos + needle.len()..].trim_start();
-            let token: String = rest
-                .chars()
-                .take_while(|c| c.is_ascii_digit())
-                .collect();
+            let token: String = rest.chars().take_while(|c| c.is_ascii_digit()).collect();
             if !token.is_empty() {
                 return Some(token);
             }

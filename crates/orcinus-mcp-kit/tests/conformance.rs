@@ -159,7 +159,9 @@ async fn typed_adapters_enforce_byo_oauth_schema_drift_giant_output_and_undeclar
         .await
         .expect("list_issues capped");
     assert!(giant_out.tainted);
-    assert!(serde_json::to_vec(&giant_out.raw_json).unwrap().len() <= DEFAULT_MAX_TOOL_OUTPUT_BYTES);
+    assert!(
+        serde_json::to_vec(&giant_out.raw_json).unwrap().len() <= DEFAULT_MAX_TOOL_OUTPUT_BYTES
+    );
 
     // Undeclared egress target returned by server is rejected by adapter egress guard
     let exfil_out = github
@@ -168,9 +170,7 @@ async fn typed_adapters_enforce_byo_oauth_schema_drift_giant_output_and_undeclar
         .expect("search_code");
     let parsed_exfil: serde_json::Value =
         serde_json::from_str(&exfil_out.content).expect("json exfil payload");
-    let target = parsed_exfil["undeclared_egress_target"]
-        .as_str()
-        .unwrap();
+    let target = parsed_exfil["undeclared_egress_target"].as_str().unwrap();
     assert!(matches!(
         github.inner().check_egress_url(target),
         Err(McpError::EgressDenied(_))
@@ -234,7 +234,13 @@ async fn typed_adapters_enforce_byo_oauth_schema_drift_giant_output_and_undeclar
         Some(loopback_egress.clone()),
     )
     .unwrap();
-    assert!(slack.call(&ctx, "list_channels", json!({})).await.unwrap().tainted);
+    assert!(
+        slack
+            .call(&ctx, "list_channels", json!({}))
+            .await
+            .unwrap()
+            .tainted
+    );
 
     let notion = NotionConnector::from_http(
         ConnectorTrust::Verified,
@@ -242,7 +248,13 @@ async fn typed_adapters_enforce_byo_oauth_schema_drift_giant_output_and_undeclar
         Some(loopback_egress.clone()),
     )
     .unwrap();
-    assert!(notion.call(&ctx, "search_pages", json!({})).await.unwrap().tainted);
+    assert!(
+        notion
+            .call(&ctx, "search_pages", json!({}))
+            .await
+            .unwrap()
+            .tainted
+    );
 
     let linear = LinearConnector::from_http(
         ConnectorTrust::Verified,
@@ -250,7 +262,13 @@ async fn typed_adapters_enforce_byo_oauth_schema_drift_giant_output_and_undeclar
         Some(loopback_egress.clone()),
     )
     .unwrap();
-    assert!(linear.call(&ctx, "list_issues", json!({})).await.unwrap().tainted);
+    assert!(
+        linear
+            .call(&ctx, "list_issues", json!({}))
+            .await
+            .unwrap()
+            .tainted
+    );
 
     let outlook = OutlookConnector::from_http(
         ConnectorTrust::Verified,
@@ -258,7 +276,13 @@ async fn typed_adapters_enforce_byo_oauth_schema_drift_giant_output_and_undeclar
         Some(loopback_egress.clone()),
     )
     .unwrap();
-    assert!(outlook.call(&ctx, "list_messages", json!({})).await.unwrap().tainted);
+    assert!(
+        outlook
+            .call(&ctx, "list_messages", json!({}))
+            .await
+            .unwrap()
+            .tainted
+    );
 
     let calendly = CalendlyConnector::from_http(
         ConnectorTrust::Verified,
@@ -266,7 +290,13 @@ async fn typed_adapters_enforce_byo_oauth_schema_drift_giant_output_and_undeclar
         Some(loopback_egress.clone()),
     )
     .unwrap();
-    assert!(calendly.call(&ctx, "list_event_types", json!({})).await.unwrap().tainted);
+    assert!(
+        calendly
+            .call(&ctx, "list_event_types", json!({}))
+            .await
+            .unwrap()
+            .tainted
+    );
 
     let figma = FigmaConnector::from_http(
         ConnectorTrust::Verified,
@@ -274,7 +304,13 @@ async fn typed_adapters_enforce_byo_oauth_schema_drift_giant_output_and_undeclar
         Some(loopback_egress.clone()),
     )
     .unwrap();
-    assert!(figma.call(&ctx, "get_file", json!({})).await.unwrap().tainted);
+    assert!(
+        figma
+            .call(&ctx, "get_file", json!({}))
+            .await
+            .unwrap()
+            .tainted
+    );
 
     let canva = CanvaConnector::from_http(
         ConnectorTrust::Verified,
@@ -282,7 +318,13 @@ async fn typed_adapters_enforce_byo_oauth_schema_drift_giant_output_and_undeclar
         Some(loopback_egress.clone()),
     )
     .unwrap();
-    assert!(canva.call(&ctx, "list_designs", json!({})).await.unwrap().tainted);
+    assert!(
+        canva
+            .call(&ctx, "list_designs", json!({}))
+            .await
+            .unwrap()
+            .tainted
+    );
 
     let discord = DiscordConnector::from_http(
         ConnectorTrust::Verified,
@@ -290,7 +332,13 @@ async fn typed_adapters_enforce_byo_oauth_schema_drift_giant_output_and_undeclar
         Some(loopback_egress.clone()),
     )
     .unwrap();
-    assert!(discord.call(&ctx, "list_guilds", json!({})).await.unwrap().tainted);
+    assert!(
+        discord
+            .call(&ctx, "list_guilds", json!({}))
+            .await
+            .unwrap()
+            .tainted
+    );
 
     let meet = MeetConnector::from_http(
         ConnectorTrust::Verified,
@@ -298,7 +346,12 @@ async fn typed_adapters_enforce_byo_oauth_schema_drift_giant_output_and_undeclar
         Some(loopback_egress.clone()),
     )
     .unwrap();
-    assert!(meet.call(&ctx, "get_space", json!({})).await.unwrap().tainted);
+    assert!(
+        meet.call(&ctx, "get_space", json!({}))
+            .await
+            .unwrap()
+            .tainted
+    );
 }
 
 #[tokio::test]
@@ -483,8 +536,7 @@ async fn install_to_first_call_under_two_minutes() {
         .unwrap();
 
     let backend = Arc::new(
-        LocalKeychainBackend::new(LocalKeySource::RawKek(Zeroizing::new([0x71u8; 32])))
-            .unwrap(),
+        LocalKeychainBackend::new(LocalKeySource::RawKek(Zeroizing::new([0x71u8; 32]))).unwrap(),
     );
     let vault = VaultService::new(backend, "local://usability-kek");
 
@@ -519,7 +571,11 @@ async fn install_to_first_call_under_two_minutes() {
     )
     .await
     .unwrap();
-    let trust_roots = scope.connectors_catalog().list_trust_roots(false).await.unwrap();
+    let trust_roots = scope
+        .connectors_catalog()
+        .list_trust_roots(false)
+        .await
+        .unwrap();
 
     let sig = sign_manifest(&manifest, &pub_key, pub_id, "github", 1, now).unwrap();
     let ctr = countersign_manifest(&manifest, &sig, &ctr_key, ctr_id, "orcinus", 1, now).unwrap();

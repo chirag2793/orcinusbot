@@ -37,11 +37,7 @@ pub struct ConnectorOutput {
 impl ConnectorOutput {
     /// Constructs a [`ConnectorOutput`] with `tainted = true` unconditionally enforced.
     #[must_use]
-    pub fn new(
-        content: impl Into<String>,
-        raw_json: serde_json::Value,
-        idempotent: bool,
-    ) -> Self {
+    pub fn new(content: impl Into<String>, raw_json: serde_json::Value, idempotent: bool) -> Self {
         Self {
             content: content.into(),
             raw_json,

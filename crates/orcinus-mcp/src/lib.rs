@@ -26,8 +26,8 @@ pub use connector::{Connector, ConnectorContext, ConnectorOutput, ToolSpec};
 pub use egress::ConnectorEgressGuard;
 pub use error::McpError;
 pub use manifest::{
-    AuthKind, ConnectorManifest, ManifestSignature, SemVer, SignedManifestEnvelope,
-    TransportKind, TrustRootManager, VerificationOutcome, countersign_manifest, sign_manifest,
+    AuthKind, ConnectorManifest, ManifestSignature, SemVer, SignedManifestEnvelope, TransportKind,
+    TrustRootManager, VerificationOutcome, countersign_manifest, sign_manifest,
     verify_manifest_against_installed, verify_manifest_signatures,
 };
 pub use marketplace::{
@@ -41,7 +41,9 @@ pub use oauth::{
     exchange_authorization_code, load_oauth_tokens, refresh_oauth_token, store_oauth_tokens,
     verify_oauth_callback,
 };
-pub use ratelimit::{CircuitBreaker, ConnectorRateLimiter, RateLimitConfig, RateLimitKey, parse_retry_after};
+pub use ratelimit::{
+    CircuitBreaker, ConnectorRateLimiter, RateLimitConfig, RateLimitKey, parse_retry_after,
+};
 pub use risk::{ClassifiedToolRisk, authorize_and_audit_tool_call, classify_tool_risk};
 pub use rmcp_adapter::{RmcpConnectorAdapter, into_shared_connector};
 pub use sanitize::{

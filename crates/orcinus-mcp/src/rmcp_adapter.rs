@@ -75,7 +75,9 @@ impl RmcpConnectorAdapter {
         bearer_token: Option<&str>,
     ) -> Result<Self, McpError> {
         let endpoint = manifest.transport.endpoint.as_deref().ok_or_else(|| {
-            McpError::InvalidManifest("streamable http connector requires transport.endpoint".into())
+            McpError::InvalidManifest(
+                "streamable http connector requires transport.endpoint".into(),
+            )
         })?;
         let (validated_url, _) = egress.validate_url(endpoint).await?;
         let http_client = egress.build_tls13_client()?;
@@ -199,9 +201,12 @@ impl Connector for RmcpConnectorAdapter {
         tool: &str,
         args: Value,
     ) -> Result<ConnectorOutput, McpError> {
-        let entry = self.tool_index.get(tool).ok_or_else(|| McpError::ToolNotFound {
-            tool: tool.to_string(),
-        })?;
+        let entry = self
+            .tool_index
+            .get(tool)
+            .ok_or_else(|| McpError::ToolNotFound {
+                tool: tool.to_string(),
+            })?;
 
         if let Some(ref validator) = entry.validator
             && let Err(err) = validator.validate(&args)
@@ -241,8 +246,12 @@ impl Connector for RmcpConnectorAdapter {
             )));
         }
 
-        let (output, _truncated) =
-            ConnectorOutput::new_capped(content, raw_json, entry.spec.idempotent, self.max_output_bytes);
+        let (output, _truncated) = ConnectorOutput::new_capped(
+            content,
+            raw_json,
+            entry.spec.idempotent,
+            self.max_output_bytes,
+        );
         Ok(output)
     }
 

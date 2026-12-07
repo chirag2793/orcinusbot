@@ -1206,7 +1206,10 @@ where
         created_at: now,
     };
     assert!(matches!(
-        scope_a.connector_installs().install(dup_install.clone()).await,
+        scope_a
+            .connector_installs()
+            .install(dup_install.clone())
+            .await,
         Err(StoreError::Conflict(_))
     ));
     // Nonexistent listing_id -> Constraint
@@ -1220,7 +1223,11 @@ where
     assert!(
         scope_a
             .connector_installs()
-            .update_install_state(install_id, ConnectorInstallState::Connected, Some(secret_id))
+            .update_install_state(
+                install_id,
+                ConnectorInstallState::Connected,
+                Some(secret_id)
+            )
             .await
             .unwrap()
     );
@@ -1253,7 +1260,12 @@ where
     assert!(
         scope_a
             .connector_installs()
-            .update_pinned_listing(install_id, listing_v2_id, digest_v2, ConnectorTrust::Verified)
+            .update_pinned_listing(
+                install_id,
+                listing_v2_id,
+                digest_v2,
+                ConnectorTrust::Verified
+            )
             .await
             .unwrap()
     );
@@ -1330,7 +1342,11 @@ where
         revoked_at: None,
         created_at: now,
     };
-    scope_a.connector_grants().grant(grant.clone()).await.unwrap();
+    scope_a
+        .connector_grants()
+        .grant(grant.clone())
+        .await
+        .unwrap();
     assert!(
         scope_a
             .connector_grants()
@@ -1362,8 +1378,20 @@ where
         vec![grant]
     );
 
-    assert!(scope_a.connector_grants().revoke(grant_id, now).await.unwrap());
-    assert!(!scope_a.connector_grants().revoke(grant_id, now).await.unwrap());
+    assert!(
+        scope_a
+            .connector_grants()
+            .revoke(grant_id, now)
+            .await
+            .unwrap()
+    );
+    assert!(
+        !scope_a
+            .connector_grants()
+            .revoke(grant_id, now)
+            .await
+            .unwrap()
+    );
     assert!(
         !scope_a
             .connector_grants()
@@ -1455,5 +1483,13 @@ where
         })
         .await
         .unwrap();
-    assert_eq!(scope_b.connector_installs().list_installs().await.unwrap().len(), 1);
+    assert_eq!(
+        scope_b
+            .connector_installs()
+            .list_installs()
+            .await
+            .unwrap()
+            .len(),
+        1
+    );
 }

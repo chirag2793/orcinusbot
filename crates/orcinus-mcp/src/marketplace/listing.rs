@@ -83,9 +83,7 @@ pub async fn publish_listing(
 }
 
 /// Decodes an optional JSON-serialized [`ManifestSignature`] stored on a listing record.
-pub fn decode_listing_signature(
-    raw: Option<&[u8]>,
-) -> Result<Option<ManifestSignature>, McpError> {
+pub fn decode_listing_signature(raw: Option<&[u8]>) -> Result<Option<ManifestSignature>, McpError> {
     raw.map(|bytes| {
         serde_json::from_slice::<ManifestSignature>(bytes).map_err(|e| {
             McpError::SignatureVerification(format!("corrupt stored manifest signature: {e}"))

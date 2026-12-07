@@ -216,12 +216,9 @@ fn find_active_verifying_key(
     trust_roots: &[TrustRootRecord],
     now: DateTime<Utc>,
 ) -> Result<VerifyingKey, McpError> {
-    let root = trust_roots
-        .iter()
-        .find(|r| r.id == key_id)
-        .ok_or_else(|| {
-            McpError::SignatureVerification(format!("unknown trust root key_id {key_id}"))
-        })?;
+    let root = trust_roots.iter().find(|r| r.id == key_id).ok_or_else(|| {
+        McpError::SignatureVerification(format!("unknown trust root key_id {key_id}"))
+    })?;
     if root.valid_from > now {
         return Err(McpError::SignatureVerification(format!(
             "trust root {key_id} is not yet valid"
@@ -429,9 +426,8 @@ impl TrustRootManager {
         actor: SubjectId,
         now: DateTime<Utc>,
     ) -> Result<TrustRootRecord, McpError> {
-        VerifyingKey::from_bytes(&new_public_key).map_err(|e| {
-            McpError::SignatureVerification(format!("invalid new public key: {e}"))
-        })?;
+        VerifyingKey::from_bytes(&new_public_key)
+            .map_err(|e| McpError::SignatureVerification(format!("invalid new public key: {e}")))?;
 
         let norm_now = audit::normalize_timestamp(now);
         let revoked = scope

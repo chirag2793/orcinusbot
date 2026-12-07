@@ -254,7 +254,10 @@ async fn handle_authorize(
 ) -> Response {
     st.authorize_calls.fetch_add(1, Ordering::SeqCst);
 
-    let response_type = params.get("response_type").map(String::as_str).unwrap_or("");
+    let response_type = params
+        .get("response_type")
+        .map(String::as_str)
+        .unwrap_or("");
     let client_id = params.get("client_id").cloned().unwrap_or_default();
     let redirect_uri = params.get("redirect_uri").cloned().unwrap_or_default();
     let state_param = params.get("state").cloned().unwrap_or_default();
@@ -394,7 +397,10 @@ async fn handle_token(
                     Json(json!({ "error": "invalid_grant" })),
                 );
             }
-            let provided_refresh = params.get("refresh_token").map(String::as_str).unwrap_or("");
+            let provided_refresh = params
+                .get("refresh_token")
+                .map(String::as_str)
+                .unwrap_or("");
             if provided_refresh != st.config.refresh_canary.as_str() {
                 return (
                     StatusCode::BAD_REQUEST,
@@ -402,8 +408,7 @@ async fn handle_token(
                 );
             }
             if let Some(ref expected_secret) = st.config.expected_client_secret
-                && params.get("client_secret").map(String::as_str)
-                    != Some(expected_secret.as_str())
+                && params.get("client_secret").map(String::as_str) != Some(expected_secret.as_str())
             {
                 return (
                     StatusCode::UNAUTHORIZED,

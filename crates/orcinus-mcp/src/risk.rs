@@ -1,7 +1,9 @@
 //! Per-tool risk classification (R4) and policy/grant/audit authorization (`FR-005`).
 
 use chrono::{DateTime, Utc};
-use orcinus_approvals::policy::{InitiatorKind, PolicyDecision, PolicyEffect, PolicyInput, RiskClass, evaluate};
+use orcinus_approvals::policy::{
+    InitiatorKind, PolicyDecision, PolicyEffect, PolicyInput, RiskClass, evaluate,
+};
 use orcinus_core::{ActorId, SubjectId};
 use orcinus_store::{
     ConnectorInstallRecord, ConnectorInstallState, ConnectorListingRecord, ConnectorTrust,
@@ -69,8 +71,9 @@ pub fn classify_tool_risk(
                     risk_class: RiskClass::ExternalWrite,
                     idempotent: false,
                     annotation_mismatch: true,
-                    reason: "manifest declared read but readOnlyHint=false; escalated to external_write"
-                        .into(),
+                    reason:
+                        "manifest declared read but readOnlyHint=false; escalated to external_write"
+                            .into(),
                 };
             }
             ClassifiedToolRisk {
@@ -120,7 +123,9 @@ pub fn classify_tool_risk(
             risk_class: RiskClass::ExternalWrite,
             idempotent: false,
             annotation_mismatch: true,
-            reason: format!("unrecognized manifest risk_class `{other}`; defaulted to external_write"),
+            reason: format!(
+                "unrecognized manifest risk_class `{other}`; defaulted to external_write"
+            ),
         },
     }
 }

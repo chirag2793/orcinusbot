@@ -115,7 +115,8 @@ impl ConnectorEgressGuard {
             || trimmed_host
                 .parse::<IpAddr>()
                 .is_ok_and(|ip| ip.is_loopback());
-        if scheme != "https" && !(self.allow_loopback_for_test && scheme == "http" && is_loopback_host)
+        if scheme != "https"
+            && !(self.allow_loopback_for_test && scheme == "http" && is_loopback_host)
         {
             return Err(McpError::EgressDenied(format!(
                 "scheme `{scheme}` is denied for `{trimmed_host}`"
@@ -139,10 +140,9 @@ impl ConnectorEgressGuard {
             return Ok((parsed, vec![IpAddr::V4(Ipv4Addr::LOCALHOST)]));
         }
 
-        let ips = resolver
-            .resolve(trimmed_host)
-            .await
-            .map_err(|e| McpError::EgressDenied(format!("dns check failed for `{trimmed_host}`: {e}")))?;
+        let ips = resolver.resolve(trimmed_host).await.map_err(|e| {
+            McpError::EgressDenied(format!("dns check failed for `{trimmed_host}`: {e}"))
+        })?;
 
         for ip in &ips {
             if is_denied_ip(*ip, &self.host_interface_ips)

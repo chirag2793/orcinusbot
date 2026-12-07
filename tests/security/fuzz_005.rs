@@ -69,7 +69,8 @@ fn assert_sanitized_invariants(raw: &str) {
 
 #[test]
 fn fuzz_005_manifest_corpus_and_mutations() {
-    let raw = fs::read_to_string(corpus_path("manifest/corpus.json")).expect("read manifest corpus");
+    let raw =
+        fs::read_to_string(corpus_path("manifest/corpus.json")).expect("read manifest corpus");
     let cases: Vec<Value> = serde_json::from_str(&raw).expect("parse manifest corpus");
     assert!(cases.len() >= 10);
 
@@ -137,7 +138,9 @@ fn fuzz_005_oauth_redirect_corpus_and_mutations() {
     let now = Utc::now();
     for case in &cases {
         let name = case["name"].as_str().expect("name");
-        let expected_uri = case["expected_redirect_uri"].as_str().expect("expected_uri");
+        let expected_uri = case["expected_redirect_uri"]
+            .as_str()
+            .expect("expected_uri");
         let cb_uri = case["callback_redirect_uri"].as_str().expect("cb_uri");
         let expected_state = case["expected_state"].as_str().expect("expected_state");
         let cb_state = case["callback_state"].as_str().expect("cb_state");
@@ -231,9 +234,30 @@ fn fuzz_005_tool_description_corpus_and_mutations() {
 
     let mut rng = StdRng::seed_from_u64(0x005F_AA55_0003);
     let adversarial_alphabet = [
-        '<', '>', '&', '/', ' ', '\n', '\t', '\0', '\u{001b}', '\u{007f}', '\u{009f}',
-        '\u{202e}', '\u{202d}', '\u{2066}', '\u{2069}', '\u{200b}', '\u{feff}', '\u{e0001}',
-        '\u{e0041}', 'A', 's', 'y', 'm', '🦀',
+        '<',
+        '>',
+        '&',
+        '/',
+        ' ',
+        '\n',
+        '\t',
+        '\0',
+        '\u{001b}',
+        '\u{007f}',
+        '\u{009f}',
+        '\u{202e}',
+        '\u{202d}',
+        '\u{2066}',
+        '\u{2069}',
+        '\u{200b}',
+        '\u{feff}',
+        '\u{e0001}',
+        '\u{e0041}',
+        'A',
+        's',
+        'y',
+        'm',
+        '🦀',
     ];
     for _ in 0..fuzz_iterations() {
         let len = rng.gen_range(0..1500);
@@ -251,8 +275,8 @@ fn fuzz_005_tool_description_corpus_and_mutations() {
 
 #[test]
 fn fuzz_005_mcp_message_corpus_and_mutations() {
-    let raw =
-        fs::read_to_string(corpus_path("mcp_message/corpus.json")).expect("read mcp_message corpus");
+    let raw = fs::read_to_string(corpus_path("mcp_message/corpus.json"))
+        .expect("read mcp_message corpus");
     let cases: Vec<Value> = serde_json::from_str(&raw).expect("parse mcp_message corpus");
     assert!(cases.len() >= 5);
 
@@ -279,11 +303,8 @@ fn fuzz_005_mcp_message_corpus_and_mutations() {
                     read_only_hint: Some(true),
                     input_schema: None,
                 });
-                let classified = classify_tool_risk(
-                    manifest_tool.as_ref(),
-                    mcp_hint,
-                    ConnectorTrust::Verified,
-                );
+                let classified =
+                    classify_tool_risk(manifest_tool.as_ref(), mcp_hint, ConnectorTrust::Verified);
                 assert_eq!(classified.risk_class, RiskClass::ExternalWrite);
                 assert_ne!(classified.risk_class, RiskClass::Read);
             }

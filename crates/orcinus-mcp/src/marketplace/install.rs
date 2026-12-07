@@ -145,8 +145,7 @@ pub async fn install_connector(
         return Err(McpError::DigestMismatch);
     }
 
-    let trust =
-        evaluate_listing_trust(listing, &manifest, trust_roots, edition, policy_lock, now)?;
+    let trust = evaluate_listing_trust(listing, &manifest, trust_roots, edition, policy_lock, now)?;
 
     let norm_now = audit::normalize_timestamp(now);
     let install = ConnectorInstallRecord {
