@@ -1128,6 +1128,145 @@
         }
       }
     },
+    "/v1/connectors/{id}/install": {
+      "parameters": [
+        {
+          "$ref": "#/components/parameters/ResourceId"
+        }
+      ],
+      "post": {
+        "operationId": "installConnector",
+        "summary": "Install a connector listing with digest pinning and EnterprisePolicyLock enforcement",
+        "responses": {
+          "201": {
+            "description": "Installed connector record",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ConnectorInstallView"
+                }
+              }
+            }
+          },
+          "403": {
+            "$ref": "#/components/responses/ApiError"
+          },
+          "404": {
+            "$ref": "#/components/responses/ApiError"
+          },
+          "409": {
+            "$ref": "#/components/responses/ApiError"
+          }
+        }
+      }
+    },
+    "/v1/connectors/{id}/connect": {
+      "parameters": [
+        {
+          "$ref": "#/components/parameters/ResourceId"
+        }
+      ],
+      "post": {
+        "operationId": "connectConnector",
+        "summary": "Store OAuth or API-key credentials in Vault and mark connector connected",
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/ConnectConnectorReq"
+              }
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "description": "Connected connector install record",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ConnectorInstallView"
+                }
+              }
+            }
+          },
+          "400": {
+            "$ref": "#/components/responses/ApiError"
+          },
+          "403": {
+            "$ref": "#/components/responses/ApiError"
+          },
+          "404": {
+            "$ref": "#/components/responses/ApiError"
+          }
+        }
+      }
+    },
+    "/v1/connectors/{id}/revoke": {
+      "parameters": [
+        {
+          "$ref": "#/components/parameters/ResourceId"
+        }
+      ],
+      "post": {
+        "operationId": "revokeConnector",
+        "summary": "Disable connector install and revoke active bot grants",
+        "responses": {
+          "200": {
+            "description": "Disabled connector install record",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ConnectorInstallView"
+                }
+              }
+            }
+          },
+          "404": {
+            "$ref": "#/components/responses/ApiError"
+          }
+        }
+      }
+    },
+    "/v1/bots/{id}/grants": {
+      "parameters": [
+        {
+          "$ref": "#/components/parameters/ResourceId"
+        }
+      ],
+      "post": {
+        "operationId": "grantBotConnector",
+        "summary": "Grant connector tools to a specific bot",
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/BotGrantReq"
+              }
+            }
+          }
+        },
+        "responses": {
+          "201": {
+            "description": "Created connector grant",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ConnectorGrantView"
+                }
+              }
+            }
+          },
+          "403": {
+            "$ref": "#/components/responses/ApiError"
+          },
+          "404": {
+            "$ref": "#/components/responses/ApiError"
+          }
+        }
+      }
+    },
     "/v1/connectors/{id}/grants": {
       "parameters": [
         {
@@ -2465,6 +2604,109 @@
           "created_at": {
             "type": "string",
             "format": "date-time"
+          },
+          "install_id": {
+            "type": ["string", "null"],
+            "format": "uuid"
+          },
+          "grants": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/ConnectorGrantView"
+            }
+          }
+        }
+      },
+      "ConnectorInstallView": {
+        "type": "object",
+        "required": [
+          "id",
+          "org_id",
+          "listing_id",
+          "trust",
+          "state",
+          "installed_by",
+          "created_at"
+        ],
+        "properties": {
+          "id": {
+            "type": "string",
+            "format": "uuid"
+          },
+          "org_id": {
+            "type": "string",
+            "format": "uuid"
+          },
+          "listing_id": {
+            "type": "string",
+            "format": "uuid"
+          },
+          "pinned_digest": {
+            "type": "array",
+            "items": {
+              "type": "integer"
+            }
+          },
+          "trust": {
+            "$ref": "#/components/schemas/ConnectorTrust"
+          },
+          "state": {
+            "$ref": "#/components/schemas/ConnectorInstallState"
+          },
+          "oauth_app_ref": {
+            "type": ["string", "null"]
+          },
+          "token_secret_id": {
+            "type": ["string", "null"],
+            "format": "uuid"
+          },
+          "installed_by": {
+            "type": "string",
+            "format": "uuid"
+          },
+          "created_at": {
+            "type": "string",
+            "format": "date-time"
+          }
+        }
+      },
+      "ConnectConnectorReq": {
+        "type": "object",
+        "properties": {
+          "access_token": {
+            "type": "string"
+          },
+          "refresh_token": {
+            "type": "string"
+          },
+          "expires_at": {
+            "type": ["string", "null"],
+            "format": "date-time"
+          },
+          "scopes": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            }
+          },
+          "scope": {
+            "type": "string"
+          }
+        }
+      },
+      "BotGrantReq": {
+        "type": "object",
+        "required": ["install_id", "tools_allowed"],
+        "properties": {
+          "install_id": {
+            "type": "string",
+            "format": "uuid"
+          },
+          "tools_allowed": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            }
           }
         }
       },

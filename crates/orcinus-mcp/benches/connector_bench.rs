@@ -32,7 +32,7 @@ fn bench_connector_call_overhead(c: &mut Criterion) {
         b.iter(|| {
             let desc = sanitize_tool_description(black_box("Fetch details for a GitHub issue."));
             let risk = classify_tool_risk(mt, Some(true), ConnectorTrust::Verified);
-            let _ = egress.check_host("api.githubcopilot.com").unwrap();
+            egress.check_host("api.githubcopilot.com").unwrap();
             let _ = limiter.check(&key, now);
             let decision = evaluate(
                 &[],

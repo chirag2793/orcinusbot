@@ -1,3 +1,4 @@
+mod connectors;
 mod web_ui;
 
 use chrono::{Duration, Utc};

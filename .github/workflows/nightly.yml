@@ -256,9 +256,66 @@ jobs:
           echo "Deferred Track 1 (Owner: @chirag2793, stage: pre-GA accessibility): External WCAG 2.2 AA accessibility audit with manual NVDA/VoiceOver assistive-tech sign-off."
           echo "Deferred Track 2 (Owner: @chirag2793, stage: pre-GA i18n): Localisation QA across added locales (RTL layout, pluralization, explicit time zone formatting)."
 
+  fuzz-005:
+    name: 005 Connector, Manifest, OAuth, Tool-Desc & MCP Extended Fuzz (1h budget) [@chirag2793]
+    runs-on:
+      - self-hosted
+      - rust
+    steps:
+      - uses: actions/checkout@v4
+      - uses: dtolnay/rust-toolchain@nightly
+      - name: Run 005 fuzz targets (1h budget across manifest, oauth, tool-desc, mcp)
+        run: |
+          cargo install --locked cargo-fuzz || true
+          if command -v cargo-fuzz >/dev/null 2>&1; then
+            for t in manifest_parse oauth_redirect tool_desc mcp_message; do
+              cargo fuzz run --fuzz-dir crates/orcinus-mcp/fuzz --target x86_64-unknown-linux-gnu "$t" -- -max_total_time=900
+            done
+          fi
+      - name: Run 005 extended corpus mutation harness
+        uses: dtolnay/rust-toolchain@master
+        with:
+          toolchain: "1.100.1"
+      - name: Run fuzz_005 extended iterations
+        env:
+          ORCINUS_FUZZ_ITERATIONS: "50000"
+        run: cargo test --locked -p orcinus-tests --test security fuzz_005 -- --nocapture
+
+  nightly-005-connectors:
+    name: 005 Weekly Live-Sandbox Contract Stub, Schema Drift & Trust-Root Revocation Drill [@chirag2793]
+    runs-on:
+      - self-hosted
+      - rust
+    steps:
+      - uses: actions/checkout@v4
+      - uses: dtolnay/rust-toolchain@master
+        with:
+          toolchain: "1.100.1"
+      - name: Run 005 connector security, schema-drift, and trust-root revocation drills
+        run: |
+          cargo test --locked -p orcinus-mcp -p orcinus-search -p orcinus-mcp-first -p orcinus-mcp-kit -- --nocapture
+          cargo test --locked -p orcinus-tests --test security fuzz_005 egress_005 leak_canaries_005 failure_injection_005 -- --nocapture
+          cargo test --locked -p orcinus-tests --test contract migrations_005 -- --nocapture
+      - name: Weekly live-sandbox connector contract stub
+        run: |
+          echo "Weekly live-sandbox contract stub (Owner: @chirag2793): enabled when ORCINUS_WEEKLY_LIVE_CONNECTORS=1 with sandboxed test credentials."
+
+  deferred-005-tracks:
+    name: 005 Deferred Tracks (OAuth Provider Verification & Public Marketplace Abuse Red-Team) [@chirag2793]
+    if: github.event.schedule == '0 2 * * 1' || github.event_name == 'workflow_dispatch'
+    runs-on:
+      - self-hosted
+      - rust
+    steps:
+      - uses: actions/checkout@v4
+      - name: OAuth provider app verification & marketplace abuse red-team stubs (T035)
+        run: |
+          echo "Deferred Track 1 (Owner: @chirag2793, stage: pre-GA hosted OAuth): OAuth provider app verification evidence (Google, Slack, GitHub, Microsoft CASA/review)."
+          echo "Deferred Track 2 (Owner: @chirag2793, stage: pre-GA marketplace): Public marketplace abuse red-team (typosquatting, prompt-injection descriptions, malicious stdio servers, revocation SLA)."
+
   notify-on-failure:
     name: Notify Owner on Nightly Failure (@chirag2793)
-    needs: [coverage-and-mutation, nightly-fuzz, soak-and-chaos-002, fuzz-002, fuzz-003, erasure-and-soak-003, nightly-stress-and-tsan, web-nightly-soak-and-a11y]
+    needs: [coverage-and-mutation, nightly-fuzz, soak-and-chaos-002, fuzz-002, fuzz-003, erasure-and-soak-003, fuzz-005, nightly-005-connectors, nightly-stress-and-tsan, web-nightly-soak-and-a11y]
     if: failure()
     runs-on:
       - self-hosted

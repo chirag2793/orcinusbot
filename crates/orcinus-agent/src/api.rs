@@ -9,13 +9,14 @@ use axum::http::{HeaderMap, HeaderValue, StatusCode, header};
 use axum::response::{IntoResponse, Response};
 use axum::routing::{delete, get, post, put};
 use axum::{Json, Router};
-use chrono::Utc;
+use chrono::{DateTime, Utc};
 use futures_util::{SinkExt, StreamExt};
 use hmac::{Hmac, Mac};
 use orcinus_approvals::decision::ApprovalSigner;
 use orcinus_approvals::queue::ApprovalService;
 use orcinus_core::{
-    ActorId, Edition, OrgId, OrgResidency, ProviderZdrMetadata, SandboxId, SubjectId,
+    ActorId, Edition, EnterprisePolicyLock, LocalSurfaceSettings, OrgId, OrgResidency,
+    ProviderZdrMetadata, SandboxId, SubjectId, Surface, may_enable,
 };
 use orcinus_llm::fallback::StoredFallbackChain;
 use orcinus_llm::{
@@ -23,13 +24,21 @@ use orcinus_llm::{
     ProviderCallContext, ProviderCapabilities, ProviderKind, TokenUsage, ToolCall, ToolDefinition,
     UsageSummary,
 };
+use orcinus_mcp::{
+    AuthKind, ConnectorManifest, ConnectorRateLimiter, McpError, OAuthTokenBundle, RateLimitConfig,
+    SignedManifestEnvelope, grant_bot_tools, install_connector, revoke_bot_grant,
+    store_oauth_tokens,
+};
+use orcinus_mcp_first::all_builtin_manifests;
 use orcinus_sandbox::stream::{
     LeaseAuthorizer, StreamClientMessage, StreamGateway, StreamMode, StreamServerMessage,
 };
 use orcinus_store::{
-    ApprovalRecord, BotRecord, BotState, BudgetRecord, ControlLeaseRecord, MessageRole, NewAudit,
-    OrgScope, RunRecord, RunState, SecretGrantRecord, SecretMetadataRecord, SessionRecord, Store,
-    StoreError, UsageRecord,
+    ApprovalRecord, BotRecord, BotState, BudgetRecord, ConnectorGrantRecord,
+    ConnectorInstallRecord, ConnectorInstallState, ConnectorListingRecord, ConnectorReviewStatus,
+    ConnectorTrust, ConnectorVisibility, ControlLeaseRecord, MessageRole, NewAudit, OrgScope,
+    RunRecord, RunState, SecretGrantRecord, SecretMetadataRecord, SessionRecord, Store, StoreError,
+    TrustRootRecord, UsageRecord, audit,
 };
 use orcinus_vault::{
     DekScope, ErasureReceipt, ErasureService, InMemoryTombstoneStore, LocalKeySource,
@@ -47,6 +56,7 @@ use uuid::Uuid;
 use crate::agent_loop::{
     GovernanceContext, RunConfig, ToolExecutor, ToolOutput, execute_or_resume_run_governed,
 };
+use crate::connector_dispatch::ConnectorDispatchContext;
 use crate::context::AgentEvent;
 use crate::error::AgentError;
 use crate::lease::{ControlLeaseService, DEFAULT_LEASE_TTL_SECS};
@@ -107,6 +117,12 @@ pub struct GovernanceHandles {
     pub run_models: Arc<Mutex<HashMap<Uuid, String>>>,
     pub fallback_chains: Arc<Mutex<HashMap<OrgId, StoredFallbackChain>>>,
     pub tombstone_store: Option<Arc<dyn TombstoneStore>>,
+    pub policy_lock: Arc<Mutex<EnterprisePolicyLock>>,
+    pub surface_settings: Arc<Mutex<LocalSurfaceSettings>>,
+    pub trust_roots: Arc<Mutex<Vec<TrustRootRecord>>>,
+    pub connector_rate_limiter: Arc<ConnectorRateLimiter>,
+    pub manifest_envelopes: Arc<Mutex<HashMap<Uuid, SignedManifestEnvelope>>>,
+    pub connector_dispatch: Option<Arc<ConnectorDispatchContext>>,
 }
 
 impl GovernanceHandles {
@@ -126,6 +142,12 @@ impl GovernanceHandles {
             run_models: Arc::new(Mutex::new(HashMap::new())),
             fallback_chains: Arc::new(Mutex::new(HashMap::new())),
             tombstone_store: None,
+            policy_lock: Arc::new(Mutex::new(EnterprisePolicyLock::default())),
+            surface_settings: Arc::new(Mutex::new(LocalSurfaceSettings::default())),
+            trust_roots: Arc::new(Mutex::new(Vec::new())),
+            connector_rate_limiter: Arc::new(ConnectorRateLimiter::new(RateLimitConfig::default())),
+            manifest_envelopes: Arc::new(Mutex::new(HashMap::new())),
+            connector_dispatch: None,
         }
     }
 
@@ -142,9 +164,129 @@ impl GovernanceHandles {
     }
 
     #[must_use]
+    pub fn with_policy_lock(self, lock: EnterprisePolicyLock) -> Self {
+        Self {
+            policy_lock: Arc::new(Mutex::new(lock)),
+            ..self
+        }
+    }
+
+    #[must_use]
+    pub fn with_surface_settings(self, settings: LocalSurfaceSettings) -> Self {
+        Self {
+            surface_settings: Arc::new(Mutex::new(settings)),
+            ..self
+        }
+    }
+
+    #[must_use]
+    pub fn with_trust_roots(self, roots: Vec<TrustRootRecord>) -> Self {
+        Self {
+            trust_roots: Arc::new(Mutex::new(roots)),
+            ..self
+        }
+    }
+
+    #[must_use]
+    pub fn with_connector_rate_limiter(mut self, limiter: Arc<ConnectorRateLimiter>) -> Self {
+        self.connector_rate_limiter = limiter;
+        self
+    }
+
+    #[must_use]
+    pub fn with_manifest_envelopes(self, envelopes: HashMap<Uuid, SignedManifestEnvelope>) -> Self {
+        Self {
+            manifest_envelopes: Arc::new(Mutex::new(envelopes)),
+            ..self
+        }
+    }
+
+    #[must_use]
+    pub fn with_connector_dispatch(mut self, dispatch: Arc<ConnectorDispatchContext>) -> Self {
+        self.connector_dispatch = Some(dispatch);
+        self
+    }
+
+    #[must_use]
     pub fn active_workers(&self) -> usize {
         self.active_run_workers.load(Ordering::SeqCst)
     }
+}
+
+/// Public listing projection for `GET /v1/connectors` (never includes Vault secret IDs or tokens).
+#[derive(Debug, Clone, Serialize, Deserialize)]
+pub struct ConnectorListingView {
+    pub id: Uuid,
+    pub connector_id: String,
+    pub version: String,
+    pub publisher: String,
+    pub review_status: ConnectorReviewStatus,
+    pub visibility: ConnectorVisibility,
+    pub trust: ConnectorTrust,
+    pub install_state: ConnectorInstallState,
+    pub permissions: Vec<String>,
+    pub tools: Vec<String>,
+    pub created_at: DateTime<Utc>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub install_id: Option<Uuid>,
+    #[serde(default)]
+    pub grants: Vec<ConnectorGrantRecord>,
+}
+
+/// OAuth / API-key credential payload for `POST /v1/connectors/{id}/connect`.
+/// Zeroized on drop and redacted in `Debug`.
+#[derive(Deserialize, zeroize::Zeroize, zeroize::ZeroizeOnDrop)]
+pub struct ConnectConnectorReq {
+    #[serde(default, alias = "token", alias = "api_key")]
+    pub access_token: Option<String>,
+    #[serde(default)]
+    pub refresh_token: Option<String>,
+    #[serde(default)]
+    #[zeroize(skip)]
+    pub expires_at: Option<DateTime<Utc>>,
+    #[serde(default)]
+    pub scopes: Vec<String>,
+    #[serde(default)]
+    pub scope: Option<String>,
+}
+
+impl std::fmt::Debug for ConnectConnectorReq {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        f.debug_struct("ConnectConnectorReq")
+            .field(
+                "access_token",
+                &self.access_token.as_ref().map(|_| "[REDACTED]"),
+            )
+            .field(
+                "refresh_token",
+                &self.refresh_token.as_ref().map(|_| "[REDACTED]"),
+            )
+            .field("expires_at", &self.expires_at)
+            .field("scopes", &self.scopes)
+            .field("scope", &self.scope)
+            .finish()
+    }
+}
+
+#[derive(Debug, Deserialize)]
+pub struct GrantConnectorReq {
+    pub bot_id: Uuid,
+    #[serde(default)]
+    pub tools_allowed: Vec<String>,
+}
+
+#[derive(Debug, Deserialize)]
+pub struct BotGrantReq {
+    #[serde(alias = "connector_id", alias = "listing_id")]
+    pub install_id: Uuid,
+    #[serde(default)]
+    pub tools_allowed: Vec<String>,
+}
+
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub struct PolicyLockState {
+    pub lock: EnterprisePolicyLock,
+    pub settings: LocalSurfaceSettings,
 }
 
 #[derive(Deserialize, zeroize::Zeroize, zeroize::ZeroizeOnDrop)]
@@ -427,6 +569,30 @@ pub fn openapi_spec() -> serde_json::Value {
             "/v1/sandboxes/{id}/terminal": {
                 "get": {"summary": "Authenticated sandbox terminal WS (typing requires ControlLease)"}
             },
+            "/v1/connectors": {
+                "get": {"summary": "List connector catalog entries, install states, permissions, and grants"}
+            },
+            "/v1/connectors/{id}/install": {
+                "post": {"summary": "Install a connector listing with digest pinning and policy lock enforcement"}
+            },
+            "/v1/connectors/{id}/connect": {
+                "post": {"summary": "Store OAuth/API-key credentials in Vault and connect installed connector"}
+            },
+            "/v1/connectors/{id}/revoke": {
+                "post": {"summary": "Disable connector install and revoke active bot grants"}
+            },
+            "/v1/connectors/{id}/grants": {
+                "post": {"summary": "Grant a connector install to a bot"}
+            },
+            "/v1/connectors/{id}/grants/{grant_id}": {
+                "delete": {"summary": "Revoke a bot connector grant"}
+            },
+            "/v1/bots/{id}/grants": {
+                "post": {"summary": "Grant connector tools to a specific bot"}
+            },
+            "/v1/policy/lock": {
+                "get": {"summary": "Get EnterprisePolicyLock and LocalSurfaceSettings"}
+            },
             "/v1/ws": {
                 "get": {"summary": "Authenticated WebSocket stream with monotonic replay"}
             }
@@ -478,6 +644,17 @@ fn build_api_router_with_gov(state: ApiState, gov: Arc<GovernanceHandles>) -> Ro
         )
         .route("/v1/sandboxes/{id}/stream", get(sandbox_stream_upgrade))
         .route("/v1/sandboxes/{id}/terminal", get(sandbox_terminal_upgrade))
+        .route("/v1/connectors", get(list_connectors))
+        .route("/v1/connectors/{id}/install", post(install_connector_handler))
+        .route("/v1/connectors/{id}/connect", post(connect_connector_handler))
+        .route("/v1/connectors/{id}/revoke", post(revoke_connector_handler))
+        .route("/v1/connectors/{id}/grants", post(grant_connector_handler))
+        .route(
+            "/v1/connectors/{id}/grants/{grant_id}",
+            delete(revoke_connector_grant_handler),
+        )
+        .route("/v1/bots/{id}/grants", post(grant_bot_connector_handler))
+        .route("/v1/policy/lock", get(get_policy_lock))
         .route("/v1/ws", get(ws_upgrade))
         .layer(Extension(gov))
         .with_state(state)
@@ -893,6 +1070,7 @@ async fn spawn_run_execution(
     let verifying_key = gov.signer.verifying_key();
     let enforce_policy = gov.enforce_policy;
     let vault = Arc::clone(&gov.vault);
+    let connector_dispatch = gov.connector_dispatch.clone();
 
     tokio::spawn(async move {
         let _guard = slot_guard;
@@ -918,12 +1096,15 @@ async fn spawn_run_execution(
                     max_steps: 8,
                     sandbox_id: None,
                 };
-                let gov_ctx = if enforce_policy {
+                let mut gov_ctx = if enforce_policy {
                     GovernanceContext::enforced(Some(verifying_key))
                         .with_vault_tokenization(vault, false)
                 } else {
                     GovernanceContext::legacy_unrestricted()
                 };
+                if let Some(cd) = connector_dispatch {
+                    gov_ctx = gov_ctx.with_connector_dispatch(cd);
+                }
                 execute_or_resume_run_governed(
                     &*bg_scope,
                     state.provider.as_ref(),
@@ -1500,6 +1681,469 @@ async fn revoke_secret_grant(
         return Err(ApiError::not_found("grant not found or already revoked"));
     }
     Ok(StatusCode::NO_CONTENT)
+}
+
+fn map_mcp_api_err(err: McpError) -> ApiError {
+    match err {
+        McpError::PolicyLocked(m)
+        | McpError::PolicyDenied(m)
+        | McpError::SignatureVerification(m)
+        | McpError::DowngradeOrReplay(m) => ApiError::forbidden(m),
+        McpError::UnverifiedBlockedInHosted => {
+            ApiError::forbidden("unverified connectors are blocked in hosted edition")
+        }
+        McpError::DigestMismatch => {
+            ApiError::new(StatusCode::CONFLICT, "connector manifest digest mismatch")
+        }
+        McpError::InstallNotActive(s) => ApiError::new(
+            StatusCode::CONFLICT,
+            format!("connector install is not active: {s}"),
+        ),
+        McpError::InvalidManifest(m) | McpError::OAuth(m) => ApiError::bad_request(m),
+        McpError::Store(e) => e.into(),
+        McpError::Vault(e) => map_vault_err(e),
+        other => ApiError::internal(other.to_string()),
+    }
+}
+
+async fn seed_builtin_catalog_if_empty(
+    scope: &dyn OrgScope,
+) -> Result<Vec<ConnectorListingRecord>, ApiError> {
+    let existing = scope.connectors_catalog().list_listings(None).await?;
+    if !existing.is_empty() {
+        return Ok(existing);
+    }
+    let now = audit::normalize_timestamp(Utc::now());
+    for manifest in all_builtin_manifests() {
+        let digest = manifest.manifest_digest().map_err(map_mcp_api_err)?;
+        let manifest_json = serde_json::to_value(&manifest)
+            .map_err(|e| ApiError::internal(format!("encode builtin manifest: {e}")))?;
+        let record = ConnectorListingRecord {
+            id: Uuid::new_v4(),
+            connector_id: manifest.connector.id.clone(),
+            version: manifest.connector.version.clone(),
+            manifest_digest: digest,
+            manifest: manifest_json,
+            publisher: manifest.connector.publisher.clone(),
+            signature: None,
+            countersignature: None,
+            review_status: ConnectorReviewStatus::Unreviewed,
+            visibility: manifest.connector.visibility,
+            created_at: now,
+        };
+        scope.connectors_catalog().upsert_listing(record).await?;
+    }
+    Ok(scope.connectors_catalog().list_listings(None).await?)
+}
+
+async fn resolve_connector_install(
+    scope: &dyn OrgScope,
+    id: Uuid,
+) -> Result<ConnectorInstallRecord, ApiError> {
+    if let Some(install) = scope.connector_installs().get_install(id).await? {
+        return Ok(install);
+    }
+    if let Some(install) = scope.connector_installs().get_install_by_listing(id).await? {
+        return Ok(install);
+    }
+    Err(ApiError::not_found("connector install not found"))
+}
+
+async fn merged_trust_roots(
+    scope: &dyn OrgScope,
+    gov: &GovernanceHandles,
+) -> Result<Vec<TrustRootRecord>, ApiError> {
+    let mut roots = scope.connectors_catalog().list_trust_roots(false).await?;
+    let extra = gov.trust_roots.lock().await.clone();
+    for root in extra {
+        if !roots.iter().any(|r| r.id == root.id) {
+            roots.push(root);
+        }
+    }
+    Ok(roots)
+}
+
+fn derive_origin_pattern(manifest: &ConnectorManifest) -> String {
+    manifest
+        .auth
+        .token_url
+        .clone()
+        .or_else(|| manifest.transport.endpoint.clone())
+        .or_else(|| {
+            manifest
+                .egress
+                .domains
+                .first()
+                .map(|d| format!("https://{}", d.trim_start_matches("*.")))
+        })
+        .unwrap_or_else(|| "https://localhost".to_string())
+}
+
+async fn list_connectors(
+    State(state): State<ApiState>,
+    headers: HeaderMap,
+) -> Result<Json<Vec<ConnectorListingView>>, ApiError> {
+    let (_principal, scope) = authenticate(&state, &headers).await?;
+    let listings = seed_builtin_catalog_if_empty(&*scope).await?;
+    let installs = scope.connector_installs().list_installs().await?;
+
+    let mut views = Vec::with_capacity(listings.len());
+    for listing in listings {
+        let manifest: Option<ConnectorManifest> =
+            serde_json::from_value(listing.manifest.clone()).ok();
+        let (permissions, tools) = match manifest {
+            Some(m) => {
+                let perms = if m.permissions.scopes.is_empty() {
+                    m.auth.scopes.clone()
+                } else {
+                    m.permissions.scopes.clone()
+                };
+                let tool_names = m.tool.into_iter().map(|t| t.name).collect();
+                (perms, tool_names)
+            }
+            None => (Vec::new(), Vec::new()),
+        };
+
+        let matched_install = installs.iter().find(|i| i.listing_id == listing.id);
+        let (trust, install_state, install_id, grants) = match matched_install {
+            Some(inst) => {
+                let grants = scope
+                    .connector_grants()
+                    .list_grants_for_install(inst.id)
+                    .await?;
+                (inst.trust, inst.state, Some(inst.id), grants)
+            }
+            None => {
+                let trust = if listing.review_status == ConnectorReviewStatus::Verified {
+                    ConnectorTrust::Verified
+                } else {
+                    ConnectorTrust::Unverified
+                };
+                (trust, ConnectorInstallState::Disabled, None, Vec::new())
+            }
+        };
+
+        views.push(ConnectorListingView {
+            id: listing.id,
+            connector_id: listing.connector_id,
+            version: listing.version,
+            publisher: listing.publisher,
+            review_status: listing.review_status,
+            visibility: listing.visibility,
+            trust,
+            install_state,
+            permissions,
+            tools,
+            created_at: listing.created_at,
+            install_id,
+            grants,
+        });
+    }
+
+    Ok(Json(views))
+}
+
+async fn install_connector_handler(
+    State(state): State<ApiState>,
+    Extension(gov): Extension<Arc<GovernanceHandles>>,
+    headers: HeaderMap,
+    Path(listing_id): Path<Uuid>,
+) -> Result<(StatusCode, Json<ConnectorInstallRecord>), ApiError> {
+    let (principal, scope) = authenticate(&state, &headers).await?;
+    let listing = scope
+        .connectors_catalog()
+        .get_listing(listing_id)
+        .await?
+        .ok_or_else(|| ApiError::not_found("connector listing not found"))?;
+
+    if scope
+        .connector_installs()
+        .get_install_by_listing(listing.id)
+        .await?
+        .is_some()
+    {
+        return Err(ApiError::new(
+            StatusCode::CONFLICT,
+            "connector is already installed",
+        ));
+    }
+
+    let trust_roots = merged_trust_roots(&*scope, &gov).await?;
+    let policy_lock = *gov.policy_lock.lock().await;
+    let install = install_connector(
+        &*scope,
+        state.edition,
+        &policy_lock,
+        &listing,
+        &trust_roots,
+        principal.subject_id,
+        Utc::now(),
+    )
+    .await
+    .map_err(map_mcp_api_err)?;
+
+    Ok((StatusCode::CREATED, Json(install)))
+}
+
+async fn connect_connector_handler(
+    State(state): State<ApiState>,
+    Extension(gov): Extension<Arc<GovernanceHandles>>,
+    headers: HeaderMap,
+    Path(id): Path<Uuid>,
+    Json(mut req): Json<ConnectConnectorReq>,
+) -> Result<Json<ConnectorInstallRecord>, ApiError> {
+    let (principal, scope) = authenticate(&state, &headers).await?;
+    let install = resolve_connector_install(&*scope, id).await?;
+    let listing = scope
+        .connectors_catalog()
+        .get_listing(install.listing_id)
+        .await?
+        .ok_or_else(|| ApiError::not_found("connector listing not found"))?;
+    let manifest: ConnectorManifest = serde_json::from_value(listing.manifest.clone())
+        .map_err(|e| ApiError::internal(format!("stored listing manifest invalid: {e}")))?;
+
+    let policy_lock = *gov.policy_lock.lock().await;
+    if install.trust == ConnectorTrust::Unverified
+        && (may_enable(&policy_lock, Surface::UnverifiedMarketplace).is_err()
+            || state.edition == Edition::Hosted)
+    {
+        return Err(ApiError::forbidden(
+            "unverified connectors are blocked by policy or hosted edition",
+        ));
+    }
+
+    let token_opt = std::mem::take(&mut req.access_token)
+        .map(|s| s.trim().to_string())
+        .filter(|s| !s.is_empty());
+
+    if token_opt.is_none() && manifest.auth.kind != AuthKind::None {
+        return Err(ApiError::bad_request("access_token or api_key is required"));
+    }
+
+    let now = Utc::now();
+    if let Some(access_token) = token_opt {
+        let refresh_token = std::mem::take(&mut req.refresh_token)
+            .map(|s| s.trim().to_string())
+            .filter(|s| !s.is_empty());
+        let scopes = std::mem::take(&mut req.scopes);
+        let bundle = OAuthTokenBundle {
+            access_token,
+            refresh_token,
+            expires_at: req.expires_at,
+            scope: scopes,
+        };
+        let key_scope = match req.scope.as_deref() {
+            Some("subject") => DekScope::Subject(principal.subject_id),
+            _ => DekScope::Org,
+        };
+        let origin_pattern = derive_origin_pattern(&manifest);
+        let _secret_id = store_oauth_tokens(
+            &gov.vault,
+            &*scope,
+            install.id,
+            &listing.connector_id,
+            &origin_pattern,
+            &bundle,
+            key_scope,
+            principal.subject_id,
+            now,
+        )
+        .await
+        .map_err(map_mcp_api_err)?;
+    } else {
+        scope
+            .connector_installs()
+            .update_install_state(install.id, ConnectorInstallState::Connected, None)
+            .await?;
+        append_audit(
+            &*scope,
+            &principal,
+            "connector.oauth.connect",
+            &install.id.to_string(),
+        )
+        .await?;
+    }
+
+    let updated = scope
+        .connector_installs()
+        .get_install(install.id)
+        .await?
+        .ok_or_else(|| ApiError::not_found("connector install not found"))?;
+    Ok(Json(updated))
+}
+
+async fn revoke_connector_handler(
+    State(state): State<ApiState>,
+    headers: HeaderMap,
+    Path(id): Path<Uuid>,
+) -> Result<Json<ConnectorInstallRecord>, ApiError> {
+    let (principal, scope) = authenticate(&state, &headers).await?;
+    let install = resolve_connector_install(&*scope, id).await?;
+    let now = Utc::now();
+
+    scope
+        .connector_installs()
+        .update_install_state(install.id, ConnectorInstallState::Disabled, None)
+        .await?;
+
+    let grants = scope
+        .connector_grants()
+        .list_grants_for_install(install.id)
+        .await?;
+    for g in grants {
+        if g.revoked_at.is_none() {
+            let _ = revoke_bot_grant(&*scope, install.id, g.id, principal.subject_id, now)
+                .await
+                .map_err(map_mcp_api_err)?;
+        }
+    }
+
+    append_audit(
+        &*scope,
+        &principal,
+        "connector.revoke",
+        &install.id.to_string(),
+    )
+    .await?;
+
+    let updated = scope
+        .connector_installs()
+        .get_install(install.id)
+        .await?
+        .ok_or_else(|| ApiError::not_found("connector install not found"))?;
+    Ok(Json(updated))
+}
+
+async fn create_connector_grant(
+    scope: &dyn OrgScope,
+    gov: &GovernanceHandles,
+    edition: Edition,
+    principal: &AuthPrincipal,
+    install: &ConnectorInstallRecord,
+    bot_id: Uuid,
+    tools_allowed: Vec<String>,
+) -> Result<ConnectorGrantRecord, ApiError> {
+    if install.state == ConnectorInstallState::Disabled {
+        return Err(ApiError::forbidden("connector install is disabled"));
+    }
+    let policy_lock = *gov.policy_lock.lock().await;
+    if install.trust == ConnectorTrust::Unverified
+        && (may_enable(&policy_lock, Surface::UnverifiedMarketplace).is_err()
+            || edition == Edition::Hosted)
+    {
+        return Err(ApiError::forbidden(
+            "unverified connectors cannot be granted under policy lock or hosted edition",
+        ));
+    }
+    if scope.bots().get(bot_id).await?.is_none() {
+        return Err(ApiError::not_found("bot not found"));
+    }
+    let cleaned_tools: Vec<String> = tools_allowed
+        .into_iter()
+        .map(|s| s.trim().to_string())
+        .filter(|s| !s.is_empty())
+        .collect();
+    if cleaned_tools.is_empty() {
+        return Err(ApiError::bad_request("tools_allowed must not be empty"));
+    }
+    let grant = grant_bot_tools(
+        scope,
+        install.id,
+        bot_id,
+        cleaned_tools,
+        principal.subject_id,
+        Utc::now(),
+    )
+    .await
+    .map_err(map_mcp_api_err)?;
+    Ok(grant)
+}
+
+async fn grant_connector_handler(
+    State(state): State<ApiState>,
+    Extension(gov): Extension<Arc<GovernanceHandles>>,
+    headers: HeaderMap,
+    Path(id): Path<Uuid>,
+    Json(req): Json<GrantConnectorReq>,
+) -> Result<(StatusCode, Json<ConnectorGrantRecord>), ApiError> {
+    let (principal, scope) = authenticate(&state, &headers).await?;
+    let install = resolve_connector_install(&*scope, id).await?;
+    let grant = create_connector_grant(
+        &*scope,
+        &gov,
+        state.edition,
+        &principal,
+        &install,
+        req.bot_id,
+        req.tools_allowed,
+    )
+    .await?;
+    Ok((StatusCode::CREATED, Json(grant)))
+}
+
+async fn revoke_connector_grant_handler(
+    State(state): State<ApiState>,
+    headers: HeaderMap,
+    Path((id, grant_id)): Path<(Uuid, Uuid)>,
+) -> Result<StatusCode, ApiError> {
+    let (principal, scope) = authenticate(&state, &headers).await?;
+    let install = resolve_connector_install(&*scope, id).await?;
+    let belongs = scope
+        .connector_grants()
+        .list_grants_for_install(install.id)
+        .await?
+        .into_iter()
+        .any(|g| g.id == grant_id);
+    if !belongs {
+        return Err(ApiError::not_found("connector grant not found"));
+    }
+    let revoked = revoke_bot_grant(&*scope, install.id, grant_id, principal.subject_id, Utc::now())
+        .await
+        .map_err(map_mcp_api_err)?;
+    if !revoked {
+        return Err(ApiError::not_found(
+            "connector grant not found or already revoked",
+        ));
+    }
+    Ok(StatusCode::NO_CONTENT)
+}
+
+async fn grant_bot_connector_handler(
+    State(state): State<ApiState>,
+    Extension(gov): Extension<Arc<GovernanceHandles>>,
+    headers: HeaderMap,
+    Path(bot_id): Path<Uuid>,
+    Json(req): Json<BotGrantReq>,
+) -> Result<(StatusCode, Json<ConnectorGrantRecord>), ApiError> {
+    let (principal, scope) = authenticate(&state, &headers).await?;
+    let install = resolve_connector_install(&*scope, req.install_id).await?;
+    let grant = create_connector_grant(
+        &*scope,
+        &gov,
+        state.edition,
+        &principal,
+        &install,
+        bot_id,
+        req.tools_allowed,
+    )
+    .await?;
+    Ok((StatusCode::CREATED, Json(grant)))
+}
+
+async fn get_policy_lock(
+    State(state): State<ApiState>,
+    Extension(gov): Extension<Arc<GovernanceHandles>>,
+    headers: HeaderMap,
+) -> Result<Json<PolicyLockState>, ApiError> {
+    let (_principal, _scope) = authenticate(&state, &headers).await?;
+    let lock = *gov.policy_lock.lock().await;
+    let raw_settings = *gov.surface_settings.lock().await;
+    let settings = LocalSurfaceSettings {
+        local_pc_enabled: raw_settings.is_enabled(Surface::LocalPc, &lock),
+        chrome_ext_enabled: raw_settings.is_enabled(Surface::ChromeExt, &lock),
+        cloud_stt_enabled: raw_settings.is_enabled(Surface::CloudStt, &lock),
+    };
+    Ok(Json(PolicyLockState { lock, settings }))
 }
 
 async fn publish_lease_state(

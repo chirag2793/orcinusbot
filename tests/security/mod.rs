@@ -1,9 +1,13 @@
 mod edition_features;
+mod egress_005;
 mod failure_injection;
 mod failure_injection_002;
 mod failure_injection_003;
+mod failure_injection_005;
+mod fuzz_005;
 mod leak_canaries_002;
 mod leak_canaries_003;
+mod leak_canaries_005;
 mod log_leaks;
 mod prompt_injection_ssrf;
 mod sandbox_channel;

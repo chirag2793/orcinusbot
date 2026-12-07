@@ -626,6 +626,82 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/v1/connectors/{id}/install": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                id: components["parameters"]["ResourceId"];
+            };
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /** Install a connector listing with digest pinning and EnterprisePolicyLock enforcement */
+        post: operations["installConnector"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/v1/connectors/{id}/connect": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                id: components["parameters"]["ResourceId"];
+            };
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /** Store OAuth or API-key credentials in Vault and mark connector connected */
+        post: operations["connectConnector"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/v1/connectors/{id}/revoke": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                id: components["parameters"]["ResourceId"];
+            };
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /** Disable connector install and revoke active bot grants */
+        post: operations["revokeConnector"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/v1/bots/{id}/grants": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                id: components["parameters"]["ResourceId"];
+            };
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /** Grant connector tools to a specific bot */
+        post: operations["grantBotConnector"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/v1/connectors/{id}/grants": {
         parameters: {
             query?: never;
@@ -1099,6 +1175,40 @@ export interface components {
             tools: string[];
             /** Format: date-time */
             created_at: string;
+            /** Format: uuid */
+            install_id?: string | null;
+            grants?: components["schemas"]["ConnectorGrantView"][];
+        };
+        ConnectorInstallView: {
+            /** Format: uuid */
+            id: string;
+            /** Format: uuid */
+            org_id: string;
+            /** Format: uuid */
+            listing_id: string;
+            pinned_digest?: number[];
+            trust: components["schemas"]["ConnectorTrust"];
+            state: components["schemas"]["ConnectorInstallState"];
+            oauth_app_ref?: string | null;
+            /** Format: uuid */
+            token_secret_id?: string | null;
+            /** Format: uuid */
+            installed_by: string;
+            /** Format: date-time */
+            created_at: string;
+        };
+        ConnectConnectorReq: {
+            access_token?: string;
+            refresh_token?: string;
+            /** Format: date-time */
+            expires_at?: string | null;
+            scopes?: string[];
+            scope?: string;
+        };
+        BotGrantReq: {
+            /** Format: uuid */
+            install_id: string;
+            tools_allowed: string[];
         };
         GrantConnectorReq: {
             /** Format: uuid */
@@ -2141,6 +2251,111 @@ export interface operations {
                     "application/json": components["schemas"]["ConnectorListingView"][];
                 };
             };
+        };
+    };
+    installConnector: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                id: components["parameters"]["ResourceId"];
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Installed connector record */
+            201: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ConnectorInstallView"];
+                };
+            };
+            403: components["responses"]["ApiError"];
+            404: components["responses"]["ApiError"];
+            409: components["responses"]["ApiError"];
+        };
+    };
+    connectConnector: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                id: components["parameters"]["ResourceId"];
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["ConnectConnectorReq"];
+            };
+        };
+        responses: {
+            /** @description Connected connector install record */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ConnectorInstallView"];
+                };
+            };
+            400: components["responses"]["ApiError"];
+            403: components["responses"]["ApiError"];
+            404: components["responses"]["ApiError"];
+        };
+    };
+    revokeConnector: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                id: components["parameters"]["ResourceId"];
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Disabled connector install record */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ConnectorInstallView"];
+                };
+            };
+            404: components["responses"]["ApiError"];
+        };
+    };
+    grantBotConnector: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                id: components["parameters"]["ResourceId"];
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["BotGrantReq"];
+            };
+        };
+        responses: {
+            /** @description Created connector grant */
+            201: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ConnectorGrantView"];
+                };
+            };
+            403: components["responses"]["ApiError"];
+            404: components["responses"]["ApiError"];
         };
     };
     grantConnector: {

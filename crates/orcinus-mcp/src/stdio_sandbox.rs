@@ -53,6 +53,7 @@ pub struct StdioSandboxConfig {
 
 impl StdioSandboxConfig {
     /// Constructs a sandbox config from a validated stdio [`ConnectorManifest`].
+    #[allow(clippy::too_many_arguments)]
     pub fn from_manifest(
         manifest: &ConnectorManifest,
         sandbox_id: SandboxId,

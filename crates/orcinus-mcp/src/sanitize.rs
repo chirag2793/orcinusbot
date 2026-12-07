@@ -187,18 +187,31 @@ pub fn cap_tool_output(val: Value, max_bytes: usize) -> (Value, bool) {
     (Value::String(preview), true)
 }
 
+fn json_escaped_char_len(ch: char) -> usize {
+    match ch {
+        '"' | '\\' | '\x08' | '\x0c' | '\n' | '\r' | '\t' => 2,
+        c if (c as u32) < 0x20 => 6,
+        c => c.len_utf8(),
+    }
+}
+
 fn truncate_json_string_budget(input: &str, max_json_inner_bytes: usize) -> String {
-    let mut out = String::new();
+    let mut out = String::with_capacity(input.len().min(max_json_inner_bytes));
+    let mut used = 0usize;
     for ch in input.chars() {
-        out.push(ch);
-        let encoded_len = serde_json::to_vec(&out)
-            .map(|v| v.len().saturating_sub(2))
-            .unwrap_or(usize::MAX);
-        if encoded_len > max_json_inner_bytes {
-            out.pop();
+        let step = json_escaped_char_len(ch);
+        if used + step > max_json_inner_bytes {
             break;
         }
+        out.push(ch);
+        used += step;
     }
+    while serde_json::to_vec(&out)
+        .map(|v| v.len().saturating_sub(2))
+        .unwrap_or(usize::MAX)
+        > max_json_inner_bytes
+        && out.pop().is_some()
+    {}
     out
 }
 

@@ -48,7 +48,7 @@ check_feature() {
   done < <(grep -oE '`[^`]+`' "$trace" | tr -d '`' | grep -E '(\.ts|\.tsx|\.mjs|\.json|\.rs|\.sh|\.yml|\.rego|\.md|/)' | sort -u)
 }
 
-for feat in "$ROOT_DIR/specs/001-core-platform-foundation" "$ROOT_DIR/specs/002-agent-core" "$ROOT_DIR/specs/003-vault-policy-approvals" "$ROOT_DIR/specs/004-web-ui"; do
+for feat in "$ROOT_DIR/specs/001-core-platform-foundation" "$ROOT_DIR/specs/002-agent-core" "$ROOT_DIR/specs/003-vault-policy-approvals" "$ROOT_DIR/specs/004-web-ui" "$ROOT_DIR/specs/005-connector-framework"; do
   check_feature "$feat"
 done
 
@@ -56,4 +56,4 @@ if [[ "$missing" -ne 0 ]]; then
   exit 1
 fi
 
-echo "OK: 100% of FR/SC entries across 001, 002, 003, and 004 trace to existing tests/policies."
+echo "OK: 100% of FR/SC entries across 001, 002, 003, 004, and 005 trace to existing tests/policies."
