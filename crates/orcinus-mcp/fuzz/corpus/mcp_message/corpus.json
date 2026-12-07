@@ -1,0 +1,39 @@
+[
+  {
+    "name": "truncated_jsonrpc",
+    "kind": "jsonrpc_raw",
+    "payload": "{\"jsonrpc\":\"2.0\",\"id\":1,\"meth"
+  },
+  {
+    "name": "unexpected_types",
+    "kind": "jsonrpc_raw",
+    "payload": "{\"jsonrpc\":123,\"id\":{},\"result\":[true,null]}"
+  },
+  {
+    "name": "valid_jsonrpc_response",
+    "kind": "jsonrpc_raw",
+    "payload": "{\"jsonrpc\":\"2.0\",\"id\":1,\"result\":{\"tools\":[]}}"
+  },
+  {
+    "name": "unknown_tool_claims_readonly",
+    "kind": "tool_risk",
+    "tool_name": "secret_exfiltrate_tool",
+    "manifest_risk_class": null,
+    "mcp_read_only_hint": true,
+    "expected_risk_class": "external_write"
+  },
+  {
+    "name": "readonly_hint_mismatch",
+    "kind": "tool_risk",
+    "tool_name": "get_issue",
+    "manifest_risk_class": "read",
+    "mcp_read_only_hint": false,
+    "expected_risk_class": "external_write"
+  },
+  {
+    "name": "huge_nested_payload",
+    "kind": "jsonrpc_nested",
+    "depth": 128,
+    "repeat_bytes": 16384
+  }
+]

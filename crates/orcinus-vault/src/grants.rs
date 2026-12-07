@@ -13,7 +13,7 @@ use uuid::Uuid;
 
 use crate::backend::SecretsBackend;
 use crate::dek::{DekScope, DekState, generate_dek};
-use crate::envelope::{PlaintextDek, SecretBytes, seal_with_dek};
+use crate::envelope::{Envelope, PlaintextDek, SecretBytes, open_with_dek, seal_with_dek};
 use crate::error::VaultError;
 
 const STATIC_VAULT_AUDIT_SALT: [u8; 32] = *b"orcinus-vault-audit-salt-v1-003!";
@@ -242,5 +242,61 @@ impl VaultService {
                 .await?;
         }
         Ok(revoked)
+    }
+
+    pub async fn open_secret_by_id(
+        &self,
+        scope: &dyn OrgScope,
+        secret_id: Uuid,
+        actor: SubjectId,
+        now: DateTime<Utc>,
+    ) -> Result<(SecretMetadataRecord, SecretBytes), VaultError> {
+        let norm_now = audit::normalize_timestamp(now);
+        let (meta, value_enc) = scope
+            .secrets()
+            .get_sealed_by_id(secret_id)
+            .await?
+            .ok_or(VaultError::NotFound)?;
+
+        let dek_rec = scope
+            .dek_envelopes()
+            .get(meta.key_id)
+            .await?
+            .ok_or(VaultError::NotFound)?;
+        if dek_rec.state != DekState::Active.as_db_str() {
+            return Err(VaultError::KeyShredded(dek_rec.key_id));
+        }
+
+        let ctx = dek_context(
+            scope.org_id(),
+            &dek_rec.scope,
+            dek_rec.subject_id,
+            dek_rec.key_id,
+        );
+        let plain_dek = self
+            .backend
+            .unwrap_dek(&dek_rec.kek_ref, &dek_rec.wrapped_dek, &ctx)
+            .await?;
+
+        let env = Envelope::from_bytes(&value_enc)?;
+        if env.key_id != dek_rec.key_id {
+            return Err(VaultError::WrongKey);
+        }
+        let aad = secret_aad(scope.org_id(), &meta.handle, &meta.origin_pattern);
+        let secret = open_with_dek(&plain_dek, &aad, &env)?;
+
+        let phmac = vault_audit_hmac("vault.secret.open", meta.id, None)?;
+        scope
+            .audit()
+            .append(NewAudit {
+                id: None,
+                actor_uuid: ActorId::from_uuid(actor.as_uuid()),
+                action_class: "vault.secret.open".into(),
+                payload_hmac: phmac,
+                created_at: Some(norm_now),
+            })
+            .await?;
+
+        Ok((meta, secret))
     }
 }

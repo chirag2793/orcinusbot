@@ -481,7 +481,12 @@ impl RunRepo for SqliteOrgScope {
         let candidate: Option<Vec<u8>> = sqlx::query_scalar(
             "SELECT id FROM runs
              WHERE org_id = ?1
-               AND (state = 'queued' OR (state = 'running' AND claim_expires_at IS NOT NULL AND claim_expires_at <= ?2))
+               AND ((state = 'queued' AND (claim_expires_at IS NULL OR claim_expires_at <= ?2))
+                    OR (state = 'running' AND claim_expires_at IS NOT NULL AND claim_expires_at <= ?2)
+                    OR (state = 'paused_lease' AND NOT EXISTS (
+                        SELECT 1 FROM control_leases l
+                        WHERE l.sandbox_id = runs.bot_id AND l.released_at IS NULL
+                          AND l.expires_at > ?2)))
              ORDER BY created_at ASC
              LIMIT 1",
         )
@@ -516,6 +521,33 @@ impl RunRepo for SqliteOrgScope {
         .map_err(map_sqlx_error)?;
         tx.commit().await.map_err(map_sqlx_error)?;
         parse_run(&row).map(Some)
+    }
+
+    async fn claim(
+        &self,
+        run_id: Uuid,
+        worker_id: &str,
+        now: DateTime<Utc>,
+        lease_ttl_secs: i64,
+    ) -> Result<bool, StoreError> {
+        let _guard = self.append_lock.lock().await;
+        let res = sqlx::query(
+            "UPDATE runs SET claimed_by = ?1, claim_expires_at = ?2
+             WHERE id = ?3 AND org_id = ?4 AND finished_at IS NULL
+               AND (claimed_by IS NULL OR claimed_by = ?1
+                    OR claim_expires_at IS NULL OR claim_expires_at <= ?5)",
+        )
+        .bind(worker_id)
+        .bind(audit::format_timestamp_rfc3339(
+            now + Duration::seconds(lease_ttl_secs),
+        ))
+        .bind(run_id.as_bytes().as_slice())
+        .bind(self.org_id.as_uuid().as_bytes().as_slice())
+        .bind(audit::format_timestamp_rfc3339(now))
+        .execute(&self.pool)
+        .await
+        .map_err(map_sqlx_error)?;
+        Ok(res.rows_affected() > 0)
     }
 
     async fn update_state(

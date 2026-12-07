@@ -33,13 +33,14 @@ async fn main() -> Result<(), Box<dyn std::error::Error>> {
         .unwrap_or_else(|_| "127.0.0.1:0".to_string())
         .parse()?;
 
-    let mut start_token = [0u8; 32];
-    if let Ok(hex_str) = std::env::var("ORCINUS_START_TOKEN_HEX") {
-        let bytes = hex::decode(hex_str.trim())?;
-        start_token = bytes
-            .try_into()
-            .map_err(|_| "ORCINUS_START_TOKEN_HEX must be 32 bytes")?;
-    }
+    // No default: a guessable token would let any local process pose as the guest.
+    let start_token: [u8; 32] = hex::decode(
+        std::env::var("ORCINUS_START_TOKEN_HEX")
+            .map_err(|_| "ORCINUS_START_TOKEN_HEX must be set")?
+            .trim(),
+    )?
+    .try_into()
+    .map_err(|_| "ORCINUS_START_TOKEN_HEX must be 32 bytes")?;
 
     let resolver = Arc::new(HickoryDnsResolver::system_or_default());
     let proxy = EgressProxy::start(

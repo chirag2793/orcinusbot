@@ -410,6 +410,27 @@ impl SecretRepo for PgOrgScope {
             (meta, value_enc)
         }))
     }
+
+    async fn get_sealed_by_id(
+        &self,
+        id: Uuid,
+    ) -> Result<Option<(SecretMetadataRecord, Vec<u8>)>, StoreError> {
+        let mut tx = begin_scoped_tx(&self.app_pool, self.org_id).await?;
+        let row = sqlx::query(
+            "SELECT id, org_id, handle, kind, key_id, origin_pattern, created_at, value_enc
+             FROM secrets WHERE id = $1",
+        )
+        .bind(id)
+        .fetch_optional(&mut *tx)
+        .await
+        .map_err(map_sqlx_error)?;
+        tx.commit().await.map_err(map_sqlx_error)?;
+        Ok(row.map(|r| {
+            let meta = parse_secret_meta(&r);
+            let value_enc: Vec<u8> = r.get("value_enc");
+            (meta, value_enc)
+        }))
+    }
 }
 
 #[async_trait]

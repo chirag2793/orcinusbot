@@ -1,5 +1,39 @@
 # 002-agent-core — Feature Status & Open Items
 
+## Wiring update 2026-12-07
+
+- **Item 1 fixed.** The provider comes from `ORCINUS_LLM_*` and the bot's system prompt is sent. Ran against a local OpenAI-compatible mock; no real vendor has been called.
+- **Item 2 fixed.** A failed run is marked `failed`.
+- **Runs survive restarts** (FR-006). A run holds a lease its executor renews; abandoned runs are picked up again. Ran: killed the server mid-reply and the run completed after restart.
+- **Item 3 partly fixed.** With `ORCINUS_SANDBOX=docker` the terminal is real, typing needs the control lease, and the agent pauses meanwhile. Ran in a browser. **There is still no screen view:** the guest has no display and returns a placeholder image.
+- **Item 4 fixed.** The server installs the crypto provider.
+- **Item 5 partly fixed.** Idle shutdown and the sandbox cap are enforced; derived credentials are unused (the sandbox has no network).
+- **Items 6 to 8 open.**
+- **Found:** some store-backed tests occasionally crash on exit with `double free or corruption` after passing. It also happens without these changes (7 of 1,920 parallel runs of `lease_props`). Not investigated.
+
+The validation table below describes commit `9b7e685`, before this work. Setup: [docs/running-the-server.md](../../docs/running-the-server.md).
+
+## Validation 2026-12-07 (commit `9b7e685`)
+
+**Not usable end to end.** The agent loop and provider adapters pass their tests with fakes, but the shipped servers are not connected to any model or tool.
+
+"Ran" means observed by running the code. "Code" means read in the source and not exercised.
+
+| # | Severity | Missing or broken | Evidence |
+| --- | --- | --- | --- |
+| 1 | Blocker | **No model is ever called.** Both servers are built with `FailClosedProvider` and `NoopToolExecutor`; no real provider adapter is constructed (FR-003, SC-001). | Code: `build_default_server_router` |
+| 2 | High | **A sent message gets no reply and no error.** The run still shows `running` after 10 seconds and the session holds only the user message. | Ran against `server-local` |
+| 3 | High | **Live view and terminal are placeholders.** The stream handler echoes terminal input back as output and is not connected to a sandbox (FR-009, FR-011). | Code: `handle_sandbox_stream` |
+| 4 | High | No shipped code installs a rustls crypto provider, while HTTP clients are built with `rustls-no-provider`. Provider calls are expected to panic once wired in. | Code: only tests call `install_default` |
+| 5 | Medium | Idle suspend, resource caps (FR-012) and derived credentials (FR-013) exist as types that no binary uses. | Code: `LayeredIdleController`, `DerivedCredentialAuthority` |
+| 6 | Medium | FR-016 (default model and vision) is still `NEEDS CLARIFICATION` (T031). | `spec.md` |
+| 7 | Low | The SC-005 latency test is flaky under load: p95 1530 ms in the full run, passing 3 of 3 when run alone. | Ran: `s1_agent_exit` |
+| 8 | Low | 3 consecutive clean nights (T075) not achieved. | `tasks.md`; nightly failing |
+
+---
+
+## Earlier status notes
+
 Implementation status: Pre-Phase, Phases **A–G** (`T001–T030`, `T032`), and Phase **Z** (`T070–T074`, `T076–T081`) are implemented and verified on `002-agent-core` (commit `dbbf9e8`).
 
 The items below remain open and must be resolved to close `002-agent-core` exit gates completely:

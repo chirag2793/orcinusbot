@@ -1,4 +1,5 @@
 use std::collections::HashMap;
+use std::path::PathBuf;
 use std::sync::Arc;
 
 use async_trait::async_trait;
@@ -11,6 +12,7 @@ use chrono::{DateTime, Duration as ChronoDuration, Utc};
 use orcinus_core::{OrgId, SubjectId};
 use orcinus_store::OrgScope;
 use serde::{Deserialize, Serialize};
+use tokio::io::AsyncWriteExt;
 use tokio::sync::Mutex;
 use uuid::Uuid;
 
@@ -244,6 +246,82 @@ impl TombstoneStore for S3TombstoneStore {
     }
 }
 
+/// Erasure records for the local edition: a file kept beside the database, not inside it,
+/// so restoring an older database cannot bring erased keys back.
+pub struct FileTombstoneStore {
+    org_id: OrgId,
+    path: PathBuf,
+    write_lock: Mutex<()>,
+}
+
+impl FileTombstoneStore {
+    #[must_use]
+    pub fn new(org_id: OrgId, path: impl Into<PathBuf>) -> Self {
+        Self {
+            org_id,
+            path: path.into(),
+            write_lock: Mutex::new(()),
+        }
+    }
+
+    /// A missing file means nothing was erased. An unreadable one is an error, because
+    /// treating it as empty would silently forget erasures.
+    async fn read(&self) -> Result<Vec<TombstoneRecord>, VaultError> {
+        match tokio::fs::read(&self.path).await {
+            Ok(raw) => serde_json::from_slice(&raw)
+                .map_err(|e| VaultError::BackendUnavailable(format!("tombstone file: {e}"))),
+            Err(e) if e.kind() == std::io::ErrorKind::NotFound => Ok(Vec::new()),
+            Err(e) => Err(VaultError::BackendUnavailable(format!(
+                "tombstone file: {e}"
+            ))),
+        }
+    }
+}
+
+#[async_trait]
+impl TombstoneStore for FileTombstoneStore {
+    async fn put_tombstone(
+        &self,
+        subject_id: SubjectId,
+        key_ids: &[Uuid],
+        now: DateTime<Utc>,
+    ) -> Result<String, VaultError> {
+        let unavailable =
+            |e: std::io::Error| VaultError::BackendUnavailable(format!("tombstone file: {e}"));
+        let _guard = self.write_lock.lock().await;
+        let mut records = self.read().await?;
+        records.push(TombstoneRecord {
+            org_id: self.org_id,
+            subject_id,
+            key_ids: key_ids.to_vec(),
+            erased_at: now,
+        });
+        let raw = serde_json::to_vec(&records)
+            .map_err(|e| VaultError::BackendUnavailable(format!("tombstone file: {e}")))?;
+        let staged = self.path.with_extension("tmp");
+        let mut file = tokio::fs::File::create(&staged)
+            .await
+            .map_err(unavailable)?;
+        file.write_all(&raw).await.map_err(unavailable)?;
+        file.sync_all().await.map_err(unavailable)?;
+        tokio::fs::rename(&staged, &self.path)
+            .await
+            .map_err(unavailable)?;
+        Ok(format!("subject/{}/manifest.json", subject_id.as_uuid()))
+    }
+
+    async fn list_tombstoned_key_ids(&self) -> Result<Vec<(SubjectId, Vec<Uuid>)>, VaultError> {
+        Ok(self
+            .read()
+            .await?
+            .into_iter()
+            .filter(|r| r.org_id == self.org_id)
+            .map(|r| (r.subject_id, r.key_ids))
+            .collect())
+    }
+}
+
+#[derive(Debug, Clone)]
 pub struct TombstoneReplayer;
 
 impl TombstoneReplayer {
@@ -270,5 +348,32 @@ impl TombstoneReplayer {
             }
         }
         Ok(deleted)
+    }
+}
+
+#[cfg(test)]
+mod file_store_tests {
+    use super::*;
+
+    #[tokio::test]
+    async fn erasures_survive_reopening_and_a_corrupt_file_is_an_error() {
+        let path = std::env::temp_dir().join(format!("tombstones-{}.json", Uuid::new_v4()));
+        let org = OrgId::new();
+        let (subject, key) = (SubjectId::new(), Uuid::new_v4());
+        let first = FileTombstoneStore::new(org, &path);
+        assert!(first.list_tombstoned_key_ids().await.unwrap().is_empty());
+        first
+            .put_tombstone(subject, &[key], Utc::now())
+            .await
+            .unwrap();
+
+        let reopened = FileTombstoneStore::new(org, &path);
+        assert_eq!(
+            reopened.list_tombstoned_key_ids().await.unwrap(),
+            vec![(subject, vec![key])]
+        );
+        tokio::fs::write(&path, b"not json").await.unwrap();
+        assert!(reopened.list_tombstoned_key_ids().await.is_err());
+        let _ = tokio::fs::remove_file(&path).await;
     }
 }

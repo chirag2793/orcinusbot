@@ -1,0 +1,62 @@
+[connector]
+id = "outlook"
+name = "Microsoft Outlook"
+publisher = "Microsoft"
+version = "0.1.0"
+category = "batch2"
+visibility = "public"
+
+[transport]
+kind = "oauth_api"
+endpoint = "https://graph.microsoft.com/v1.0"
+
+[auth]
+kind = "oauth2_pkce"
+scopes = ["Mail.Read", "Mail.Send", "Calendars.ReadWrite", "offline_access"]
+authorization_url = "https://login.microsoftonline.com/common/oauth2/v2.0/authorize"
+token_url = "https://login.microsoftonline.com/common/oauth2/v2.0/token"
+cimd_supported = false
+byo_oauth_supported = true
+
+[egress]
+domains = ["graph.microsoft.com", "login.microsoftonline.com"]
+
+[permissions]
+scopes = ["Mail.Read", "Mail.Send", "Calendars.ReadWrite", "offline_access"]
+data_access = "read_write"
+requires_user_approval_for_writes = true
+
+[[tool]]
+name = "list_messages"
+description = "List Outlook mail messages via Microsoft Graph."
+risk_class = "read"
+idempotent = true
+read_only_hint = true
+
+[[tool]]
+name = "get_message"
+description = "Read a specific Outlook mail message via Microsoft Graph."
+risk_class = "read"
+idempotent = true
+read_only_hint = true
+
+[[tool]]
+name = "list_calendar_events"
+description = "List Outlook calendar events in a time range."
+risk_class = "read"
+idempotent = true
+read_only_hint = true
+
+[[tool]]
+name = "create_calendar_event"
+description = "Create an Outlook calendar event via Microsoft Graph."
+risk_class = "external_write"
+idempotent = false
+read_only_hint = false
+
+[[tool]]
+name = "send_mail"
+description = "Send an email via Microsoft Outlook."
+risk_class = "send"
+idempotent = false
+read_only_hint = false

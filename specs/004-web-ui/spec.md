@@ -8,6 +8,7 @@
 
 ### US1 - Sign in (P1)
 **Acceptance**: hosted OIDC SSO with org and roles; self-host local owner account with per-install token; sessions device-bound; sign-out revokes.
+*(2026-12-07)* Login is switched off during testing: there is no sign-in page and the UI runs as a local owner. All of US1 is deferred to T054. The server still enforces authentication (FR-004).
 
 ### US2 - Create a bot and chat (P1)
 **Acceptance**: bot list/create/configure; chat streams tokens with a collapsible tool-call trace; secrets redacted in the trace; voice transcript lands in the input box, never auto-sent.
@@ -30,6 +31,12 @@
 ### US8 - Accessible and responsive (P1)
 **Acceptance**: WCAG 2.2 AA; keyboard-only operation; screen-reader labels; works from 360 px to desktop.
 
+### US9 - Chat-first workspace (P1) *(added 2026-12-07, revised the same day)*
+**Acceptance**: the app opens on the conversation. The sidebar lists conversations across bots with search, "New chat" and "Create bot". An empty chat shows a centred composer with the user's bots below it; the first message creates and names the session. In a thread, the user's messages are bubbles and replies are plain text, with tool calls as one collapsed line. Pending approvals for the open session can be decided in the thread; the bot's computer opens beside it; Enter sends and Shift+Enter adds a line.
+
+### US10 - Orca and ocean identity (P2) *(added 2026-12-07, redesign)*
+**Acceptance**: light and dark themes use the orca and ocean palette in [design.md](design.md); the sidebar is pale foam in light and abyss in dark; the high-contrast theme stays black and white; all branding is original.
+
 ### Edge Cases
 Session expiry mid-stream; WebSocket reconnect with replay; two users racing for the lease; approval resolved elsewhere; very long tool output; offline/slow network; RTL and long-name layouts; high-contrast and reduced-motion.
 
@@ -42,6 +49,11 @@ Session expiry mid-stream; WebSocket reconnect with replay; two users racing for
 - **FR-006**: i18n-ready strings; time zones explicit.
 - **FR-007**: Constitution X: Playwright E2E for every user story against the real API; accessibility checks (axe) in CI; visual regression; security headers tests.
 
+- **FR-008**: The home screen MUST be the conversation workspace with conversations as the main content of the sidebar. Management pages (usage, vault, connectors, settings) MUST be collapsed under one "Manage" item. While login is disabled the UI MUST NOT show any sign-in, account or sign-out control.
+- **FR-009**: Approvals shown inside chat MUST use the same signing path, risk confirmation and expiry rules as the inbox. "Always" is offered only in the inbox.
+- **FR-010**: Below 48rem the navigation MUST be closed until opened; at 48rem and above it is always visible and no menu button is shown.
+- **FR-011**: Text and background token pairs MUST meet WCAG 2.2 AA contrast (4.5:1) in every theme, checked automatically.
+
 ### Key Entities
 Screen/Route, UiSession, TraceView, ApprovalCard, UsageFigure, PolicyBadge.
 
@@ -52,5 +64,9 @@ Screen/Route, UiSession, TraceView, ApprovalCard, UsageFigure, PolicyBadge.
 - **SC-004**: Secret canary never appears in the DOM, network responses to the UI, or browser storage.
 - **SC-005**: A new user creates a bot and gets a first result in under 5 minutes.
 
+- **SC-006**: At 1366x768 the chat composer and send button are visible without scrolling the page.
+- **SC-007**: At 360 px the page content starts in the first screenful (navigation closed).
+
 ## Assumptions
+- The redesign takes interaction patterns common to agent workspaces. No code, names, UI or assets are copied from any reference project (Constitution IV).
 - Shared with desktop (007) and mobile (012) via the same React code and a shared Rust client crate.

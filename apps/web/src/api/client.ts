@@ -1,0 +1,525 @@
+import type {
+  AcquireLeaseReq,
+  ApprovalView,
+  BotRecord,
+  ConnectorGrantView,
+  ConnectorListingView,
+  ControlLeaseRecord,
+  CreateBotReq,
+  CreateSessionReq,
+  DecideApprovalReq,
+  ErasureReceipt,
+  GrantConnectorReq,
+  GrantSecretReq,
+  HealthResponse,
+  LabelledBudgetView,
+  LocalLoginReq,
+  LogoutResp,
+  MessageView,
+  OidcStartReq,
+  OidcStartResp,
+  PolicyLockState,
+  PostMessageReq,
+  PostMessageResp,
+  PutSecretReq,
+  RequestErasureBody,
+  RoutineReceiptView,
+  RoutineRunView,
+  RoutineView,
+  RunRecord,
+  SecretGrantRecord,
+  SecretMetadataRecord,
+  SessionRecord,
+  StoredFallbackChain,
+  ToggleRoutineReq,
+  UiSession,
+  UpdateBotReq,
+  UpsertBudgetReq,
+  UsageLimitsView,
+  UsageRecord,
+} from "./types";
+
+export class ApiError extends Error {
+  readonly status: number;
+  readonly code: string | undefined;
+
+  constructor(status: number, message: string, code?: string) {
+    super(message);
+    this.name = "ApiError";
+    this.status = status;
+    this.code = code;
+  }
+}
+
+export type FetchLike = (input: RequestInfo | URL, init?: RequestInit) => Promise<Response>;
+
+export interface OrcinusApiClientOptions {
+  baseUrl?: string | undefined;
+  fetchImpl?: FetchLike | undefined;
+  csrfToken?: string | null | undefined;
+  getCsrfToken?: (() => string | null | undefined) | undefined;
+  onUnauthorized?: (() => void) | undefined;
+}
+
+export interface ListMessagesQuery {
+  after_seq?: number | undefined;
+  limit?: number | undefined;
+}
+
+const SAFE_METHODS = new Set(["GET", "HEAD"]);
+
+function isRecord(value: unknown): value is Record<string, unknown> {
+  return typeof value === "object" && value !== null && !Array.isArray(value);
+}
+
+function encodeSegment(segment: string): string {
+  const trimmed = segment.trim();
+  if (trimmed.length === 0) {
+    throw new ApiError(400, "Path parameter must not be empty", "INVALID_PARAM");
+  }
+  return encodeURIComponent(trimmed);
+}
+
+export class OrcinusApiClient {
+  private readonly baseUrl: string;
+  private readonly fetchImpl: FetchLike;
+  private csrfTokenValue: string | null;
+  private readonly externalGetCsrfToken: (() => string | null | undefined) | undefined;
+  private onUnauthorizedCallback: (() => void) | undefined;
+
+  constructor(options: OrcinusApiClientOptions = {}) {
+    this.baseUrl = (options.baseUrl ?? "").replace(/\/+$/, "");
+    this.fetchImpl =
+      options.fetchImpl ??
+      ((input: RequestInfo | URL, init?: RequestInit) => globalThis.fetch(input, init));
+    this.csrfTokenValue = options.csrfToken ?? null;
+    this.externalGetCsrfToken = options.getCsrfToken;
+    this.onUnauthorizedCallback = options.onUnauthorized;
+  }
+
+  hasOnUnauthorized(): boolean {
+    return this.onUnauthorizedCallback !== undefined;
+  }
+
+  setOnUnauthorized(callback: (() => void) | undefined): void {
+    this.onUnauthorizedCallback = callback;
+  }
+
+  setCsrfToken(token: string | null): void {
+    this.csrfTokenValue = token;
+  }
+
+  getCsrfToken(): string | null {
+    const external = this.externalGetCsrfToken?.();
+    if (typeof external === "string" && external.length > 0) {
+      return external;
+    }
+    return this.csrfTokenValue;
+  }
+
+  private buildUrl(path: string, query?: Record<string, string | number | undefined>): string {
+    const normalizedPath = path.startsWith("/") ? path : `/${path}`;
+    const base = `${this.baseUrl}${normalizedPath}`;
+    if (!query) {
+      return base;
+    }
+    const params = new URLSearchParams();
+    for (const [key, val] of Object.entries(query)) {
+      if (val !== undefined) {
+        params.set(key, String(val));
+      }
+    }
+    const qs = params.toString();
+    return qs.length > 0 ? `${base}?${qs}` : base;
+  }
+
+  private async executeRaw(
+    method: "GET" | "HEAD" | "POST" | "PUT" | "PATCH" | "DELETE",
+    path: string,
+    options: {
+      body?: unknown;
+      query?: Record<string, string | number | undefined> | undefined;
+    } = {},
+  ): Promise<Response> {
+    const url = this.buildUrl(path, options.query);
+    const headers: Record<string, string> = {
+      Accept: "application/json",
+    };
+
+    const isMutation = !SAFE_METHODS.has(method);
+    if (isMutation) {
+      headers["Content-Type"] = "application/json";
+      const csrf = this.getCsrfToken();
+      if (csrf !== null && csrf.length > 0) {
+        headers["X-CSRF-Token"] = csrf;
+      }
+    } else if (options.body !== undefined) {
+      headers["Content-Type"] = "application/json";
+    }
+
+    const init: RequestInit = {
+      method,
+      credentials: "include",
+      headers,
+    };
+
+    if (options.body !== undefined && isMutation) {
+      init.body = JSON.stringify(options.body);
+    }
+
+    let response: Response;
+    try {
+      response = await this.fetchImpl(url, init);
+    } catch (err) {
+      const msg = err instanceof Error ? err.message : "Network request failed";
+      throw new ApiError(0, msg, "NETWORK_ERROR");
+    }
+
+    if (!response.ok) {
+      let message = response.statusText || `HTTP ${String(response.status)}`;
+      let code: string | undefined;
+      try {
+        const rawText = await response.text();
+        if (rawText.trim().length > 0) {
+          const parsed: unknown = JSON.parse(rawText);
+          if (isRecord(parsed)) {
+            if (typeof parsed["error"] === "string" && parsed["error"].length > 0) {
+              message = parsed["error"];
+            }
+            if (typeof parsed["code"] === "string" && parsed["code"].length > 0) {
+              code = parsed["code"];
+            }
+          }
+        }
+      } catch {
+        // Fail closed with HTTP status message when error payload is non-JSON.
+      }
+      const normalizedPath = path.startsWith("/") ? path : `/${path}`;
+      if (
+        response.status === 401 &&
+        normalizedPath !== "/auth/local/login" &&
+        normalizedPath !== "/auth/session"
+      ) {
+        this.onUnauthorizedCallback?.();
+      }
+      throw new ApiError(response.status, message, code);
+    }
+
+    return response;
+  }
+
+  private async request<TResponse>(
+    method: "GET" | "HEAD" | "POST" | "PUT" | "PATCH" | "DELETE",
+    path: string,
+    options: {
+      body?: unknown;
+      query?: Record<string, string | number | undefined> | undefined;
+    } = {},
+  ): Promise<TResponse> {
+    const response = await this.executeRaw(method, path, options);
+
+    if (response.status === 204) {
+      throw new ApiError(
+        response.status,
+        "Unexpected 204 No Content for JSON endpoint",
+        "INVALID_JSON",
+      );
+    }
+
+    let rawBody: string;
+    try {
+      rawBody = await response.text();
+    } catch {
+      throw new ApiError(response.status, "Failed to read response body", "INVALID_BODY");
+    }
+
+    if (rawBody.trim().length === 0) {
+      throw new ApiError(
+        response.status,
+        "Expected JSON response body but received empty payload",
+        "INVALID_JSON",
+      );
+    }
+
+    try {
+      return JSON.parse(rawBody) as TResponse;
+    } catch {
+      throw new ApiError(response.status, "Malformed JSON response from server", "INVALID_JSON");
+    }
+  }
+
+  private async requestNoContent(
+    method: "POST" | "DELETE",
+    path: string,
+    options: {
+      body?: unknown;
+      query?: Record<string, string | number | undefined> | undefined;
+    } = {},
+  ): Promise<void> {
+    await this.executeRaw(method, path, options);
+  }
+
+  // --- Health ---
+
+  getHealth(): Promise<HealthResponse> {
+    return this.request<HealthResponse>("GET", "/healthz");
+  }
+
+  // --- BFF Auth ---
+
+  async getSession(): Promise<UiSession> {
+    const session = await this.request<UiSession>("GET", "/auth/session");
+    if (session.authenticated && session.csrf_token) {
+      this.setCsrfToken(session.csrf_token);
+    } else if (!session.authenticated) {
+      this.setCsrfToken(null);
+    }
+    return session;
+  }
+
+  startOidc(req: OidcStartReq = {}): Promise<OidcStartResp> {
+    return this.request<OidcStartResp>("POST", "/auth/oidc/start", {
+      body: req,
+    });
+  }
+
+  async localLogin(req: LocalLoginReq): Promise<UiSession> {
+    const session = await this.request<UiSession>("POST", "/auth/local/login", {
+      body: req,
+    });
+    if (session.csrf_token) {
+      this.setCsrfToken(session.csrf_token);
+    }
+    return session;
+  }
+
+  async logout(): Promise<LogoutResp> {
+    const res = await this.request<LogoutResp>("POST", "/auth/logout", {
+      body: {},
+    });
+    this.setCsrfToken(null);
+    return res;
+  }
+
+  // --- Bots & Sessions ---
+
+  listBots(): Promise<BotRecord[]> {
+    return this.request<BotRecord[]>("GET", "/v1/bots");
+  }
+
+  createBot(req: CreateBotReq): Promise<BotRecord> {
+    return this.request<BotRecord>("POST", "/v1/bots", { body: req });
+  }
+
+  async getBot(botId: string): Promise<BotRecord> {
+    return this.request<BotRecord>("GET", `/v1/bots/${encodeSegment(botId)}`);
+  }
+
+  updateBot(botId: string, req: UpdateBotReq): Promise<BotRecord> {
+    return this.request<BotRecord>("PATCH", `/v1/bots/${encodeSegment(botId)}`, { body: req });
+  }
+
+  deleteBot(botId: string): Promise<void> {
+    return this.requestNoContent("DELETE", `/v1/bots/${encodeSegment(botId)}`);
+  }
+
+  listBotSessions(botId: string): Promise<SessionRecord[]> {
+    return this.request<SessionRecord[]>("GET", `/v1/bots/${encodeSegment(botId)}/sessions`);
+  }
+
+  createBotSession(botId: string, req: CreateSessionReq = {}): Promise<SessionRecord> {
+    return this.request<SessionRecord>("POST", `/v1/bots/${encodeSegment(botId)}/sessions`, {
+      body: req,
+    });
+  }
+
+  // --- Messages & Runs ---
+
+  listMessages(sessionId: string, query?: ListMessagesQuery): Promise<MessageView[]> {
+    return this.request<MessageView[]>(
+      "GET",
+      `/v1/sessions/${encodeSegment(sessionId)}/messages`,
+      query
+        ? {
+            query: {
+              after_seq: query.after_seq,
+              limit: query.limit,
+            },
+          }
+        : {},
+    );
+  }
+
+  postMessage(sessionId: string, req: PostMessageReq): Promise<PostMessageResp> {
+    return this.request<PostMessageResp>(
+      "POST",
+      `/v1/sessions/${encodeSegment(sessionId)}/messages`,
+      { body: req },
+    );
+  }
+
+  getRun(runId: string): Promise<RunRecord> {
+    return this.request<RunRecord>("GET", `/v1/runs/${encodeSegment(runId)}`);
+  }
+
+  cancelRun(runId: string): Promise<RunRecord> {
+    return this.request<RunRecord>("POST", `/v1/runs/${encodeSegment(runId)}/cancel`, { body: {} });
+  }
+
+  // --- Approvals ---
+
+  listApprovals(): Promise<ApprovalView[]> {
+    return this.request<ApprovalView[]>("GET", "/v1/approvals");
+  }
+
+  getApproval(approvalId: string): Promise<ApprovalView> {
+    return this.request<ApprovalView>("GET", `/v1/approvals/${encodeSegment(approvalId)}`);
+  }
+
+  decideApproval(approvalId: string, req: DecideApprovalReq): Promise<ApprovalView> {
+    return this.request<ApprovalView>("POST", `/v1/approvals/${encodeSegment(approvalId)}/decide`, {
+      body: req,
+    });
+  }
+
+  // --- Usage & Budgets ---
+
+  listUsage(): Promise<UsageRecord[]> {
+    return this.request<UsageRecord[]>("GET", "/v1/usage");
+  }
+
+  listBudgets(): Promise<LabelledBudgetView[]> {
+    return this.request<LabelledBudgetView[]>("GET", "/v1/budgets");
+  }
+
+  upsertBudget(req: UpsertBudgetReq): Promise<LabelledBudgetView> {
+    return this.request<LabelledBudgetView>("POST", "/v1/budgets", {
+      body: req,
+    });
+  }
+
+  getUsageLimits(): Promise<UsageLimitsView> {
+    return this.request<UsageLimitsView>("GET", "/v1/usage/limits");
+  }
+
+  setUsageFallback(chain: StoredFallbackChain): Promise<StoredFallbackChain> {
+    return this.request<StoredFallbackChain>("PUT", "/v1/usage/limits/fallback", { body: chain });
+  }
+
+  // --- Vault Secrets (metadata only on read) & Erasure ---
+
+  listSecrets(): Promise<SecretMetadataRecord[]> {
+    return this.request<SecretMetadataRecord[]>("GET", "/v1/secrets");
+  }
+
+  putSecret(req: PutSecretReq): Promise<SecretMetadataRecord> {
+    return this.request<SecretMetadataRecord>("POST", "/v1/secrets", {
+      body: req,
+    });
+  }
+
+  grantSecret(secretId: string, req: GrantSecretReq): Promise<SecretGrantRecord> {
+    return this.request<SecretGrantRecord>(
+      "POST",
+      `/v1/secrets/${encodeSegment(secretId)}/grants`,
+      { body: req },
+    );
+  }
+
+  revokeSecretGrant(secretId: string, grantId: string): Promise<void> {
+    return this.requestNoContent(
+      "DELETE",
+      `/v1/secrets/${encodeSegment(secretId)}/grants/${encodeSegment(grantId)}`,
+    );
+  }
+
+  requestErasure(req: RequestErasureBody = {}): Promise<ErasureReceipt> {
+    return this.request<ErasureReceipt>("POST", "/v1/erasure", { body: req });
+  }
+
+  // --- Sandbox Control Leases ---
+
+  acquireLease(sandboxId: string, req: AcquireLeaseReq = {}): Promise<ControlLeaseRecord> {
+    return this.request<ControlLeaseRecord>(
+      "POST",
+      `/v1/sandboxes/${encodeSegment(sandboxId)}/lease`,
+      { body: req },
+    );
+  }
+
+  releaseLease(sandboxId: string, leaseId?: string): Promise<void> {
+    return this.requestNoContent("DELETE", `/v1/sandboxes/${encodeSegment(sandboxId)}/lease`, {
+      query: leaseId !== undefined ? { lease_id: leaseId } : undefined,
+    });
+  }
+
+  // --- Routines (006 contract) ---
+
+  listRoutines(): Promise<RoutineView[]> {
+    return this.request<RoutineView[]>("GET", "/v1/routines");
+  }
+
+  toggleRoutine(routineId: string, req: ToggleRoutineReq): Promise<RoutineView> {
+    return this.request<RoutineView>("POST", `/v1/routines/${encodeSegment(routineId)}/toggle`, {
+      body: req,
+    });
+  }
+
+  triggerRoutine(routineId: string): Promise<RoutineRunView> {
+    return this.request<RoutineRunView>(
+      "POST",
+      `/v1/routines/${encodeSegment(routineId)}/trigger`,
+      { body: {} },
+    );
+  }
+
+  stopRoutineRun(routineId: string, runId: string): Promise<RoutineRunView> {
+    return this.request<RoutineRunView>(
+      "POST",
+      `/v1/routines/${encodeSegment(routineId)}/runs/${encodeSegment(runId)}/stop`,
+      { body: {} },
+    );
+  }
+
+  listRoutineRuns(routineId: string): Promise<RoutineRunView[]> {
+    return this.request<RoutineRunView[]>("GET", `/v1/routines/${encodeSegment(routineId)}/runs`);
+  }
+
+  getRoutineReceipt(runId: string): Promise<RoutineReceiptView> {
+    return this.request<RoutineReceiptView>(
+      "GET",
+      `/v1/routines/runs/${encodeSegment(runId)}/receipt`,
+    );
+  }
+
+  // --- Connectors (005 contract) ---
+
+  listConnectors(): Promise<ConnectorListingView[]> {
+    return this.request<ConnectorListingView[]>("GET", "/v1/connectors");
+  }
+
+  grantConnector(connectorId: string, req: GrantConnectorReq): Promise<ConnectorGrantView> {
+    return this.request<ConnectorGrantView>(
+      "POST",
+      `/v1/connectors/${encodeSegment(connectorId)}/grants`,
+      { body: req },
+    );
+  }
+
+  revokeConnectorGrant(connectorId: string, grantId: string): Promise<void> {
+    return this.requestNoContent(
+      "DELETE",
+      `/v1/connectors/${encodeSegment(connectorId)}/grants/${encodeSegment(grantId)}`,
+    );
+  }
+
+  // --- Enterprise Policy Lock (007/core contract) ---
+
+  getPolicyLock(): Promise<PolicyLockState> {
+    return this.request<PolicyLockState>("GET", "/v1/policy/lock");
+  }
+}
+
+export function createApiClient(options?: OrcinusApiClientOptions): OrcinusApiClient {
+  return new OrcinusApiClient(options);
+}

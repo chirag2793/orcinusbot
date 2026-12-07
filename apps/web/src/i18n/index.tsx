@@ -1,0 +1,130 @@
+import type { ReactElement, ReactNode } from "react";
+import { IntlProvider } from "react-intl";
+import enMessages from "./en.json" with { type: "json" };
+
+export const SUPPORTED_LOCALES = ["en"] as const;
+export type SupportedLocale = (typeof SUPPORTED_LOCALES)[number];
+
+export const DEFAULT_LOCALE: SupportedLocale = "en";
+export const DEFAULT_TIMEZONE = "UTC";
+
+export type TranslationKey = keyof typeof enMessages;
+export type MessageCatalog = Readonly<Record<string, string>>;
+
+export const MESSAGES: Readonly<Record<SupportedLocale, MessageCatalog>> = {
+  en: enMessages,
+};
+
+/**
+ * Resolves a requested locale tag to a supported locale, falling back to DEFAULT_LOCALE.
+ */
+export function resolveLocale(input?: string | null): SupportedLocale {
+  if (input === undefined || input === null || input.trim().length === 0) {
+    return DEFAULT_LOCALE;
+  }
+  const normalized = input.trim().toLowerCase();
+  for (const supported of SUPPORTED_LOCALES) {
+    if (normalized === supported || normalized.startsWith(`${supported}-`)) {
+      return supported;
+    }
+  }
+  return DEFAULT_LOCALE;
+}
+
+/**
+ * Checks whether an IANA time zone identifier is recognized by Intl.DateTimeFormat.
+ */
+export function isValidTimeZone(timeZone: string): boolean {
+  if (timeZone.trim().length === 0) {
+    return false;
+  }
+  try {
+    new Intl.DateTimeFormat("en", { timeZone });
+    return true;
+  } catch {
+    return false;
+  }
+}
+
+/**
+ * Resolves an explicit time zone or falls back to DEFAULT_TIMEZONE ("UTC").
+ */
+export function resolveTimeZone(timeZone?: string | null): string {
+  if (timeZone === undefined || timeZone === null) {
+    return DEFAULT_TIMEZONE;
+  }
+  const trimmed = timeZone.trim();
+  return isValidTimeZone(trimmed) ? trimmed : DEFAULT_TIMEZONE;
+}
+
+/**
+ * Returns the host browser's IANA time zone when valid, otherwise DEFAULT_TIMEZONE ("UTC").
+ */
+export function getBrowserTimeZone(): string {
+  try {
+    const resolved = Intl.DateTimeFormat().resolvedOptions().timeZone;
+    return resolveTimeZone(resolved);
+  } catch {
+    return DEFAULT_TIMEZONE;
+  }
+}
+
+/**
+ * Formats an ISO timestamp, epoch ms, or Date with an explicit time zone
+ * (always including `timeZoneName: "short"`).
+ */
+export function formatExplicitTimestamp(
+  iso: string | number | Date,
+  timeZone: string = DEFAULT_TIMEZONE,
+  locale: string = DEFAULT_LOCALE,
+): string {
+  const date = iso instanceof Date ? iso : new Date(iso);
+  if (Number.isNaN(date.getTime())) {
+    throw new RangeError(`Invalid timestamp provided to formatExplicitTimestamp: ${String(iso)}`);
+  }
+
+  const resolvedLocale = resolveLocale(locale);
+  const resolvedTimeZone = resolveTimeZone(timeZone);
+
+  return new Intl.DateTimeFormat(resolvedLocale, {
+    year: "numeric",
+    month: "short",
+    day: "2-digit",
+    hour: "2-digit",
+    minute: "2-digit",
+    second: "2-digit",
+    hour12: false,
+    timeZone: resolvedTimeZone,
+    timeZoneName: "short",
+  }).format(date);
+}
+
+export interface AppIntlProviderProps {
+  readonly locale?: string;
+  readonly timeZone?: string;
+  readonly children: ReactNode;
+}
+
+/**
+ * Application IntlProvider configured with ICU message formatting,
+ * supported locale resolution, and explicit time zone defaults.
+ */
+export function AppIntlProvider({
+  locale = DEFAULT_LOCALE,
+  timeZone = DEFAULT_TIMEZONE,
+  children,
+}: AppIntlProviderProps): ReactElement {
+  const resolvedLocale = resolveLocale(locale);
+  const resolvedTimeZone = resolveTimeZone(timeZone);
+
+  return (
+    <IntlProvider
+      locale={resolvedLocale}
+      defaultLocale={DEFAULT_LOCALE}
+      timeZone={resolvedTimeZone}
+      messages={MESSAGES[resolvedLocale]}
+    >
+      {children}
+    </IntlProvider>
+  );
+}

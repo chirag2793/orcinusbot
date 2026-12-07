@@ -1,0 +1,22 @@
+# Verified false positives only: made-up values that test secret redaction,
+# and one comparison of field names (RoutinesView.tsx). One fingerprint per finding.
+
+# History scan (gitleaks git)
+6d56b20c7391214c1bfa7c7de07bcdde6eda4601:apps/web/fuzz/corpus/routes/params.json:generic-api-key:39
+6d56b20c7391214c1bfa7c7de07bcdde6eda4601:apps/web/fuzz/corpus/xss/payloads.json:generic-api-key:125
+6d56b20c7391214c1bfa7c7de07bcdde6eda4601:apps/web/fuzz/corpus/xss/payloads.json:generic-api-key:129
+6d56b20c7391214c1bfa7c7de07bcdde6eda4601:apps/web/fuzz/corpus/xss/payloads.json:generic-api-key:130
+6d56b20c7391214c1bfa7c7de07bcdde6eda4601:apps/web/src/components/__tests__/SafeMarkdown.test.tsx:generic-api-key:84
+6d56b20c7391214c1bfa7c7de07bcdde6eda4601:apps/web/src/components/__tests__/SafeMarkdown.test.tsx:generic-api-key:85
+6d56b20c7391214c1bfa7c7de07bcdde6eda4601:apps/web/src/security/canary.test.ts:jwt:115
+6d56b20c7391214c1bfa7c7de07bcdde6eda4601:apps/web/src/features/routines/RoutinesView.tsx:generic-api-key:192
+
+# Working-tree scan (gitleaks dir)
+apps/web/fuzz/corpus/routes/params.json:generic-api-key:39
+apps/web/fuzz/corpus/xss/payloads.json:generic-api-key:125
+apps/web/fuzz/corpus/xss/payloads.json:generic-api-key:129
+apps/web/fuzz/corpus/xss/payloads.json:generic-api-key:130
+apps/web/src/components/__tests__/SafeMarkdown.test.tsx:generic-api-key:84
+apps/web/src/components/__tests__/SafeMarkdown.test.tsx:generic-api-key:85
+apps/web/src/security/canary.test.ts:jwt:115
+apps/web/src/features/routines/RoutinesView.tsx:generic-api-key:192

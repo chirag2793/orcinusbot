@@ -436,8 +436,12 @@ impl RunRepo for PgOrgScope {
         let mut tx = begin_scoped_tx(&self.app_pool, self.org_id).await?;
         let candidate: Option<Uuid> = sqlx::query_scalar(
             "SELECT id FROM runs
-             WHERE state = 'queued'
+             WHERE (state = 'queued' AND (claim_expires_at IS NULL OR claim_expires_at <= $1))
                 OR (state = 'running' AND claim_expires_at IS NOT NULL AND claim_expires_at <= $1)
+                OR (state = 'paused_lease' AND NOT EXISTS (
+                    SELECT 1 FROM control_leases l
+                    WHERE l.sandbox_id = runs.bot_id AND l.released_at IS NULL
+                      AND l.expires_at > $1))
              ORDER BY created_at ASC
              LIMIT 1
              FOR UPDATE SKIP LOCKED",
@@ -466,6 +470,32 @@ impl RunRepo for PgOrgScope {
         .map_err(map_sqlx_error)?;
         tx.commit().await.map_err(map_sqlx_error)?;
         parse_run(&row).map(Some)
+    }
+
+    async fn claim(
+        &self,
+        run_id: Uuid,
+        worker_id: &str,
+        now: DateTime<Utc>,
+        lease_ttl_secs: i64,
+    ) -> Result<bool, StoreError> {
+        let now = audit::normalize_timestamp(now);
+        let mut tx = begin_scoped_tx(&self.app_pool, self.org_id).await?;
+        let res = sqlx::query(
+            "UPDATE runs SET claimed_by = $1, claim_expires_at = $2
+             WHERE id = $3 AND finished_at IS NULL
+               AND (claimed_by IS NULL OR claimed_by = $1
+                    OR claim_expires_at IS NULL OR claim_expires_at <= $4)",
+        )
+        .bind(worker_id)
+        .bind(now + Duration::seconds(lease_ttl_secs))
+        .bind(run_id)
+        .bind(now)
+        .execute(&mut *tx)
+        .await
+        .map_err(map_sqlx_error)?;
+        tx.commit().await.map_err(map_sqlx_error)?;
+        Ok(res.rows_affected() > 0)
     }
 
     async fn update_state(

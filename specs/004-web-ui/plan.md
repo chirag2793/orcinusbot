@@ -30,7 +30,7 @@ apps/web/
 ## 3. Research Decisions
 - **R1 Framework/state**: Vite + React + TanStack Router/Query. Rationale: SPA (no SSR needed), works inside Tauri/mobile WebViews, strong caching, typed routes. Alternative Next.js rejected (SSR/runtime complexity in embedded shells).
 - **R2 Styling**: design tokens as CSS variables; Radix primitives for accessible behaviours; CSS modules (no runtime CSS-in-JS for perf/CSP). Check licences in CI.
-- **R3 Auth**: hosted = OIDC authorization code + PKCE via server (BFF cookie `HttpOnly; Secure; SameSite=Lax`, device-bound session); local = per-install token/owner login; no tokens in `localStorage`; CSRF via double-submit + Origin check.
+- **R3 Auth**: hosted = OIDC authorization code + PKCE via server (BFF cookie `HttpOnly; Secure; SameSite=Lax`, device-bound session); local = per-install token/owner login; no tokens in `localStorage`; CSRF via double-submit + Origin check. *(2026-12-07)* Login UI is off behind `LOGIN_ENABLED` (`features/auth/flags.ts`), with SSO separately behind `SSO_LOGIN_ENABLED`; the sign-in code and its unit tests stay. The mock server accepts cookieless requests unless `E2E_REQUIRE_LOGIN=1`.
 - **R4 Realtime**: single WS multiplexing subscriptions; event reducer idempotent on `event_seq`; reconnect with `last_seq`; backoff with jitter; UI shows connection state.
 - **R5 Live view**: noVNC/WebRTC component behind an interface; keyboard/pointer capture only while lease held; visible banner of controller; focus-trap safe for a11y.
 - **R6 Secrets hygiene**: API never returns values (003); UI types have no value field; Playwright canary asserts DOM, network, storage clean.
@@ -39,14 +39,22 @@ apps/web/
 - **R9 i18n**: ICU message format (`@formatjs`), English only in v0.1.0 but no hard-coded strings; explicit time zones.
 - **R10 Embedding**: build outputs reused by Tauri (desktop) and Tauri mobile; platform capability layer (`platform.ts`) abstracts push/biometrics/hotkeys.
 
+- **R11 Layout (redesign)**: conversation-first: one sidebar (conversations, then Chat/Approvals/Live View/Routines and a collapsed Manage group), a centred chat column, and an optional computer panel. Bot and session state lives in `features/chat/workspace.tsx` so the sidebar and chat share it. No top bar.
+- **R12 Visual identity (redesign)**: orca and ocean palette expressed only as CSS tokens, see [design.md](design.md). Original inline SVG mark; no new fonts or dependencies.
+
 ## 4. Contracts
 Consumes server OpenAPI (REST) and WS event schema (002/003); UI route map; component contracts documented in Storybook; `platform.ts` interface for shells; e2e fixtures API (`/test/*` endpoints only in test builds).
 
 ## 5. Quickstart
+`pnpm demo` builds and serves the UI with the mock backend (no login) on http://127.0.0.1:4173.
 `pnpm i && pnpm dev` (proxy to `server-local`); `pnpm test`; `pnpm e2e` (docker-compose with real API + fake provider + container sandbox); `pnpm storybook`.
 
 ## 6. Test Strategy (delta)
 Playwright journeys for every user story on Chromium/Firefox/WebKit; axe checks per route; visual regression in Storybook; security header tests; canary-secret scans (DOM, network, storage); WS reconnect/chaos tests (kill server mid-stream); performance budgets in CI (Lighthouse CI); fuzz for markdown/HTML rendering sanitisation of tool output (XSS).
+
+## 7. Security & Threat Model
+- Threat model: [docs/threat-models/004-web-ui.md](../../docs/threat-models/004-web-ui.md) (STRIDE analysis, trust boundaries, and residual risks RR-004-01 through RR-004-03 owned by `@chirag2793`, review date `2027-03-01`).
+- Research decisions R1–R10 confirmed for v0.1.0 implementation.
 
 ## Complexity Tracking
 None.

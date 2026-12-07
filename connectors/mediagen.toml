@@ -1,0 +1,55 @@
+[connector]
+id = "mediagen"
+name = "MediaGen"
+publisher = "OrcinusBot"
+version = "0.1.0"
+category = "first_party"
+visibility = "first_party"
+
+[transport]
+kind = "http_api"
+endpoint = "https://api.openai.com/v1"
+
+[auth]
+kind = "api_key"
+scopes = []
+
+[egress]
+domains = [
+  "api.openai.com",
+  "generativelanguage.googleapis.com",
+  "api.replicate.com",
+]
+
+[permissions]
+scopes = []
+data_access = "read_write"
+requires_user_approval_for_writes = true
+
+[[tool]]
+name = "list_models"
+description = "List configured image and video generation models."
+risk_class = "read"
+idempotent = true
+read_only_hint = true
+
+[[tool]]
+name = "get_generation_status"
+description = "Check status of an existing media generation job."
+risk_class = "read"
+idempotent = true
+read_only_hint = true
+
+[[tool]]
+name = "generate_image"
+description = "Generate an image using a configured paid media provider."
+risk_class = "spend"
+idempotent = false
+read_only_hint = false
+
+[[tool]]
+name = "generate_video"
+description = "Generate a video clip using a configured paid media provider."
+risk_class = "spend"
+idempotent = false
+read_only_hint = false

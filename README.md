@@ -1,4 +1,17 @@
+<p align="center">
+  <img src="assets/branding/orcinusbot-logo-8k-light.png" alt="OrcinusBot logo" width="420">
+</p>
+
 # OrcinusBot
+<p align="center">
+  <a href="https://www.rust-lang.org"><img alt="Built with Rust" src="https://img.shields.io/badge/built%20with-Rust%20%F0%9F%A6%80-dea584?logo=rust&logoColor=white"></a>
+  <img alt="Status: under development" src="https://img.shields.io/badge/status-under%20development-orange">
+</p>
+
+**Built with Rust**: memory-safe, fast, and a good fit for a platform that has to keep secrets and sandboxes safe.
+
+> [!WARNING]
+> **OrcinusBot is under active development.** It is not released yet. Interfaces, specs and behaviour will change, and nothing here is ready for production use.
 
 A Rust design for AI coworkers with their own sandboxed computers, shipped as a hosted multi-tenant service and as self-hosted native installers. Chirag decided that v0.1.0 is the full public release of every planned capability, with one confirmed exception: LLM provider subscription sign-in and partnerships stay after v0.1.0. iOS and Android apps are in v0.1.0 as well. Revised 4 Dec 2026 (Stockholm time).
 
@@ -686,3 +699,7 @@ All code, CI, IaC, and test files below are **`Create`** (greenfield repository)
 * **Unit & Contract Tests:** `cargo test --workspace` covering `tests/security/` and `tests/gdpr/`.
 * **Static Analysis & Continuous Security:** `cargo clippy -- -D warnings`, `semgrep` SAST, staging API DAST, and CI adversarial prompt-injection/SSRF suite.
 * **DR & External Pentest (S5):** Automated staging restore drill verifying **RTO <= 4h** and **RPO <= 15m** with all `shredded_key_tombstones` DEKs remaining unrecoverable, plus external microVM/crypto/GDPR pentest with all critical and high findings remediated.
+
+## License
+
+OrcinusBot is licensed under the [Apache License 2.0](LICENSE). See [NOTICE](NOTICE) and [CONTRIBUTING.md](CONTRIBUTING.md). The OrcinusBot name and logo are not covered by the licence.

@@ -36,6 +36,10 @@ override.tf.json
 *.db
 *.db-wal
 *.db-shm
+# Local server data: key salts, erasure records and bot workspaces
+*.salt
+*.tombstones.json
+*.sandboxes/
 *.sqlite
 *.sqlite3
 *.sock

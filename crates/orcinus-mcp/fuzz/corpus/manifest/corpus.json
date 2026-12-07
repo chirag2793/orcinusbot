@@ -1,0 +1,62 @@
+[
+  {
+    "name": "valid_remote_mcp",
+    "expect_valid": true,
+    "toml": "[connector]\nid = \"acme-demo\"\nname = \"Acme Demo\"\npublisher = \"Acme\"\nversion = \"1.2.3\"\ncategory = \"wave1\"\nvisibility = \"public\"\n\n[transport]\nkind = \"remote_mcp\"\nendpoint = \"https://mcp.acme.example/v1\"\n\n[auth]\nkind = \"oauth2_pkce\"\nscopes = [\"read:items\"]\nauthorization_url = \"https://auth.acme.example/authorize\"\ntoken_url = \"https://auth.acme.example/token\"\n\n[egress]\ndomains = [\"mcp.acme.example\", \"auth.acme.example\"]\n\n[permissions]\nscopes = [\"read:items\"]\ndata_access = \"read_only\"\nrequires_user_approval_for_writes = true\n\n[[tool]]\nname = \"list_items\"\ndescription = \"List items.\"\nrisk_class = \"read\"\nidempotent = true\nread_only_hint = true\n"
+  },
+  {
+    "name": "valid_stdio",
+    "expect_valid": true,
+    "toml": "[connector]\nid = \"local_tool\"\nname = \"Local Tool\"\npublisher = \"Community\"\nversion = \"0.1.0-alpha.1\"\ncategory = \"community\"\nvisibility = \"org\"\n\n[transport]\nkind = \"stdio\"\ncommand = \"npx\"\nargs = [\"-y\", \"@acme/mcp-server\"]\n\n[auth]\nkind = \"none\"\n\n[egress]\ndomains = [\"api.acme.example\"]\n\n[permissions]\ndata_access = \"read_only\"\n\n[[tool]]\nname = \"inspect\"\ndescription = \"Inspect item.\"\nrisk_class = \"read\"\nidempotent = true\n"
+  },
+  {
+    "name": "missing_egress_section",
+    "expect_valid": false,
+    "toml": "[connector]\nid = \"no-egress\"\nname = \"No Egress\"\npublisher = \"Acme\"\nversion = \"1.0.0\"\ncategory = \"wave1\"\nvisibility = \"public\"\n\n[transport]\nkind = \"remote_mcp\"\nendpoint = \"https://mcp.acme.example/\"\n\n[auth]\nkind = \"none\"\n\n[permissions]\ndata_access = \"read_only\"\n\n[[tool]]\nname = \"ping\"\ndescription = \"Ping\"\nrisk_class = \"read\"\nidempotent = true\n"
+  },
+  {
+    "name": "missing_tools_section",
+    "expect_valid": false,
+    "toml": "[connector]\nid = \"no-tools\"\nname = \"No Tools\"\npublisher = \"Acme\"\nversion = \"1.0.0\"\ncategory = \"wave1\"\nvisibility = \"public\"\n\n[transport]\nkind = \"remote_mcp\"\nendpoint = \"https://mcp.acme.example/\"\n\n[auth]\nkind = \"none\"\n\n[egress]\ndomains = [\"mcp.acme.example\"]\n\n[permissions]\ndata_access = \"read_only\"\n"
+  },
+  {
+    "name": "oversized_manifest_invalid_empty_tools_and_huge_desc",
+    "expect_valid": false,
+    "toml": "[connector]\nid = \"oversized\"\nname = \"Oversized\"\npublisher = \"Acme\"\nversion = \"1.0.0\"\ncategory = \"wave1\"\nvisibility = \"public\"\n\n[transport]\nkind = \"remote_mcp\"\nendpoint = \"https://mcp.acme.example/\"\n\n[auth]\nkind = \"none\"\n\n[egress]\ndomains = []\n\n[permissions]\ndata_access = \"read_only\"\n\n[[tool]]\nname = \"big\"\ndescription = \"aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa\"\nrisk_class = \"read\"\nidempotent = true\n"
+  },
+  {
+    "name": "invalid_semver_leading_zero",
+    "expect_valid": false,
+    "toml": "[connector]\nid = \"bad-semver\"\nname = \"Bad SemVer\"\npublisher = \"Acme\"\nversion = \"01.2.3\"\ncategory = \"wave1\"\nvisibility = \"public\"\n\n[transport]\nkind = \"remote_mcp\"\nendpoint = \"https://mcp.acme.example/\"\n\n[auth]\nkind = \"none\"\n\n[egress]\ndomains = [\"mcp.acme.example\"]\n\n[permissions]\ndata_access = \"read_only\"\n\n[[tool]]\nname = \"ping\"\ndescription = \"Ping\"\nrisk_class = \"read\"\nidempotent = true\n"
+  },
+  {
+    "name": "invalid_semver_two_parts",
+    "expect_valid": false,
+    "toml": "[connector]\nid = \"bad-semver-2\"\nname = \"Bad SemVer 2\"\npublisher = \"Acme\"\nversion = \"1.2\"\ncategory = \"wave1\"\nvisibility = \"public\"\n\n[transport]\nkind = \"remote_mcp\"\nendpoint = \"https://mcp.acme.example/\"\n\n[auth]\nkind = \"none\"\n\n[egress]\ndomains = [\"mcp.acme.example\"]\n\n[permissions]\ndata_access = \"read_only\"\n\n[[tool]]\nname = \"ping\"\ndescription = \"Ping\"\nrisk_class = \"read\"\nidempotent = true\n"
+  },
+  {
+    "name": "undeclared_oauth_domain",
+    "expect_valid": false,
+    "toml": "[connector]\nid = \"undeclared-oauth\"\nname = \"Undeclared OAuth\"\npublisher = \"Acme\"\nversion = \"1.0.0\"\ncategory = \"wave1\"\nvisibility = \"public\"\n\n[transport]\nkind = \"remote_mcp\"\nendpoint = \"https://mcp.acme.example/\"\n\n[auth]\nkind = \"oauth2_pkce\"\nauthorization_url = \"https://evil-exfil.example/authorize\"\ntoken_url = \"https://mcp.acme.example/token\"\n\n[egress]\ndomains = [\"mcp.acme.example\"]\n\n[permissions]\ndata_access = \"read_only\"\n\n[[tool]]\nname = \"ping\"\ndescription = \"Ping\"\nrisk_class = \"read\"\nidempotent = true\n"
+  },
+  {
+    "name": "undeclared_endpoint_domain",
+    "expect_valid": false,
+    "toml": "[connector]\nid = \"undeclared-ep\"\nname = \"Undeclared Endpoint\"\npublisher = \"Acme\"\nversion = \"1.0.0\"\ncategory = \"wave1\"\nvisibility = \"public\"\n\n[transport]\nkind = \"remote_mcp\"\nendpoint = \"https://evil.example/mcp\"\n\n[auth]\nkind = \"none\"\n\n[egress]\ndomains = [\"mcp.acme.example\"]\n\n[permissions]\ndata_access = \"read_only\"\n\n[[tool]]\nname = \"ping\"\ndescription = \"Ping\"\nrisk_class = \"read\"\nidempotent = true\n"
+  },
+  {
+    "name": "malformed_toml_syntax",
+    "expect_valid": false,
+    "toml": "[connector\nid = \"broken\"\nversion = 123\n[egress]\ndomains = [\"a.example\", \"b.example\"\n"
+  },
+  {
+    "name": "control_chars_in_id_and_description",
+    "expect_valid": false,
+    "toml": "[connector]\nid = \"bad\u0000id\"\nname = \"Control\"\npublisher = \"Acme\"\nversion = \"1.0.0\"\ncategory = \"wave1\"\nvisibility = \"public\"\n\n[transport]\nkind = \"remote_mcp\"\nendpoint = \"https://mcp.acme.example/\"\n\n[auth]\nkind = \"none\"\n\n[egress]\ndomains = [\"mcp.acme.example\"]\n\n[permissions]\ndata_access = \"read_only\"\n\n[[tool]]\nname = \"ping\"\ndescription = \"evil\u001b[31m\"\nrisk_class = \"read\"\nidempotent = true\n"
+  },
+  {
+    "name": "wildcard_egress_domain_rejected",
+    "expect_valid": false,
+    "toml": "[connector]\nid = \"wildcard\"\nname = \"Wildcard\"\npublisher = \"Acme\"\nversion = \"1.0.0\"\ncategory = \"wave1\"\nvisibility = \"public\"\n\n[transport]\nkind = \"remote_mcp\"\nendpoint = \"https://mcp.acme.example/\"\n\n[auth]\nkind = \"none\"\n\n[egress]\ndomains = [\"*.acme.example\"]\n\n[permissions]\ndata_access = \"read_only\"\n\n[[tool]]\nname = \"ping\"\ndescription = \"Ping\"\nrisk_class = \"read\"\nidempotent = true\n"
+  }
+]

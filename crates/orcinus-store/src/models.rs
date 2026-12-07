@@ -556,3 +556,220 @@ pub struct MediaArtifactRecord {
     pub created_at: DateTime<Utc>,
     pub tombstoned: bool,
 }
+
+// --- 005-connector-framework records ---
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, Serialize, Deserialize)]
+#[serde(rename_all = "snake_case")]
+pub enum ConnectorReviewStatus {
+    Unreviewed,
+    InReview,
+    Verified,
+    Rejected,
+    Revoked,
+}
+
+impl ConnectorReviewStatus {
+    #[must_use]
+    pub const fn as_db_str(self) -> &'static str {
+        match self {
+            Self::Unreviewed => "unreviewed",
+            Self::InReview => "in_review",
+            Self::Verified => "verified",
+            Self::Rejected => "rejected",
+            Self::Revoked => "revoked",
+        }
+    }
+
+    pub fn from_db_str(raw: &str) -> Option<Self> {
+        match raw {
+            "unreviewed" => Some(Self::Unreviewed),
+            "in_review" => Some(Self::InReview),
+            "verified" => Some(Self::Verified),
+            "rejected" => Some(Self::Rejected),
+            "revoked" => Some(Self::Revoked),
+            _ => None,
+        }
+    }
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, Serialize, Deserialize)]
+#[serde(rename_all = "snake_case")]
+pub enum ConnectorVisibility {
+    FirstParty,
+    Public,
+    Org,
+}
+
+impl ConnectorVisibility {
+    #[must_use]
+    pub const fn as_db_str(self) -> &'static str {
+        match self {
+            Self::FirstParty => "first_party",
+            Self::Public => "public",
+            Self::Org => "org",
+        }
+    }
+
+    pub fn from_db_str(raw: &str) -> Option<Self> {
+        match raw {
+            "first_party" => Some(Self::FirstParty),
+            "public" => Some(Self::Public),
+            "org" => Some(Self::Org),
+            _ => None,
+        }
+    }
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, Serialize, Deserialize)]
+#[serde(rename_all = "snake_case")]
+pub enum ConnectorTrust {
+    Verified,
+    Unverified,
+}
+
+impl ConnectorTrust {
+    #[must_use]
+    pub const fn as_db_str(self) -> &'static str {
+        match self {
+            Self::Verified => "verified",
+            Self::Unverified => "unverified",
+        }
+    }
+
+    pub fn from_db_str(raw: &str) -> Option<Self> {
+        match raw {
+            "verified" => Some(Self::Verified),
+            "unverified" => Some(Self::Unverified),
+            _ => None,
+        }
+    }
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, Serialize, Deserialize)]
+#[serde(rename_all = "snake_case")]
+pub enum ConnectorInstallState {
+    Installed,
+    Connected,
+    NeedsReauth,
+    Disabled,
+}
+
+impl ConnectorInstallState {
+    #[must_use]
+    pub const fn as_db_str(self) -> &'static str {
+        match self {
+            Self::Installed => "installed",
+            Self::Connected => "connected",
+            Self::NeedsReauth => "needs_reauth",
+            Self::Disabled => "disabled",
+        }
+    }
+
+    pub fn from_db_str(raw: &str) -> Option<Self> {
+        match raw {
+            "installed" => Some(Self::Installed),
+            "connected" => Some(Self::Connected),
+            "needs_reauth" => Some(Self::NeedsReauth),
+            "disabled" => Some(Self::Disabled),
+            _ => None,
+        }
+    }
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, Serialize, Deserialize)]
+#[serde(rename_all = "snake_case")]
+pub enum ConnectorBreakerState {
+    Closed,
+    Open,
+    HalfOpen,
+}
+
+impl ConnectorBreakerState {
+    #[must_use]
+    pub const fn as_db_str(self) -> &'static str {
+        match self {
+            Self::Closed => "closed",
+            Self::Open => "open",
+            Self::HalfOpen => "half_open",
+        }
+    }
+
+    pub fn from_db_str(raw: &str) -> Option<Self> {
+        match raw {
+            "closed" => Some(Self::Closed),
+            "open" => Some(Self::Open),
+            "half_open" => Some(Self::HalfOpen),
+            _ => None,
+        }
+    }
+}
+
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub struct ConnectorListingRecord {
+    pub id: Uuid,
+    pub connector_id: String,
+    pub version: String,
+    pub manifest_digest: [u8; 32],
+    pub manifest: serde_json::Value,
+    pub publisher: String,
+    pub signature: Option<Vec<u8>>,
+    pub countersignature: Option<Vec<u8>>,
+    pub review_status: ConnectorReviewStatus,
+    pub visibility: ConnectorVisibility,
+    pub created_at: DateTime<Utc>,
+}
+
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub struct ConnectorInstallRecord {
+    pub id: Uuid,
+    pub org_id: OrgId,
+    pub listing_id: Uuid,
+    pub pinned_digest: [u8; 32],
+    pub trust: ConnectorTrust,
+    pub state: ConnectorInstallState,
+    pub oauth_app_ref: Option<String>,
+    pub token_secret_id: Option<Uuid>,
+    pub installed_by: SubjectId,
+    pub created_at: DateTime<Utc>,
+}
+
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub struct ConnectorGrantRecord {
+    pub id: Uuid,
+    pub org_id: OrgId,
+    pub install_id: Uuid,
+    pub bot_id: Uuid,
+    pub tools_allowed: Vec<String>,
+    pub granted_by: SubjectId,
+    pub revoked_at: Option<DateTime<Utc>>,
+    pub created_at: DateTime<Utc>,
+}
+
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub struct ConnectorToolRiskRecord {
+    pub install_id: Uuid,
+    pub org_id: OrgId,
+    pub tool: String,
+    pub risk_class: String,
+    pub idempotent: bool,
+}
+
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub struct ConnectorRateStateRecord {
+    pub install_id: Uuid,
+    pub org_id: OrgId,
+    pub tool: String,
+    pub window_start: DateTime<Utc>,
+    pub calls: i32,
+    pub breaker: ConnectorBreakerState,
+}
+
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub struct TrustRootRecord {
+    pub id: Uuid,
+    pub name: String,
+    pub public_key: Vec<u8>,
+    pub valid_from: DateTime<Utc>,
+    pub revoked_at: Option<DateTime<Utc>>,
+}

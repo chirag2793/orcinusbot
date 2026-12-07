@@ -1,0 +1,250 @@
+import type * as React from "react";
+import { render, screen, waitFor } from "@testing-library/react";
+import userEvent from "@testing-library/user-event";
+import axe from "axe-core";
+import { beforeAll, beforeEach, describe, expect, it, vi } from "vitest";
+import { createApiClient, type FetchLike } from "../../api/client";
+import type { PolicyLockState, UiSession } from "../../api/types";
+import { OrcinusWsClient, type WebSocketFactory, type WebSocketLike } from "../../api/wsClient";
+import { OrcinusAppProvider, useOrcinusApp } from "../../state/sessionStore";
+import { SettingsView } from "./SettingsView";
+
+const AUTHENTICATED_SESSION: UiSession = {
+  authenticated: true,
+  edition: "hosted",
+  subject_id: "00000000-0000-0000-0000-000000000101",
+  org_id: "00000000-0000-0000-0000-000000000202",
+  display_name: "Ada Lovelace",
+  roles: ["admin"],
+  device_id: "dev-macbook-01",
+  device_bound: true,
+  csrf_token: "csrf-123",
+  expires_at: "2026-12-07T18:30:00Z",
+};
+
+const UNLOCKED_POLICY: PolicyLockState = {
+  lock: {
+    disable_local_pc: false,
+    disable_chrome_ext: false,
+    require_verified_marketplace: false,
+    disable_cloud_stt: false,
+  },
+  settings: {
+    local_pc_enabled: true,
+    chrome_ext_enabled: false,
+    cloud_stt_enabled: true,
+  },
+};
+
+const LOCKED_POLICY: PolicyLockState = {
+  lock: {
+    disable_local_pc: true,
+    disable_chrome_ext: true,
+    require_verified_marketplace: true,
+    disable_cloud_stt: true,
+  },
+  settings: {
+    local_pc_enabled: false,
+    chrome_ext_enabled: false,
+    cloud_stt_enabled: false,
+  },
+};
+
+function createStubWsClient(): OrcinusWsClient {
+  const socket: WebSocketLike = {
+    readyState: 3,
+    send: vi.fn(),
+    close: vi.fn(),
+    onopen: null,
+    onclose: null,
+    onerror: null,
+    onmessage: null,
+  };
+  const webSocketFactory: WebSocketFactory = () => socket;
+  return new OrcinusWsClient({ url: "ws://localhost/ws", webSocketFactory });
+}
+
+function SettingsStateProbe(): React.ReactElement {
+  const { theme, density, timeZone } = useOrcinusApp();
+  return (
+    <div data-testid="settings-probe">
+      <span data-testid="probe-theme">{theme}</span>
+      <span data-testid="probe-density">{density}</span>
+      <span data-testid="probe-timezone">{timeZone}</span>
+    </div>
+  );
+}
+
+function getRequestUrl(input: RequestInfo | URL): string {
+  if (typeof input === "string") {
+    return input;
+  }
+  if (input instanceof URL) {
+    return input.toString();
+  }
+  return input.url;
+}
+
+describe("SettingsView (T018)", () => {
+  beforeAll(() => {
+    // Radix Select calls pointer capture and scrollIntoView in DOM interactions.
+    if (typeof Element !== "undefined") {
+      if (typeof Element.prototype.hasPointerCapture !== "function") {
+        Element.prototype.hasPointerCapture = () => false;
+      }
+      if (typeof Element.prototype.setPointerCapture !== "function") {
+        Element.prototype.setPointerCapture = () => {};
+      }
+      if (typeof Element.prototype.releasePointerCapture !== "function") {
+        Element.prototype.releasePointerCapture = () => {};
+      }
+      if (typeof Element.prototype.scrollIntoView !== "function") {
+        Element.prototype.scrollIntoView = () => {};
+      }
+    }
+  });
+
+  beforeEach(() => {
+    window.localStorage.clear();
+    document.documentElement.removeAttribute("data-theme");
+    document.documentElement.removeAttribute("data-density");
+  });
+
+  it("allows changing theme, density, and explicit time zone", async () => {
+    const user = userEvent.setup();
+
+    const { container } = render(
+      <OrcinusAppProvider
+        wsClient={createStubWsClient()}
+        initialSession={AUTHENTICATED_SESSION}
+        initialPolicyLock={UNLOCKED_POLICY}
+      >
+        <SettingsView />
+        <SettingsStateProbe />
+      </OrcinusAppProvider>,
+    );
+
+    expect(screen.getByTestId("probe-theme")).toHaveTextContent("light");
+    expect(screen.getByTestId("probe-density")).toHaveTextContent("comfortable");
+    expect(screen.getByTestId("probe-timezone")).toHaveTextContent("UTC");
+
+    // Theme selector -> high-contrast
+    const themeTrigger = screen.getByRole("combobox", { name: /theme/i });
+    await user.click(themeTrigger);
+    await user.click(await screen.findByRole("option", { name: /high-contrast/i }));
+
+    await waitFor(() => {
+      expect(screen.getByTestId("probe-theme")).toHaveTextContent("high-contrast");
+    });
+    expect(document.documentElement.getAttribute("data-theme")).toBe("high-contrast");
+
+    // Density selector -> compact
+    const densityTrigger = screen.getByRole("combobox", { name: /density/i });
+    await user.click(densityTrigger);
+    await user.click(await screen.findByRole("option", { name: /compact/i }));
+
+    await waitFor(() => {
+      expect(screen.getByTestId("probe-density")).toHaveTextContent("compact");
+    });
+
+    // Time zone selector -> America/New_York
+    const tzTrigger = screen.getByRole("combobox", { name: /time zone/i });
+    await user.click(tzTrigger);
+    await user.click(await screen.findByRole("option", { name: /America\/New_York/i }));
+
+    await waitFor(() => {
+      expect(screen.getByTestId("probe-timezone")).toHaveTextContent("America/New_York");
+    });
+    expect(screen.getByTestId("timezone-preview")).toHaveTextContent(/\b(EST|EDT|GMT-[45])\b/);
+
+    const results = await axe.run(container);
+    expect(results.violations).toEqual([]);
+  });
+
+  it("renders enabled surface switches when policy locks are false", async () => {
+    const user = userEvent.setup();
+
+    render(
+      <OrcinusAppProvider
+        wsClient={createStubWsClient()}
+        initialSession={AUTHENTICATED_SESSION}
+        initialPolicyLock={UNLOCKED_POLICY}
+      >
+        <SettingsView />
+      </OrcinusAppProvider>,
+    );
+
+    const localPcSwitch = screen.getByRole("switch", { name: /local pc/i });
+    const chromeExtSwitch = screen.getByRole("switch", { name: /chrome extension/i });
+    const cloudSttSwitch = screen.getByRole("switch", { name: /cloud speech-to-text/i });
+    const verifiedMarketplaceSwitch = screen.getByRole("switch", {
+      name: /require verified marketplace/i,
+    });
+
+    expect(localPcSwitch).not.toBeDisabled();
+    expect(localPcSwitch).toBeChecked();
+    expect(chromeExtSwitch).not.toBeDisabled();
+    expect(chromeExtSwitch).not.toBeChecked();
+    expect(cloudSttSwitch).not.toBeDisabled();
+    expect(cloudSttSwitch).toBeChecked();
+    expect(verifiedMarketplaceSwitch).not.toBeDisabled();
+    expect(verifiedMarketplaceSwitch).not.toBeChecked();
+
+    await user.click(chromeExtSwitch);
+    expect(chromeExtSwitch).toBeChecked();
+    expect(screen.queryByText(/Locked by policy: EnterprisePolicyLock/i)).not.toBeInTheDocument();
+  });
+
+  it("fetches GET /v1/policy/lock and disables locked switches with PolicyLockIndicator (T018)", async () => {
+    const user = userEvent.setup();
+    const fetchMock = vi.fn<FetchLike>((input) => {
+      const url = getRequestUrl(input);
+      if (url.endsWith("/v1/policy/lock")) {
+        return Promise.resolve(
+          new Response(JSON.stringify(LOCKED_POLICY), {
+            status: 200,
+            headers: { "Content-Type": "application/json" },
+          }),
+        );
+      }
+      return Promise.resolve(new Response(JSON.stringify({ error: "Not found" }), { status: 404 }));
+    });
+
+    const api = createApiClient({ fetchImpl: fetchMock });
+
+    const { container } = render(
+      <OrcinusAppProvider
+        apiClient={api}
+        wsClient={createStubWsClient()}
+        initialSession={AUTHENTICATED_SESSION}
+      >
+        <SettingsView />
+      </OrcinusAppProvider>,
+    );
+
+    const localPcSwitch = await screen.findByRole("switch", { name: /local pc/i });
+    const chromeExtSwitch = screen.getByRole("switch", { name: /chrome extension/i });
+    const cloudSttSwitch = screen.getByRole("switch", { name: /cloud speech-to-text/i });
+    const verifiedMarketplaceSwitch = screen.getByRole("switch", {
+      name: /require verified marketplace/i,
+    });
+
+    await waitFor(() => {
+      expect(localPcSwitch).toBeDisabled();
+    });
+    expect(chromeExtSwitch).toBeDisabled();
+    expect(cloudSttSwitch).toBeDisabled();
+    expect(verifiedMarketplaceSwitch).toBeDisabled();
+    expect(verifiedMarketplaceSwitch).toBeChecked();
+
+    const lockIndicators = screen.getAllByText(/Locked by policy: EnterprisePolicyLock/i);
+    expect(lockIndicators).toHaveLength(4);
+
+    // Attempting to click a locked switch must not enable or toggle it
+    await user.click(localPcSwitch);
+    expect(localPcSwitch).not.toBeChecked();
+
+    const results = await axe.run(container);
+    expect(results.violations).toEqual([]);
+  });
+});

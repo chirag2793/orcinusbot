@@ -23,7 +23,7 @@ connectors/*.toml          # catalog manifests (endpoints as data)
 ```
 
 ## 3. Research Decisions
-- **R1 rmcp**: confirm licence file and maintenance; wrap behind `Connector`; pin version; vendor a thin fallback client only if blocked.
+- **R1 rmcp**: verified `rmcp` `3.12.1` (`Apache-2.0` / MIT relicensing transition, active upstream `https://github.com/modelcontextprotocol/rust-sdk/`, MSRV `1.88`, compatible with workspace MSRV `1.100` and `deny.toml` allowed licences); wrapped behind `orcinus_mcp::Connector` trait; pinned in workspace `Cargo.toml` (`features = ["client", "server", "transport-async-rw", "transport-streamable-http-client", "transport-streamable-http-client-reqwest", "reqwest-tls-no-provider", "base64", "uuid", "chrono"]`). Also verified `oauth2 = 5.0.0` (MIT/Apache-2.0), `governor = 0.10.4` (MIT), `ed25519-dalek = 3.0.0` (BSD-3-Clause), `jsonschema = 0.64.1` (MIT, `default-features = false` + `idna`), and `toml = 1.2.3+spec-1.1.0`.
 - **R2 OAuth**: PKCE + `state` + exact redirect match; RFC 9728 protected-resource metadata discovery; CIMD support; refresh tokens in vault; refresh failure ⇒ connector `needs_reauth`, runs get a clear error not a retry loop.
 - **R3 Manifest**: TOML with `[connector] id,name,publisher,version`, `[transport]`, `[auth]`, `[egress] domains=[]`, `[[tool]] name,risk_class,idempotent`, `[permissions]`. Canonical bytes = TOML re-serialised canonically; signature ed25519 over SHA-256 digest; countersignature by us after review; trust roots shipped in app and rotated via signed update.
 - **R4 Risk classification**: unknown tools default `write` (ask); read-only only if manifest says so **and** MCP tool annotation (`readOnlyHint`) agrees; mismatch ⇒ treated as write.
@@ -40,6 +40,14 @@ connectors/*.toml          # catalog manifests (endpoints as data)
 
 ## 6. Test Strategy (delta)
 Conformance kit for every connector (auth, list tools, read, gated write, 429 handling, revoke). Fuzz manifest parser and OAuth redirect handling. Injection corpus for tool descriptions/outputs. Signature tamper tests, downgrade/replay of listings. Egress enforcement tests (undeclared domain blocked). Weekly live-sandbox contract runs for first-wave services. Token-leak scan.
+
+## 7. Security, Threat Model & OAuth Launch Gate Tracking
+- Threat model: [docs/threat-models/005-connector-framework.md](../../docs/threat-models/005-connector-framework.md) (STRIDE analysis and residual risks `RR-005-01`–`RR-005-03`, owner `@chirag2793`, review date `2027-03-01`).
+- Hosted OAuth app verification tracking (`T022`, owner `@chirag2793`, legal entity: OrcinusBot Inc. / EU verification dossier):
+  - **GitHub OAuth / GitHub App**: scope `repo:status`, `read:user`; owner `@chirag2793`; target pre-alpha gate `2027-01-15`; local BYO OAuth supported via `ByoOAuthConfig`.
+  - **Slack OAuth v2**: scopes `channels:read`, `chat:write`; owner `@chirag2793`; target pre-alpha gate `2027-01-22`; local BYO OAuth supported.
+  - **Google (Gmail & Calendar) CASA / Restricted Scopes**: scopes `gmail.readonly`, `gmail.send`, `calendar.events`; owner `@chirag2793`; target GA gate `2027-02-15` (external CASA Tier 2 audit); local BYO OAuth supported.
+  - **Microsoft Graph (Outlook)**: scopes `Mail.Read`, `Mail.Send`, `Calendars.ReadWrite`; owner `@chirag2793`; target GA gate `2027-02-15`; local BYO OAuth supported.
 
 ## Complexity Tracking
 Three new crates beyond 001 layout: `orcinus-mcp-first`, `orcinus-search`, `orcinus-mcp-kit` — justified to keep first-party code and test harness out of the core trait crate.

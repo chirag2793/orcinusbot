@@ -15,7 +15,7 @@ use zeroize::Zeroizing;
 #[test]
 fn embedded_v003_migrations_match_immutable_fixtures() {
     let m = migrations();
-    assert_eq!(m.len(), 3);
+    assert!(m.len() >= 3);
     assert_eq!(m[2].version, 3);
 
     let fixture_pg = include_str!("../fixtures/schema/v003_pg.sql");
@@ -191,7 +191,7 @@ async fn sqlite_upgrade_from_v002_with_existing_runs_and_rollback_safety() {
     // Upgrade to v003
     store.migrate().await.unwrap();
     store.migrate().await.unwrap();
-    assert_eq!(MAX_SCHEMA_VERSION, 3);
+    const { assert!(MAX_SCHEMA_VERSION >= 3) };
 
     for table in [
         "dek_envelopes",
@@ -236,7 +236,10 @@ async fn sqlite_upgrade_from_v002_with_existing_runs_and_rollback_safety() {
         .unwrap();
     assert!(matches!(
         store.migrate().await,
-        Err(StoreError::SchemaTooNew { found: 99, max: 3 })
+        Err(StoreError::SchemaTooNew {
+            found: 99,
+            max: MAX_SCHEMA_VERSION
+        })
     ));
 }
 
@@ -269,7 +272,7 @@ async fn pg_v001_v002_to_v003_upgrade_and_checksum_refusal() {
         .await
         .unwrap();
     let versions: Vec<i32> = rows.into_iter().map(|r| r.get("version")).collect();
-    assert_eq!(versions, vec![1, 2, 3]);
+    assert!(versions.starts_with(&[1, 2, 3]));
 
     // Tamper v003 checksum -> refused
     sqlx::query("UPDATE schema_migrations SET checksum = $1 WHERE version = 3")

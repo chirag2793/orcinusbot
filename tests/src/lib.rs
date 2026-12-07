@@ -200,21 +200,12 @@ pub fn ensure_sandboxd_bin() -> PathBuf {
         return default_bin;
     }
 
-    let test_target_dir = workspace_root.join("target/guest-test-bin");
     let cargo = std::env::var("CARGO").unwrap_or_else(|_| "cargo".to_string());
     let status = std::process::Command::new(cargo)
         .current_dir(&workspace_root)
-        .args([
-            "build",
-            "-p",
-            "orcinus-guest",
-            "--bin",
-            "sandboxd",
-            "--target-dir",
-        ])
-        .arg(&test_target_dir)
+        .args(["build", "-p", "orcinus-guest", "--bin", "sandboxd"])
         .status()
         .expect("build sandboxd binary");
     assert!(status.success(), "failed to build sandboxd binary");
-    test_target_dir.join("debug/sandboxd")
+    default_bin
 }

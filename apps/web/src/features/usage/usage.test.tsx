@@ -1,0 +1,333 @@
+import { QueryClient } from "@tanstack/react-query";
+import { render, screen, waitFor, within } from "@testing-library/react";
+import userEvent from "@testing-library/user-event";
+import axe from "axe-core";
+import { beforeAll, describe, expect, it, vi } from "vitest";
+import { OrcinusApiClient } from "../../api/client";
+import type {
+  LabelledBudgetView,
+  PolicyLockState,
+  StoredFallbackChain,
+  UiSession,
+  UsageLimitsView,
+  UsageRecord,
+} from "../../api/types";
+import { OrcinusAppProvider } from "../../state/sessionStore";
+import { UsageView } from "./UsageView";
+
+beforeAll(() => {
+  if (typeof HTMLElement.prototype.scrollIntoView !== "function") {
+    HTMLElement.prototype.scrollIntoView = vi.fn();
+  }
+  if (typeof HTMLElement.prototype.hasPointerCapture !== "function") {
+    HTMLElement.prototype.hasPointerCapture = () => false;
+  }
+  if (typeof HTMLElement.prototype.releasePointerCapture !== "function") {
+    HTMLElement.prototype.releasePointerCapture = vi.fn();
+  }
+});
+
+const TEST_SESSION: UiSession = {
+  authenticated: true,
+  edition: "hosted",
+  subject_id: "11111111-1111-1111-1111-111111111111",
+  org_id: "22222222-2222-2222-2222-222222222222",
+  display_name: "Ada Lovelace",
+  roles: ["admin"],
+  device_id: "dev-1",
+  device_bound: true,
+  csrf_token: "csrf-test-token",
+  expires_at: "2026-12-08T00:00:00Z",
+};
+
+const TEST_POLICY_LOCK: PolicyLockState = {
+  lock: {
+    disable_local_pc: false,
+    disable_chrome_ext: false,
+    require_verified_marketplace: false,
+    disable_cloud_stt: false,
+  },
+  settings: {
+    local_pc_enabled: true,
+    chrome_ext_enabled: true,
+    cloud_stt_enabled: true,
+  },
+};
+
+function makeSampleUsageLimits(): UsageLimitsView {
+  return {
+    budgets: [
+      {
+        id: "b1111111-1111-1111-1111-111111111111",
+        org_id: "22222222-2222-2222-2222-222222222222",
+        scope: "org",
+        scope_id: null,
+        period: "monthly",
+        cap_micro_eur: 25_000_000,
+        cap_figure_kind: "computed",
+        spent_micro_eur: 4_500_000,
+        spent_figure_kind: "provider_reported",
+        reserved_micro_eur: 500_000,
+        remaining_micro_eur: 20_000_000,
+        on_cap: "ask",
+      },
+      {
+        id: "b2222222-2222-2222-2222-222222222222",
+        org_id: "22222222-2222-2222-2222-222222222222",
+        scope: "bot",
+        scope_id: "bot-alpha-01",
+        period: "daily",
+        cap_micro_eur: 2_000_000,
+        cap_figure_kind: "computed",
+        spent_micro_eur: 750_000,
+        spent_figure_kind: "estimated",
+        reserved_micro_eur: 100_000,
+        remaining_micro_eur: 1_150_000,
+        on_cap: "stop",
+      },
+    ],
+    usage_summary: {
+      total_records: 2,
+      total_cost_micro_eur: 5_250_000,
+      cost_figure_kind: "computed",
+    },
+    fallback_chain: {
+      user_approved: true,
+      chain: [
+        { provider: "anthropic", model: "claude-sonnet-4" },
+        { provider: "openai", model: "gpt-4o" },
+      ],
+    },
+  };
+}
+
+function makeSampleUsageRecords(): UsageRecord[] {
+  return [
+    {
+      id: "u1111111-1111-1111-1111-111111111111",
+      org_id: "22222222-2222-2222-2222-222222222222",
+      run_id: "r1111111-1111-1111-1111-111111111111",
+      provider: "anthropic",
+      model: "claude-sonnet-4",
+      input_tokens: 1200,
+      output_tokens: 450,
+      figure_kind: "provider_reported",
+      cost_micro_eur: 4_500_000,
+      price_table_version: "2026-12-01",
+      created_at: "2026-12-07T09:15:00Z",
+    },
+    {
+      id: "u2222222-2222-2222-2222-222222222222",
+      org_id: "22222222-2222-2222-2222-222222222222",
+      run_id: "r2222222-2222-2222-2222-222222222222",
+      provider: "openai",
+      model: "gpt-4o",
+      input_tokens: 800,
+      output_tokens: 300,
+      figure_kind: "estimated",
+      cost_micro_eur: 750_000,
+      price_table_version: null,
+      created_at: "2026-12-07T10:00:00Z",
+    },
+  ];
+}
+
+function renderUsageView(apiClient: OrcinusApiClient): ReturnType<typeof render> {
+  const queryClient = new QueryClient({
+    defaultOptions: {
+      queries: { retry: false },
+    },
+  });
+
+  return render(
+    <OrcinusAppProvider
+      apiClient={apiClient}
+      initialSession={TEST_SESSION}
+      initialPolicyLock={TEST_POLICY_LOCK}
+      queryClient={queryClient}
+    >
+      <UsageView />
+    </OrcinusAppProvider>,
+  );
+}
+
+describe("UsageView", () => {
+  it("renders usage records, budgets in EUR, provenance badges on every figure, and zero subscription quotas", async () => {
+    const api = new OrcinusApiClient({ csrfToken: "csrf-test" });
+    vi.spyOn(api, "getUsageLimits").mockResolvedValue(makeSampleUsageLimits());
+    vi.spyOn(api, "listUsage").mockResolvedValue(makeSampleUsageRecords());
+
+    const { container } = renderUsageView(api);
+
+    expect(await screen.findByText("€5.25")).toBeInTheDocument();
+    expect(screen.getByText("€25.00")).toBeInTheDocument();
+    expect(screen.getAllByText("€4.50").length).toBeGreaterThanOrEqual(2);
+    expect(screen.getByText("€0.50")).toBeInTheDocument();
+    expect(screen.getByText("€20.00")).toBeInTheDocument();
+
+    // Every provenance kind is explicitly badged
+    expect(screen.getAllByText("provider_reported").length).toBeGreaterThanOrEqual(2);
+    expect(screen.getAllByText("computed").length).toBeGreaterThanOrEqual(3);
+    expect(screen.getAllByText("estimated").length).toBeGreaterThanOrEqual(2);
+
+    // Every cost/token figure container has an explicit provenance badge
+    const figureCells = screen.getAllByTestId("provenance-figure");
+    expect(figureCells.length).toBeGreaterThanOrEqual(10);
+    for (const cell of figureCells) {
+      expect(
+        within(cell).getByText(/^(provider_reported|computed|estimated)$/),
+      ).toBeInTheDocument();
+    }
+
+    // Budget on_cap modes displayed
+    expect(screen.getAllByText("ask").length).toBeGreaterThanOrEqual(1);
+    expect(screen.getAllByText("stop").length).toBeGreaterThanOrEqual(1);
+
+    // Explicit timestamps rendered
+    expect(screen.getByText(/09:15:00/)).toBeInTheDocument();
+    expect(screen.getAllByText(/UTC/).length).toBe(2);
+
+    // Never renders subscription plan quotas (US6)
+    const bodyText = document.body.textContent;
+    expect(bodyText).not.toMatch(/subscription\s+plan/i);
+    expect(bodyText).not.toMatch(/plan\s+quota/i);
+    expect(bodyText).not.toMatch(/seat\s+limit/i);
+
+    const axeResults = await axe.run(container);
+    expect(axeResults.violations).toEqual([]);
+  });
+
+  it("creates and updates a budget via api.upsertBudget", async () => {
+    const api = new OrcinusApiClient({ csrfToken: "csrf-test" });
+    let currentLimits = makeSampleUsageLimits();
+    vi.spyOn(api, "getUsageLimits").mockImplementation(() => Promise.resolve(currentLimits));
+    vi.spyOn(api, "listUsage").mockResolvedValue(makeSampleUsageRecords());
+
+    const upserted: LabelledBudgetView = {
+      id: "b3333333-3333-3333-3333-333333333333",
+      org_id: "22222222-2222-2222-2222-222222222222",
+      scope: "org",
+      scope_id: null,
+      period: "daily",
+      cap_micro_eur: 10_000_000,
+      cap_figure_kind: "computed",
+      spent_micro_eur: 0,
+      spent_figure_kind: "computed",
+      reserved_micro_eur: 0,
+      remaining_micro_eur: 10_000_000,
+      on_cap: "degrade",
+    };
+
+    const upsertSpy = vi.spyOn(api, "upsertBudget").mockImplementation(() => {
+      currentLimits = {
+        ...currentLimits,
+        budgets: [...currentLimits.budgets, upserted],
+      };
+      return Promise.resolve(upserted);
+    });
+
+    const user = userEvent.setup();
+    renderUsageView(api);
+
+    await screen.findByText("€25.00");
+
+    const capInput = screen.getByLabelText(/Budget cap \(EUR\)/i);
+    await user.clear(capInput);
+    await user.type(capInput, "10");
+
+    await user.click(screen.getByRole("combobox", { name: /Period/i }));
+    await user.click(screen.getByRole("option", { name: "daily" }));
+
+    await user.click(screen.getByRole("combobox", { name: /On cap/i }));
+    await user.click(screen.getByRole("option", { name: "degrade" }));
+
+    await user.click(screen.getByRole("button", { name: /Save budget/i }));
+
+    await waitFor(() => {
+      expect(upsertSpy).toHaveBeenCalledWith({
+        id: null,
+        scope: "org",
+        scope_id: null,
+        period: "daily",
+        cap_micro_eur: 10_000_000,
+        on_cap: "degrade",
+      });
+    });
+
+    expect((await screen.findAllByText("€10.00")).length).toBeGreaterThanOrEqual(1);
+  });
+
+  it("reorders, adds, and removes fallback chain entries and requires user_approved + ConfirmDialog before saving", async () => {
+    const api = new OrcinusApiClient({ csrfToken: "csrf-test" });
+    const limits = makeSampleUsageLimits();
+    limits.fallback_chain.user_approved = false;
+
+    vi.spyOn(api, "getUsageLimits").mockResolvedValue(limits);
+    vi.spyOn(api, "listUsage").mockResolvedValue([]);
+
+    const setFallbackSpy = vi
+      .spyOn(api, "setUsageFallback")
+      .mockImplementation((chain: StoredFallbackChain) => Promise.resolve(chain));
+
+    const user = userEvent.setup();
+    renderUsageView(api);
+
+    await screen.findByText("claude-sonnet-4");
+
+    // Reorder: move second item (gpt-4o) up
+    const moveUpButtons = screen.getAllByRole("button", { name: /Move up/i });
+    expect(moveUpButtons[0]).toBeDisabled();
+    const secondMoveUp = moveUpButtons[1];
+    if (!secondMoveUp) {
+      throw new Error("Expected second Move up button");
+    }
+    await user.click(secondMoveUp);
+
+    // Add a new fallback entry
+    const newModelInput = screen.getByLabelText(/Fallback model/i);
+    await user.type(newModelInput, "gemini-2.5-pro");
+    await user.click(screen.getByRole("combobox", { name: /Fallback provider/i }));
+    await user.click(screen.getByRole("option", { name: "gemini" }));
+    await user.click(screen.getByRole("button", { name: /Add fallback/i }));
+
+    expect(screen.getByText("gemini-2.5-pro")).toBeInTheDocument();
+
+    // Remove the last entry (claude-sonnet-4 which moved to index 1)
+    const removeButtons = screen.getAllByRole("button", { name: /Remove fallback/i });
+    const secondRemove = removeButtons[1];
+    if (!secondRemove) {
+      throw new Error("Expected second Remove fallback button");
+    }
+    await user.click(secondRemove);
+    expect(screen.queryByText("claude-sonnet-4")).not.toBeInTheDocument();
+
+    // Save button disabled until user_approved switch is toggled on
+    const saveFallbackBtn = screen.getByRole("button", { name: /Save fallback chain/i });
+    expect(saveFallbackBtn).toBeDisabled();
+
+    const approveSwitch = screen.getByRole("switch", {
+      name: /Approve model fallback chain/i,
+    });
+    await user.click(approveSwitch);
+    expect(saveFallbackBtn).toBeEnabled();
+
+    // Clicking save opens ConfirmDialog instead of calling API directly
+    await user.click(saveFallbackBtn);
+    expect(setFallbackSpy).not.toHaveBeenCalled();
+
+    const dialog = await screen.findByRole("dialog");
+    expect(dialog).toBeVisible();
+
+    await user.click(within(dialog).getByRole("button", { name: /Confirm/i }));
+
+    await waitFor(() => {
+      expect(setFallbackSpy).toHaveBeenCalledWith({
+        user_approved: true,
+        chain: [
+          { provider: "openai", model: "gpt-4o" },
+          { provider: "gemini", model: "gemini-2.5-pro" },
+        ],
+      });
+    });
+  });
+});

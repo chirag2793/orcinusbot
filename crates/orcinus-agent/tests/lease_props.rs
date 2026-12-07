@@ -689,7 +689,9 @@ async fn rest_and_ws_stream_terminal_enforce_control_lease_handoff() {
         WsMsg::Text(t) => serde_json::from_str::<serde_json::Value>(&t).unwrap(),
         other => panic!("expected terminal_output, got {other:?}"),
     };
-    assert_eq!(ok_msg["type"], "terminal_output");
+    // No sandbox is configured here, so input that passes the lease check reaches the
+    // "no terminal" answer instead of the lease refusal.
+    assert_eq!(ok_msg["message"], "no sandbox terminal is available");
 
     let del = client
         .delete(format!(

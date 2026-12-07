@@ -98,6 +98,24 @@ impl ApprovalSigner {
         }
     }
 
+    /// Rebuilds the same signing key from a stored or derived 32-byte seed, so decisions
+    /// stay verifiable across restarts and between instances.
+    pub fn from_seed(seed: &[u8; 32]) -> Result<Self, ApprovalsError> {
+        // PKCS#8 v1 wrapper for an Ed25519 private key (RFC 8410).
+        const PREFIX: [u8; 16] = [
+            0x30, 0x2e, 0x02, 0x01, 0x00, 0x30, 0x05, 0x06, 0x03, 0x2b, 0x65, 0x70, 0x04, 0x22,
+            0x04, 0x20,
+        ];
+        let mut der = Zeroizing::new(PREFIX.to_vec());
+        der.extend_from_slice(seed);
+        let key_pair = Ed25519KeyPair::from_pkcs8_maybe_unchecked(&der)
+            .map_err(|e| ApprovalsError::Signature(format!("invalid ed25519 seed: {e}")))?;
+        Ok(Self {
+            key_pair,
+            pkcs8_der: der,
+        })
+    }
+
     pub fn from_pkcs8_bytes(pkcs8_der: &[u8]) -> Result<Self, ApprovalsError> {
         let der = Zeroizing::new(pkcs8_der.to_vec());
         let key_pair = Ed25519KeyPair::from_pkcs8(&der)

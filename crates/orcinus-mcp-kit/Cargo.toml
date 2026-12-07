@@ -1,0 +1,35 @@
+[package]
+name = "orcinus-mcp-kit"
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+license.workspace = true
+
+[lints]
+workspace = true
+
+[dependencies]
+async-trait.workspace = true
+axum.workspace = true
+chrono.workspace = true
+ed25519-dalek.workspace = true
+orcinus-approvals.workspace = true
+orcinus-core.workspace = true
+orcinus-llm.workspace = true
+orcinus-mcp.workspace = true
+orcinus-mcp-first.workspace = true
+orcinus-sandbox.workspace = true
+orcinus-search.workspace = true
+orcinus-store.workspace = true
+orcinus-store-sqlite.workspace = true
+orcinus-vault.workspace = true
+reqwest.workspace = true
+rmcp.workspace = true
+secrecy.workspace = true
+serde.workspace = true
+serde_json.workspace = true
+tempfile.workspace = true
+tokio.workspace = true
+url.workspace = true
+uuid.workspace = true
+zeroize.workspace = true

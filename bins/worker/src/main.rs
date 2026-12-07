@@ -3,46 +3,42 @@ compile_error!(
     "Features `edition-hosted` and `edition-local` are mutually exclusive; enable only one."
 );
 
-use chrono::Utc;
-use orcinus_agent::{GovernanceContext, RunConfig, ToolExecutor, execute_or_resume_run_governed};
-use orcinus_llm::{LlmProvider, PriceTable};
-use orcinus_store::Store;
-use tokio_util::sync::CancellationToken;
+#[cfg(feature = "edition-hosted")]
+async fn run() -> Result<(), Box<dyn std::error::Error>> {
+    use std::sync::Arc;
 
-/// Claims and executes at most one queued/expired run per org scope (T013).
-pub async fn claim_and_process_next(
-    store: &dyn Store,
-    provider: &dyn LlmProvider,
-    tools: &dyn ToolExecutor,
-    cfg: &RunConfig,
-    price_table: &PriceTable,
-    cancel: CancellationToken,
-) -> Result<usize, Box<dyn std::error::Error + Send + Sync>> {
-    let mut processed = 0usize;
-    for org_id in store.list_org_ids().await? {
-        let scope = store.scope(org_id).await?;
-        if let Some(run) = scope
-            .runs()
-            .claim_next(&cfg.worker_id, Utc::now(), 30)
-            .await?
-        {
-            let gov = GovernanceContext::enforced(None);
-            let _state = execute_or_resume_run_governed(
-                scope.as_ref(),
-                provider,
-                tools,
-                run.id,
-                cfg,
-                price_table,
-                None,
-                cancel.clone(),
-                &gov,
-            )
-            .await?;
-            processed += 1;
-        }
-    }
-    Ok(processed)
+    use orcinus_core::Edition;
+    use orcinus_store::Store;
+    use orcinus_store_pg::{PgStore, PgStoreConfig};
+
+    let app_url =
+        std::env::var("ORCINUS_PG_URL").map_err(|_| "ORCINUS_PG_URL must be set for worker")?;
+    let ca_pem = match std::env::var("ORCINUS_PG_CA_FILE") {
+        Ok(path) => Some(std::fs::read(path)?),
+        Err(_) => None,
+    };
+    let mut audit_kek = [0u8; 32];
+    hex::decode_to_slice(
+        std::env::var("ORCINUS_AUDIT_KEK_HEX")?.trim(),
+        &mut audit_kek,
+    )
+    .map_err(|_| "ORCINUS_AUDIT_KEK_HEX must be 64 hex characters")?;
+    let store = Arc::new(
+        PgStore::connect(PgStoreConfig {
+            app_url,
+            provisioning_url: std::env::var("ORCINUS_PG_PROVISIONING_URL").ok(),
+            ca_pem,
+            audit_kek,
+            max_connections: 8,
+        })
+        .await?,
+    );
+    store.migrate().await?;
+
+    orcinus_agent::runtime::install_crypto_provider();
+    let keys = orcinus_agent::runtime::hosted_keys_from_env()?;
+    orcinus_agent::run_worker(store, Edition::Hosted, keys).await?;
+    Ok(())
 }
 
 #[tokio::main]
@@ -54,17 +50,10 @@ async fn main() -> Result<(), Box<dyn std::error::Error>> {
 
     #[cfg(feature = "edition-hosted")]
     {
-        tracing::info!(
-            core = orcinus_core::CRATE_NAME,
-            store = orcinus_store::CORE_CRATE,
-            backend = orcinus_store_pg::STORE_BACKEND,
-            sandbox = orcinus_sandbox::CORE_CRATE,
-            "worker ready (claim loop wired via claim_and_process_next)"
-        );
+        run().await?;
     }
     #[cfg(not(feature = "edition-hosted"))]
     {
-        let _ = (claim_and_process_next, PriceTable::embedded_v1);
         return Err("worker requires --features edition-hosted".into());
     }
     Ok(())

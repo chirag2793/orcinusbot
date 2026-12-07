@@ -19,12 +19,18 @@ http.workspace = true
 orcinus-approvals.workspace = true
 orcinus-core.workspace = true
 orcinus-llm.workspace = true
+orcinus-mcp.workspace = true
+orcinus-mcp-first.workspace = true
 orcinus-sandbox.workspace = true
+orcinus-scheduler.workspace = true
+orcinus-search.workspace = true
 orcinus-store.workspace = true
 orcinus-tools.workspace = true
 orcinus-vault.workspace = true
 rand.workspace = true
 regex.workspace = true
+rustls.workspace = true
+secrecy.workspace = true
 serde.workspace = true
 serde_json.workspace = true
 sha2.workspace = true
@@ -38,6 +44,7 @@ zeroize.workspace = true
 
 [dev-dependencies]
 criterion.workspace = true
+ed25519-dalek.workspace = true
 orcinus-store-sqlite.workspace = true
 proptest.workspace = true
 reqwest.workspace = true
