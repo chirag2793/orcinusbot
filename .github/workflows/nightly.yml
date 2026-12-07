@@ -80,10 +80,10 @@ jobs:
         run: cargo install --locked cargo-fuzz
       - name: Run nightly fuzz targets (001)
         run: |
-          cargo fuzz run frame_decoder --manifest-path crates/orcinus-sandbox/fuzz/Cargo.toml -- -max_total_time=900
-          cargo fuzz run path_confine --manifest-path crates/orcinus-sandbox/fuzz/Cargo.toml -- -max_total_time=900
-          cargo fuzz run telemetry_ingest --manifest-path crates/orcinus-sandbox/fuzz/Cargo.toml -- -max_total_time=900
-          cargo fuzz run region_parse --manifest-path crates/orcinus-core/fuzz/Cargo.toml -- -max_total_time=900
+          cargo fuzz run --fuzz-dir crates/orcinus-sandbox/fuzz --target x86_64-unknown-linux-gnu frame_decoder -- -max_total_time=900
+          cargo fuzz run --fuzz-dir crates/orcinus-sandbox/fuzz --target x86_64-unknown-linux-gnu path_confine -- -max_total_time=900
+          cargo fuzz run --fuzz-dir crates/orcinus-sandbox/fuzz --target x86_64-unknown-linux-gnu telemetry_ingest -- -max_total_time=900
+          cargo fuzz run --fuzz-dir crates/orcinus-core/fuzz --target x86_64-unknown-linux-gnu region_parse -- -max_total_time=900
 
   soak-and-chaos-002:
     name: 002 Soak (50 concurrent runs, 1h) & Chaos Kill-Worker (10k runs) [@chirag2793]
@@ -109,11 +109,11 @@ jobs:
           cargo install --locked cargo-fuzz || true
           if command -v cargo-fuzz >/dev/null 2>&1; then
             for t in sse_anthropic sse_openai sse_gemini sse_deepseek; do
-              cargo fuzz run "$t" --manifest-path crates/orcinus-llm/fuzz/Cargo.toml -- -max_total_time=540
+              cargo fuzz run --fuzz-dir crates/orcinus-llm/fuzz --target x86_64-unknown-linux-gnu "$t" -- -max_total_time=540
             done
-            cargo fuzz run ws_frame --manifest-path crates/orcinus-agent/fuzz/Cargo.toml -- -max_total_time=540
+            cargo fuzz run --fuzz-dir crates/orcinus-agent/fuzz --target x86_64-unknown-linux-gnu ws_frame -- -max_total_time=540
             for t in cdp_msg element_ref; do
-              cargo fuzz run "$t" --manifest-path crates/orcinus-sandbox/fuzz/Cargo.toml -- -max_total_time=450
+              cargo fuzz run --fuzz-dir crates/orcinus-sandbox/fuzz --target x86_64-unknown-linux-gnu "$t" -- -max_total_time=450
             done
           fi
 
@@ -138,10 +138,10 @@ jobs:
         run: |
           cargo install --locked cargo-fuzz || true
           if command -v cargo-fuzz >/dev/null 2>&1; then
-            cargo fuzz run origin_match --manifest-path crates/orcinus-core/fuzz/Cargo.toml -- -max_total_time=900
-            cargo fuzz run pii_detect --manifest-path crates/orcinus-tools/fuzz/Cargo.toml -- -max_total_time=900
-            cargo fuzz run policy_rule --manifest-path crates/orcinus-approvals/fuzz/Cargo.toml -- -max_total_time=900
-            cargo fuzz run approval_env --manifest-path crates/orcinus-approvals/fuzz/Cargo.toml -- -max_total_time=900
+            cargo fuzz run --fuzz-dir crates/orcinus-core/fuzz --target x86_64-unknown-linux-gnu origin_match -- -max_total_time=900
+            cargo fuzz run --fuzz-dir crates/orcinus-tools/fuzz --target x86_64-unknown-linux-gnu pii_detect -- -max_total_time=900
+            cargo fuzz run --fuzz-dir crates/orcinus-approvals/fuzz --target x86_64-unknown-linux-gnu policy_rule -- -max_total_time=900
+            cargo fuzz run --fuzz-dir crates/orcinus-approvals/fuzz --target x86_64-unknown-linux-gnu approval_env -- -max_total_time=900
           fi
 
   erasure-and-soak-003:

@@ -108,26 +108,47 @@ jobs:
           cargo test --workspace --doc
       - name: Check benchmark regression threshold (<=20%)
         run: ./scripts/check-bench.sh
-      - name: Run PR fuzz smoke (5 min budget across targets)
-        if: github.event_name == 'pull_request'
+
+  fuzz-smoke:
+    name: Fuzz Smoke (${{ matrix.crate }})
+    if: github.event_name == 'pull_request'
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - crate: orcinus-sandbox
+            targets: "frame_decoder path_confine telemetry_ingest cdp_msg element_ref"
+          - crate: orcinus-llm
+            targets: "sse_anthropic sse_openai sse_gemini sse_deepseek"
+          - crate: orcinus-agent
+            targets: "ws_frame"
+          - crate: orcinus-core
+            targets: "region_parse origin_match"
+          - crate: orcinus-tools
+            targets: "pii_detect"
+          - crate: orcinus-approvals
+            targets: "policy_rule approval_env"
+    steps:
+      - uses: actions/checkout@v4
+      # cargo-fuzz needs nightly (sanitizer flags); the workspace itself stays on the pinned stable.
+      - uses: dtolnay/rust-toolchain@master
+        with:
+          toolchain: nightly
+      - uses: taiki-e/install-action@v2
+        with:
+          tool: cargo-fuzz
+      - uses: Swatinem/rust-cache@v2
+        with:
+          workspaces: crates/${{ matrix.crate }}/fuzz
+      - name: Fuzz each target for 30 s (smoke; the long runs are nightly)
         run: |
-          cargo install --locked cargo-fuzz || true
-          if command -v cargo-fuzz >/dev/null 2>&1; then
-            for t in frame_decoder path_confine telemetry_ingest cdp_msg element_ref; do
-              cargo fuzz run "$t" --manifest-path crates/orcinus-sandbox/fuzz/Cargo.toml -- -max_total_time=45 || exit 1
-            done
-            for t in sse_anthropic sse_openai sse_gemini sse_deepseek; do
-              cargo fuzz run "$t" --manifest-path crates/orcinus-llm/fuzz/Cargo.toml -- -max_total_time=35 || exit 1
-            done
-            cargo fuzz run ws_frame --manifest-path crates/orcinus-agent/fuzz/Cargo.toml -- -max_total_time=45 || exit 1
-            for t in region_parse origin_match; do
-              cargo fuzz run "$t" --manifest-path crates/orcinus-core/fuzz/Cargo.toml -- -max_total_time=45 || exit 1
-            done
-            cargo fuzz run pii_detect --manifest-path crates/orcinus-tools/fuzz/Cargo.toml -- -max_total_time=45 || exit 1
-            for t in policy_rule approval_env; do
-              cargo fuzz run "$t" --manifest-path crates/orcinus-approvals/fuzz/Cargo.toml -- -max_total_time=45 || exit 1
-            done
-          fi
+          for t in ${{ matrix.targets }}; do
+            # cargo-fuzz has no --manifest-path; --fuzz-dir selects the crate. --target is explicit
+            # because prebuilt cargo-fuzz binaries default to their own (musl) triple.
+            cargo fuzz run --fuzz-dir crates/${{ matrix.crate }}/fuzz --target x86_64-unknown-linux-gnu "$t" -- -max_total_time=30 || exit 1
+          done
 
   flaky-quarantine:
     name: Flaky Quarantine Monitor (non-blocking until 3-day SLA expiry)
