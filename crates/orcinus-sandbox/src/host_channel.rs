@@ -140,6 +140,13 @@ impl HostChannelListener {
     }
 }
 
+fn unexpected(message: &Message) -> DriverError {
+    DriverError::Protocol {
+        code: ProtocolErrorCode::ProtocolMismatch,
+        message: format!("unexpected guest response: {message:?}"),
+    }
+}
+
 /// Authenticated host↔guest session. Never retries non-idempotent commands after disconnect.
 pub struct HostChannelSession {
     stream: UnixStream,
@@ -185,6 +192,53 @@ impl HostChannelSession {
             }
             return Ok(resp.message);
         }
+    }
+
+    pub async fn pty_open(
+        &mut self,
+        session_id: uuid::Uuid,
+        cols: u16,
+        rows: u16,
+    ) -> Result<(), DriverError> {
+        match self
+            .round_trip(Message::PtyOpen {
+                session_id,
+                cols,
+                rows,
+            })
+            .await?
+        {
+            Message::PtyOpened { .. } => Ok(()),
+            other => Err(unexpected(&other)),
+        }
+    }
+
+    /// Writes terminal input and returns whatever output it produced straight away.
+    pub async fn pty_input(
+        &mut self,
+        session_id: uuid::Uuid,
+        data: Vec<u8>,
+    ) -> Result<Vec<u8>, DriverError> {
+        match self
+            .round_trip(Message::PtyInput { session_id, data })
+            .await?
+        {
+            Message::PtyOutput { data, .. } => Ok(data),
+            other => Err(unexpected(&other)),
+        }
+    }
+
+    pub async fn pty_read(&mut self, session_id: uuid::Uuid) -> Result<Vec<u8>, DriverError> {
+        match self.round_trip(Message::PtyRead { session_id }).await? {
+            Message::PtyOutput { data, .. } => Ok(data),
+            other => Err(unexpected(&other)),
+        }
+    }
+
+    pub async fn pty_close(&mut self, session_id: uuid::Uuid) -> Result<(), DriverError> {
+        self.round_trip(Message::PtyClose { session_id })
+            .await
+            .map(|_| ())
     }
 
     pub async fn exec(

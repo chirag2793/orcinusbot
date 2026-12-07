@@ -71,9 +71,13 @@ test.describe("US3: Live View & Control Lease (T010)", () => {
     await openApp(page);
     await navigateViaNav(page, /live view/i);
 
+    // The page shows the selected bot's computer, which has the bot's id.
+    const [bot] = (await (await page.request.get("/v1/bots")).json()) as Array<{ id: string }>;
+    const sandboxId = bot?.id ?? "";
+
     // Competing operator acquires lease first.
     const contestResp = await page.request.post("/test/contest-lease", {
-      data: { sandbox_id: "default-sandbox" },
+      data: { sandbox_id: sandboxId },
     });
     expect(contestResp.ok()).toBe(true);
 
@@ -85,14 +89,14 @@ test.describe("US3: Live View & Control Lease (T010)", () => {
 
     // Expire competing lease, then acquire our own, then expire it mid-session.
     await page.request.post("/test/expire-lease", {
-      data: { sandbox_id: "default-sandbox" },
+      data: { sandbox_id: sandboxId },
     });
 
     await page.getByRole("button", { name: /take control/i }).click();
     await expect(page.getByText(/you hold control until/i)).toBeVisible();
 
     await page.request.post("/test/expire-lease", {
-      data: { sandbox_id: "default-sandbox" },
+      data: { sandbox_id: sandboxId },
     });
 
     // Attempting terminal or screen action after expiry disables input capture.

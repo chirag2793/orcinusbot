@@ -16,7 +16,7 @@ pub const ARGON2_PARALLELISM: u32 = 4;
 /// How the 256-bit SQLCipher database key is obtained.
 #[derive(Clone)]
 pub enum SqliteKeySource {
-    /// Try OS keychain first; fall back to Argon2id(passphrase, salt_path).
+    /// Argon2id(passphrase, salt_path) when a passphrase is given; otherwise the OS keychain.
     KeychainOrPassphrase {
         service: String,
         account: String,
@@ -77,25 +77,46 @@ pub fn resolve_db_key(
             passphrase,
             salt_path,
         } => {
-            if let Ok(entry) = keyring::Entry::new(service, account) {
-                match entry.get_password() {
-                    Ok(hex_key) => return decode_hex_key(&hex_key),
-                    Err(keyring::Error::NoEntry) if !db_exists => {
-                        let mut key = Zeroizing::new([0u8; 32]);
-                        rand::thread_rng().fill_bytes(&mut *key);
-                        let hex_str = Zeroizing::new(hex::encode(*key));
-                        if entry.set_password(&hex_str).is_ok() {
-                            return Ok(key);
-                        }
-                    }
-                    Err(_) => {}
-                }
-            }
-            if let Some(pass) = passphrase {
+            // A supplied passphrase wins for a new database, and for one that was created
+            // with it (its salt file exists). The keychain must never override that choice.
+            if let Some(pass) = passphrase
+                && (!db_exists || salt_path.exists())
+            {
                 return derive_argon2id_key(pass.expose_secret().as_bytes(), salt_path, db_exists);
             }
-            Err(StoreError::WrongKey)
+            keychain_key(service, account, db_exists)
         }
+    }
+}
+
+/// Reads the key from the OS keychain, creating it only for a new database.
+fn keychain_key(
+    service: &str,
+    account: &str,
+    db_exists: bool,
+) -> Result<Zeroizing<[u8; 32]>, StoreError> {
+    let entry = keyring::Entry::new(service, account).map_err(|_| StoreError::WrongKey)?;
+    match entry.get_password() {
+        Ok(hex_key) => decode_hex_key(&hex_key),
+        Err(keyring::Error::NoEntry) if !db_exists => {
+            let mut key = Zeroizing::new([0u8; 32]);
+            rand::thread_rng().fill_bytes(&mut *key);
+            let hex_str = Zeroizing::new(hex::encode(*key));
+            entry
+                .set_password(&hex_str)
+                .map_err(|_| StoreError::WrongKey)?;
+            // Read back through a fresh handle: a store that keeps secrets only in this
+            // handle (such as the mock backend) would lose the key at the next start.
+            let stored = keyring::Entry::new(service, account)
+                .and_then(|fresh| fresh.get_password())
+                .map(Zeroizing::new)
+                .map_err(|_| StoreError::WrongKey)?;
+            if *stored != *hex_str {
+                return Err(StoreError::WrongKey);
+            }
+            Ok(key)
+        }
+        Err(_) => Err(StoreError::WrongKey),
     }
 }
 
@@ -225,5 +246,21 @@ mod tests {
         assert!(format!("{k3:?}").contains("KeychainOrPassphrase"));
         assert_eq!(resolve_db_key(&k3, true).unwrap_err(), StoreError::WrongKey);
         let _ = fs::remove_dir_all(&dir_path);
+    }
+
+    #[test]
+    fn passphrase_database_reopens_with_the_same_key() {
+        let dir = tempfile::TempDir::new().unwrap();
+        let source = || SqliteKeySource::KeychainOrPassphrase {
+            service: "orcinus-restart-test".into(),
+            account: "restart".into(),
+            passphrase: Some(SecretString::from("restart-passphrase".to_string())),
+            salt_path: dir.path().join("db.salt"),
+        };
+        let first = resolve_db_key(&source(), false).unwrap();
+        // A restart builds the source again and finds the database on disk.
+        let second = resolve_db_key(&source(), true).unwrap();
+        assert_eq!(*first, *second);
+        assert!(dir.path().join("db.salt").exists());
     }
 }

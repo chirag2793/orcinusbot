@@ -14,14 +14,11 @@ edition-hosted = ["dep:orcinus-store-pg"]
 edition-local = []
 
 [dependencies]
-chrono.workspace = true
+hex.workspace = true
 orcinus-agent.workspace = true
 orcinus-core.workspace = true
-orcinus-llm.workspace = true
-orcinus-sandbox.workspace = true
 orcinus-store.workspace = true
 orcinus-store-pg = { workspace = true, optional = true }
 tokio.workspace = true
-tokio-util.workspace = true
 tracing.workspace = true
 tracing-subscriber.workspace = true

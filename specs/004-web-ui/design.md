@@ -21,9 +21,9 @@ Status colours (success, warning, danger, taint) keep their own hues so they nev
 +---------------+------------------------------------------+----------------+
 | OrcinusBot    | [bot  model]                 [settings][computer]         |
 | New chat      |                                          | computer panel |
-| Create bot    |                        (your message)    | (optional)     |
-| Search        |  > tool.name  completed                  |                |
-| conversations |  Reply as plain text                     |                |
+| Search        |                        (your message)    | (optional)     |
+| Messages  [+] |  > tool.name  completed                  |                |
+| bots          |  Reply as plain text                     |                |
 |  ...          |  [approval card when waiting]            |                |
 | Chat          |  +------------------------------------+  |                |
 | Approvals     |  | composer                   (send)  |  |                |
@@ -34,7 +34,8 @@ Status colours (success, warning, danger, taint) keep their own hues so they nev
 +---------------+------------------------------------------+----------------+
 ```
 
-- Empty chat: "Start a conversation", the composer in the middle, bot cards below.
+- Empty chat: "Start a conversation" and the composer in the middle.
+- Sidebar: one row per bot with its latest conversation and a delete button; the selected bot lists its other conversations.
 - Light theme: pale foam sidebar, white conversation. Dark theme: abyss. Orca ink for the send button.
 - Timestamps appear on hover and stay readable by screen readers (FR-006).
 - Below 48rem the sidebar is closed behind a menu button; the conversation comes first.

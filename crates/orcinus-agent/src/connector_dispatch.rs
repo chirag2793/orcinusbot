@@ -145,6 +145,54 @@ impl ConnectorDispatchContext {
         defs
     }
 
+    /// The tools worth offering to `bot_id`: those that would pass the install, trust and
+    /// grant checks applied at call time. Search needs no install.
+    pub async fn tool_definitions_for_bot(
+        &self,
+        scope: &dyn OrgScope,
+        bot_id: Uuid,
+    ) -> Result<Vec<ToolDefinition>, AgentError> {
+        let mut offered = Vec::new();
+        for def in self.tool_definitions() {
+            let Some((connector_id, tool_name)) = def.name.split_once(':') else {
+                offered.push(def);
+                continue;
+            };
+            let Ok((install, listing)) = find_org_install_for_connector(scope, connector_id).await
+            else {
+                continue;
+            };
+            let Ok(manifest) =
+                serde_json::from_value::<ConnectorManifest>(listing.manifest.clone())
+            else {
+                continue;
+            };
+            let hint = self.connectors.get(connector_id).and_then(|c| {
+                c.tools()
+                    .into_iter()
+                    .find(|t| t.name == tool_name)
+                    .and_then(|t| t.read_only_hint)
+            });
+            let risk = classify_tool_risk(manifest.find_tool(tool_name), hint, install.trust);
+            match enforce_connector_invariants(
+                scope,
+                &install,
+                &listing,
+                &manifest,
+                bot_id,
+                tool_name,
+                risk.risk_class,
+            )
+            .await
+            {
+                Ok(()) => offered.push(def),
+                Err(AgentError::PolicyDenied(_)) => {}
+                Err(err) => return Err(err),
+            }
+        }
+        Ok(offered)
+    }
+
     /// Resolves whether `call_name` targets a registered MCP connector or search provider.
     #[must_use]
     pub fn resolve_target(&self, call_name: &str) -> Option<DispatchTarget> {

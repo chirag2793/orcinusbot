@@ -6,17 +6,21 @@ compile_error!(
 use std::net::SocketAddr;
 use std::sync::Arc;
 
+#[cfg(test)]
 use axum::Router;
+#[cfg(test)]
 use orcinus_agent::build_default_server_router;
 use orcinus_core::Edition;
 use orcinus_store::Store;
 
+#[cfg(test)]
 #[derive(Clone)]
 struct AppState {
     store: Arc<dyn Store>,
     edition: Edition,
 }
 
+#[cfg(test)]
 fn build_router(state: AppState) -> Router {
     build_default_server_router(state.store, state.edition)
 }
@@ -49,10 +53,13 @@ async fn run() -> Result<(), Box<dyn std::error::Error>> {
     let addr: SocketAddr = std::env::var("ORCINUS_BIND_ADDR")
         .unwrap_or_else(|_| "127.0.0.1:8080".to_string())
         .parse()?;
-    let app = build_router(AppState {
+    orcinus_agent::runtime::install_crypto_provider();
+    let app = orcinus_agent::build_runtime_router(
         store,
-        edition: Edition::Hosted,
-    });
+        Edition::Hosted,
+        orcinus_agent::runtime::hosted_keys_from_env()?,
+    )
+    .await?;
     tracing::info!(%addr, sandbox = orcinus_sandbox::CORE_CRATE, "server-hosted listening");
     let listener = tokio::net::TcpListener::bind(addr).await?;
     axum::serve(listener, app).await?;
@@ -88,7 +95,7 @@ async fn main() -> Result<(), Box<dyn std::error::Error>> {
     }
     #[cfg(not(feature = "edition-hosted"))]
     {
-        let _ = (build_router, Edition::Hosted);
+        let _ = Edition::Hosted;
         return Err("server-hosted requires --features edition-hosted".into());
     }
     Ok(())

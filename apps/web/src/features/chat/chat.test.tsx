@@ -260,7 +260,7 @@ describe("BotsAndChatView", () => {
     const { container } = renderChatView(harness);
 
     expect(
-      await within(screen.getByRole("main")).findByRole("button", { name: /^Research Bot/ }),
+      await within(screen.getByRole("navigation")).findByRole("button", { name: /^Research Bot/ }),
     ).toBeInTheDocument();
 
     // Create a new bot
@@ -279,7 +279,7 @@ describe("BotsAndChatView", () => {
       config: { avatar: { shape: "fluke", color: "coral" } },
     });
     expect(
-      await within(screen.getByRole("main")).findByRole("button", { name: /^Ops Bot/ }),
+      await within(screen.getByRole("navigation")).findByRole("button", { name: /^Ops Bot/ }),
     ).toBeInTheDocument();
 
     // Configure / Update bot
@@ -296,10 +296,10 @@ describe("BotsAndChatView", () => {
       }),
     );
     expect(
-      await within(screen.getByRole("main")).findByRole("button", { name: /^Ops Bot v2/ }),
+      await within(screen.getByRole("navigation")).findByRole("button", { name: /^Ops Bot v2/ }),
     ).toBeInTheDocument();
 
-    // Delete behind ConfirmDialog, straight from the bot card
+    // Delete behind ConfirmDialog, straight from the sidebar
     await user.click(screen.getByRole("button", { name: "Delete Ops Bot v2" }));
     const dialog = await screen.findByRole("dialog");
     await user.click(within(dialog).getByRole("button", { name: /^confirm$/i }));
@@ -316,7 +316,7 @@ describe("BotsAndChatView", () => {
         title: "Incident Triage",
       });
     });
-    expect(await screen.findByRole("button", { name: /Incident Triage$/ })).toBeInTheDocument();
+    expect(await screen.findAllByRole("button", { name: /Incident Triage$/ })).not.toHaveLength(0);
 
     const axeResults = await axe.run(container);
     expect(axeResults.violations).toEqual([]);

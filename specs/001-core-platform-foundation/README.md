@@ -1,5 +1,40 @@
 # 001-core-platform-foundation — Feature Status & Open Items
 
+## Wiring update 2026-12-07
+
+- **Item 1 fixed.** Platform keychain backends are enabled and a passphrase works. Ran: data survived a restart with `ORCINUS_DB_PASSPHRASE`. The keychain path was not run against a real OS keychain.
+- **Item 2 fixed.** `worker` takes over runs abandoned by a stopped server. It compiles; it was not run against a live hosted setup.
+- **Item 5 fixed.** `sandboxd-host` refuses to start without a start token.
+- **Items 3, 4, 6, 7 and 8 open** (CI runners, platforms, traceability depth, nightly, release and AWS checks).
+- **Changed since:** required status checks were removed from the `main` ruleset during a GitHub Actions outage. Restore them afterwards.
+
+The validation table below describes commit `9b7e685`, before this work. Setup: [docs/running-the-server.md](../../docs/running-the-server.md).
+
+## Validation 2026-12-07 (commit `9b7e685`)
+
+**Not complete.** The library layer is largely in place, but the local server cannot reopen its own database, and CI no longer meets two of this spec's requirements.
+
+"Ran" means observed by running the code. "Code" means read in the source and not exercised.
+
+| # | Severity | Missing or broken | Evidence |
+| --- | --- | --- | --- |
+| 1 | Blocker | **Local data is lost on every restart** (FR-022). `keyring` is built without a platform backend, so it uses an in-memory mock. The first start writes a random database key to memory only and ignores `ORCINUS_DB_PASSPHRASE`; the next start fails with `WrongKey`. | Ran: restarted `server-local` on the same database; no salt file was created. `Cargo.toml` `keyring = "3"`; `orcinus-store-sqlite/src/keying.rs` |
+| 2 | High | **`worker` does no work.** It logs "ready" and exits; `claim_and_process_next` is never called (SC-008). | Code: `bins/worker/src/main.rs` |
+| 3 | High | **CI is not on ephemeral runners** (FR-004). Jobs run on a persistent self-hosted machine, on a public repository. | Code: `.github/workflows/ci.yml` |
+| 4 | High | **No macOS or Windows coverage** (FR-003, SC-001). The portable matrix is now a single Linux job, and the branch rules still require the three old check names. | Code: `ci.yml`; branch ruleset |
+| 5 | Medium | `sandboxd-host` starts with an all-zero start token when `ORCINUS_START_TOKEN_HEX` is unset, instead of refusing to start. | Code: `bins/sandboxd-host/src/main.rs` |
+| 6 | Medium | Traceability passes but only checks that referenced files exist, not that their tests compile, run or pass (FR-032). Six tests for 005 had never compiled. | Ran: `scripts/check-traceability.sh` |
+| 7 | Medium | Nightly verification failed on `main` (fuzz, coverage/mutation, stress). Coverage and mutation thresholds (SC-012) are therefore unproven. | Ran: last scheduled run. Not re-run locally |
+| 8 | Low | Release attestation and SBOM dry run (T013, SC-003) and live AWS tests (T065) have not been done. | `tasks.md` |
+
+**Checked and passing:** workspace tests for both store backends (Postgres via Docker), edition-isolation lint, benchmark thresholds.
+
+The older notes below are partly out of date: the GitHub remote and branch protection (T001) now exist.
+
+---
+
+## Earlier status notes
+
 Implementation status: Core crates, store contracts, sandbox runtime/egress/telemetry, audit chain, Terraform/OPA scaffolding, supply-chain gates, and portability checks are implemented; local Linux verification passed.
 
 The unchecked items below remain open in `specs/001-core-platform-foundation/tasks.md` and `specs/001-core-platform-foundation/checklists/` and must be closed cleanly later:

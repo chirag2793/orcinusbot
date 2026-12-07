@@ -258,6 +258,8 @@ async fn leak_canaries_005_oauth_tokens_and_client_secrets_absent_from_debug_db_
 
     // Trigger refresh failure path and inspect error + audit + DB rows
     let egress = ConnectorEgressGuard::from_manifest(&manifest).with_allow_loopback_for_test(true);
+    #[allow(deprecated)]
+    let _ = rustls::crypto::ring::default_provider().install_default();
     let client = reqwest::Client::new();
     let refresh_err = refresh_oauth_token(
         &vault,
@@ -293,7 +295,7 @@ async fn leak_canaries_005_oauth_tokens_and_client_secrets_absent_from_debug_db_
         observed_surfaces.push(format!("{state} {app_ref:?}"));
     }
 
-    let secret_rows = sqlx::query("SELECT handle, kind, origin_pattern, ciphertext FROM secrets")
+    let secret_rows = sqlx::query("SELECT handle, kind, origin_pattern, value_enc FROM secrets")
         .fetch_all(store.pool())
         .await
         .unwrap();
@@ -301,7 +303,7 @@ async fn leak_canaries_005_oauth_tokens_and_client_secrets_absent_from_debug_db_
         let handle: String = r.get("handle");
         let kind: String = r.get("kind");
         let origin: String = r.get("origin_pattern");
-        let ct: Vec<u8> = r.get("ciphertext");
+        let ct: Vec<u8> = r.get("value_enc");
         observed_surfaces.push(format!("{handle} {kind} {origin}"));
         let ct_lossy = String::from_utf8_lossy(&ct).into_owned();
         observed_surfaces.push(ct_lossy);

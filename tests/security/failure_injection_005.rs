@@ -161,6 +161,8 @@ fn test_manifest(token_url: &str, host: &str) -> ConnectorManifest {
 
 #[tokio::test]
 async fn failure_injection_005_outage_schema_drift_revocation_truncation_and_kms_fail_closed() {
+    #[allow(deprecated)]
+    let _ = rustls::crypto::ring::default_provider().install_default();
     // 1. Upstream outage: 503 + connection refused + circuit breaker trip
     let outage_app = Router::new()
         .route(
@@ -180,7 +182,7 @@ async fn failure_injection_005_outage_schema_drift_revocation_truncation_and_kms
 
     let search_503 = TavilyProvider::with_endpoint(
         SecretString::from("k-test-123".to_string()),
-        format!("http://{outage_addr}/search"),
+        format!("http://{outage_addr}"),
         EgressConfig {
             allow_loopback_for_test: true,
             host_interface_ips: Vec::new(),
@@ -190,14 +192,14 @@ async fn failure_injection_005_outage_schema_drift_revocation_truncation_and_kms
         .search(&SearchQuery::new("rust"))
         .await
         .unwrap_err();
-    assert!(matches!(
-        err_503,
-        SearchError::UpstreamStatus { status: 503 }
-    ));
+    assert!(
+        matches!(err_503, SearchError::UpstreamStatus { status: 503 }),
+        "got {err_503:?}"
+    );
 
     let search_refused = TavilyProvider::with_endpoint(
         SecretString::from("k-test-123".to_string()),
-        format!("{closed_url}/search"),
+        closed_url.clone(),
         EgressConfig {
             allow_loopback_for_test: true,
             host_interface_ips: Vec::new(),

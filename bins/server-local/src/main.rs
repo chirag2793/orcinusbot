@@ -7,23 +7,28 @@ use std::net::SocketAddr;
 use std::path::PathBuf;
 use std::sync::Arc;
 
+#[cfg(test)]
 use axum::Router;
+#[cfg(test)]
 use orcinus_agent::build_default_server_router;
 use orcinus_core::Edition;
 use orcinus_store::Store;
 
+#[cfg(test)]
 #[derive(Clone)]
 struct AppState {
     store: Arc<dyn Store>,
     edition: Edition,
 }
 
+#[cfg(test)]
 fn build_router(state: AppState) -> Router {
     build_default_server_router(state.store, state.edition)
 }
 
 #[cfg(feature = "edition-local")]
 async fn run() -> Result<(), Box<dyn std::error::Error>> {
+    use orcinus_store_sqlite::keying::resolve_db_key;
     use orcinus_store_sqlite::{SqliteKeySource, SqliteStore, SqliteStoreConfig};
     use secrecy::SecretString;
 
@@ -31,10 +36,14 @@ async fn run() -> Result<(), Box<dyn std::error::Error>> {
         std::env::var("ORCINUS_DB_PATH").unwrap_or_else(|_| "./orcinus-local.db".to_string()),
     );
     let salt_path = db_path.with_extension("salt");
+    let db_salt_path = salt_path.clone();
+    let tombstone_file = db_path.with_extension("tombstones.json");
+    let sandbox_dir = db_path.with_extension("sandboxes");
+    let vault_salt_path = db_path.with_extension("vault.salt");
     let passphrase = std::env::var("ORCINUS_DB_PASSPHRASE")
         .ok()
         .map(SecretString::from);
-
+    let passphrase_for_vault = passphrase.clone();
     let store = Arc::new(
         SqliteStore::open(SqliteStoreConfig {
             db_path,
@@ -55,10 +64,22 @@ async fn run() -> Result<(), Box<dyn std::error::Error>> {
     let addr: SocketAddr = std::env::var("ORCINUS_BIND_ADDR")
         .unwrap_or_else(|_| "127.0.0.1:8081".to_string())
         .parse()?;
-    let app = build_router(AppState {
-        store,
-        edition: Edition::Local,
-    });
+    let vault_passphrase = passphrase_for_vault.filter(|_| db_salt_path.exists());
+    // The vault key comes from wherever the database key does, so adding or removing
+    // ORCINUS_DB_PASSPHRASE later cannot silently change it.
+    let vault_kek = resolve_db_key(
+        &SqliteKeySource::KeychainOrPassphrase {
+            service: "orcinusbot".to_string(),
+            account: "vault-kek".to_string(),
+            passphrase: vault_passphrase,
+            salt_path: vault_salt_path.clone(),
+        },
+        vault_salt_path.exists(),
+    )?;
+    let mut keys = orcinus_agent::runtime::local_keys(vault_kek)?;
+    keys.tombstone_file = Some(tombstone_file);
+    keys.sandbox_dir = Some(sandbox_dir);
+    let app = orcinus_agent::build_runtime_router(store, Edition::Local, keys).await?;
     tracing::info!(%addr, sandbox = orcinus_sandbox::CORE_CRATE, "server-local listening");
     let listener = tokio::net::TcpListener::bind(addr).await?;
     axum::serve(listener, app).await?;
@@ -78,7 +99,7 @@ async fn main() -> Result<(), Box<dyn std::error::Error>> {
     }
     #[cfg(not(feature = "edition-local"))]
     {
-        let _ = (build_router, Edition::Local);
+        let _ = Edition::Local;
         return Err("server-local requires --features edition-local".into());
     }
     Ok(())

@@ -7,7 +7,7 @@
   {
     "name": "valid_stdio",
     "expect_valid": true,
-    "toml": "[connector]\nid = \"local_tool\"\nname = \"Local Tool\"\npublisher = \"Community\"\nversion = \"0.1.0-alpha.1\"\ncategory = \"community\"\nvisibility = \"org_private\"\n\n[transport]\nkind = \"stdio\"\ncommand = \"npx\"\nargs = [\"-y\", \"@acme/mcp-server\"]\n\n[auth]\nkind = \"none\"\n\n[egress]\ndomains = [\"api.acme.example\"]\n\n[permissions]\ndata_access = \"read_only\"\n\n[[tool]]\nname = \"inspect\"\ndescription = \"Inspect item.\"\nrisk_class = \"read\"\nidempotent = true\n"
+    "toml": "[connector]\nid = \"local_tool\"\nname = \"Local Tool\"\npublisher = \"Community\"\nversion = \"0.1.0-alpha.1\"\ncategory = \"community\"\nvisibility = \"org\"\n\n[transport]\nkind = \"stdio\"\ncommand = \"npx\"\nargs = [\"-y\", \"@acme/mcp-server\"]\n\n[auth]\nkind = \"none\"\n\n[egress]\ndomains = [\"api.acme.example\"]\n\n[permissions]\ndata_access = \"read_only\"\n\n[[tool]]\nname = \"inspect\"\ndescription = \"Inspect item.\"\nrisk_class = \"read\"\nidempotent = true\n"
   },
   {
     "name": "missing_egress_section",

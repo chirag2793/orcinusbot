@@ -157,6 +157,18 @@ impl SandboxDriver for ContainerDriver {
 
         let sock_path = spec.channel_dir.join("chan.sock");
         let listener = HostChannelListener::bind(&sock_path, sandbox_id, spec.start_token).await?;
+        // The guest runs as an unprivileged user that is not the host user, so it needs to
+        // reach the socket through its own mount. The caller keeps `channel_dir`'s parent
+        // private (0700), which keeps other host users out, and the guest must still
+        // authenticate with the start token.
+        #[cfg(unix)]
+        {
+            use std::os::unix::fs::PermissionsExt;
+            for (path, mode) in [(&spec.channel_dir, 0o711), (&sock_path, 0o666)] {
+                std::fs::set_permissions(path, std::fs::Permissions::from_mode(mode))
+                    .map_err(|e| DriverError::Runtime(e.to_string()))?;
+            }
+        }
         let resolver = Arc::new(HickoryDnsResolver::system_or_default());
         let proxy = EgressProxy::start(
             spec.egress_proxy_addr,
@@ -281,6 +293,59 @@ impl SandboxDriver for ContainerDriver {
 }
 
 impl ContainerDriver {
+    /// Removes a container left behind by an earlier process, if there is one.
+    pub async fn remove_stale(&self, sandbox_id: SandboxId) {
+        let _ = self
+            .docker
+            .remove_container(
+                &format!("orcinus-sbx-{sandbox_id}"),
+                Some(RemoveContainerOptionsBuilder::default().force(true).build()),
+            )
+            .await;
+        self.sandboxes.lock().await.remove(&sandbox_id);
+    }
+
+    pub async fn pty_open(
+        &self,
+        sandbox_id: SandboxId,
+        session_id: uuid::Uuid,
+    ) -> Result<(), DriverError> {
+        let session = self.session_for(sandbox_id).await?;
+        let mut guard = session.lock().await;
+        guard.pty_open(session_id, 120, 32).await
+    }
+
+    pub async fn pty_input(
+        &self,
+        sandbox_id: SandboxId,
+        session_id: uuid::Uuid,
+        data: Vec<u8>,
+    ) -> Result<Vec<u8>, DriverError> {
+        let session = self.session_for(sandbox_id).await?;
+        let mut guard = session.lock().await;
+        guard.pty_input(session_id, data).await
+    }
+
+    pub async fn pty_read(
+        &self,
+        sandbox_id: SandboxId,
+        session_id: uuid::Uuid,
+    ) -> Result<Vec<u8>, DriverError> {
+        let session = self.session_for(sandbox_id).await?;
+        let mut guard = session.lock().await;
+        guard.pty_read(session_id).await
+    }
+
+    pub async fn pty_close(
+        &self,
+        sandbox_id: SandboxId,
+        session_id: uuid::Uuid,
+    ) -> Result<(), DriverError> {
+        let session = self.session_for(sandbox_id).await?;
+        let mut guard = session.lock().await;
+        guard.pty_close(session_id).await
+    }
+
     async fn session_for(
         &self,
         sandbox_id: SandboxId,

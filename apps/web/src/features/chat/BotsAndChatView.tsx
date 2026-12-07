@@ -1,5 +1,5 @@
 import * as React from "react";
-import { ArrowUp, Monitor, Settings2, Square, Wrench, Trash2 } from "lucide-react";
+import { ArrowUp, Monitor, Settings2, Square, Wrench } from "lucide-react";
 import { FormattedMessage, useIntl } from "react-intl";
 import { ApiError } from "../../api/client";
 import {
@@ -209,16 +209,13 @@ export function BotsAndChatView(): React.ReactElement {
   const intl = useIntl();
   const { api, ws, wsState: appWsState, timeZone, hasRole } = useOrcinusApp();
   const {
-    bots,
     selectedBot,
     selectedSession,
-    loading,
     errorMessage,
     auditFeedback,
     dialog,
     setDialog,
     setError,
-    selectBot,
     createSession,
   } = useWorkspace();
   const selectedSessionId = selectedSession?.id ?? null;
@@ -685,61 +682,6 @@ export function BotsAndChatView(): React.ReactElement {
             </div>
           </form>
         </div>
-
-        {empty ? (
-          <div className="chat-column chat-bots">
-            <h2>
-              <FormattedMessage id="chat.yourBots" defaultMessage="Your bots" />
-            </h2>
-            {loading ? (
-              <p>
-                <FormattedMessage id="common.loading" defaultMessage="Loading..." />
-              </p>
-            ) : bots.length === 0 ? (
-              <p>
-                <FormattedMessage
-                  id="bots.empty"
-                  defaultMessage="No bots configured yet. Create a bot to start chatting."
-                />
-              </p>
-            ) : (
-              <ul>
-                {bots.map((bot) => (
-                  <li key={bot.id} className="bot-card-item">
-                    <button
-                      type="button"
-                      className="bot-card"
-                      aria-pressed={bot.id === selectedBot?.id}
-                      onClick={() => {
-                        selectBot(bot.id);
-                      }}
-                    >
-                      <BotAvatar name={bot.name} config={bot.config} size={36} />
-                      <span>
-                        <strong>{bot.name}</strong>
-                        <small>{getBotModel(bot)}</small>
-                      </span>
-                    </button>
-                    <button
-                      type="button"
-                      className="icon-button bot-card-item__delete"
-                      aria-label={intl.formatMessage(
-                        { id: "bots.deleteNamed", defaultMessage: "Delete {botName}" },
-                        { botName: bot.name },
-                      )}
-                      onClick={() => {
-                        selectBot(bot.id);
-                        setDialog("delete");
-                      }}
-                    >
-                      <Trash2 size={16} aria-hidden="true" />
-                    </button>
-                  </li>
-                ))}
-              </ul>
-            )}
-          </div>
-        ) : null}
       </section>
 
       {showComputer ? (
@@ -754,7 +696,11 @@ export function BotsAndChatView(): React.ReactElement {
               </p>
             }
           >
-            <LazyComputerPanel embedded />
+            <LazyComputerPanel
+              key={selectedBot?.id ?? "none"}
+              embedded
+              {...(selectedBot ? { sandboxId: selectedBot.id } : {})}
+            />
           </React.Suspense>
         </aside>
       ) : null}

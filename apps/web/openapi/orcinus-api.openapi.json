@@ -2619,15 +2619,7 @@
       },
       "ConnectorInstallView": {
         "type": "object",
-        "required": [
-          "id",
-          "org_id",
-          "listing_id",
-          "trust",
-          "state",
-          "installed_by",
-          "created_at"
-        ],
+        "required": ["id", "org_id", "listing_id", "trust", "state", "installed_by", "created_at"],
         "properties": {
           "id": {
             "type": "string",

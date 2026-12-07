@@ -159,7 +159,7 @@ test.describe("Quality Gates: Accessibility, Responsive, Canary, Chaos & Onboard
       .getByRole("button", { name: /save|create/i })
       .last()
       .click();
-    await expect(page.locator(".bot-card", { hasText: "Onboarding Helper" })).toBeVisible();
+    await expect(page.locator(".side-bot", { hasText: "Onboarding Helper" })).toBeVisible();
 
     await navigateViaNav(page, /^chat$/i);
     await page.getByRole("textbox", { name: /message input/i }).fill("Hello world");

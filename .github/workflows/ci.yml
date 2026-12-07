@@ -111,7 +111,7 @@ jobs:
       - name: connector-conformance
         run: |
           cargo test --locked -p orcinus-mcp -p orcinus-search -p orcinus-mcp-first -p orcinus-mcp-kit
-          cargo test --locked -p orcinus-tests --test security fuzz_005 egress_005 leak_canaries_005 failure_injection_005
+          cargo test --locked -p orcinus-tests --test security -- fuzz_005 egress_005 leak_canaries_005 failure_injection_005
       - name: Check benchmark regression threshold (<=20%)
         run: ./scripts/check-bench.sh
 

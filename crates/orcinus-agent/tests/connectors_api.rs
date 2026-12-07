@@ -217,7 +217,11 @@ async fn start_app(edition: Edition, gov: Arc<GovernanceHandles>) -> TestApp {
         subject_id,
         store,
         gov,
-        client: reqwest::Client::new(),
+        client: {
+            #[allow(deprecated)]
+            let _ = rustls::crypto::ring::default_provider().install_default();
+            reqwest::Client::new()
+        },
     }
 }
 

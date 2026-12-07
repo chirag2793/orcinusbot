@@ -294,7 +294,7 @@ jobs:
       - name: Run 005 connector security, schema-drift, and trust-root revocation drills
         run: |
           cargo test --locked -p orcinus-mcp -p orcinus-search -p orcinus-mcp-first -p orcinus-mcp-kit -- --nocapture
-          cargo test --locked -p orcinus-tests --test security fuzz_005 egress_005 leak_canaries_005 failure_injection_005 -- --nocapture
+          cargo test --locked -p orcinus-tests --test security -- fuzz_005 egress_005 leak_canaries_005 failure_injection_005 --nocapture
           cargo test --locked -p orcinus-tests --test contract migrations_005 -- --nocapture
       - name: Weekly live-sandbox connector contract stub
         run: |

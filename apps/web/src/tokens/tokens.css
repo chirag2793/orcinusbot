@@ -602,10 +602,6 @@ body {
   text-align: center;
 }
 
-.chat-main--empty .chat-bots {
-  margin-bottom: auto;
-}
-
 .chat-column {
   width: 100%;
   max-width: 46rem;
@@ -786,50 +782,6 @@ body {
   cursor: default;
 }
 
-.chat-bots h2 {
-  margin: var(--space-6) 0 var(--space-2);
-  font-size: var(--text-sm);
-}
-
-.chat-bots ul {
-  display: grid;
-  grid-template-columns: repeat(auto-fill, minmax(min(100%, 14rem), 1fr));
-  gap: var(--space-3);
-  list-style: none;
-  margin: 0;
-  padding: 0;
-}
-
-.bot-card {
-  display: flex;
-  align-items: center;
-  gap: var(--space-3);
-  width: 100%;
-  padding: var(--space-3);
-  border: 1px solid var(--border-subtle);
-  border-radius: var(--radius-lg);
-  background: transparent;
-  color: var(--text-primary);
-  font: inherit;
-  text-align: start;
-  cursor: pointer;
-}
-
-.bot-card > span:last-child {
-  display: flex;
-  flex-direction: column;
-  min-width: 0;
-}
-
-.bot-card small {
-  color: var(--text-muted);
-}
-
-.bot-card[aria-pressed="true"] {
-  border-color: var(--accent-primary);
-  background-color: var(--accent-subtle);
-}
-
 .bot-avatar {
   display: inline-flex;
   flex: none;
@@ -935,20 +887,53 @@ body {
   outline-offset: 2px;
 }
 
-.bot-card-item {
-  position: relative;
+.side-section {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  padding-left: var(--space-2);
+  color: var(--nav-text-muted);
+  font-size: var(--text-sm);
+  font-weight: var(--font-semibold);
 }
 
-.bot-card-item .bot-card {
-  width: 100%;
-  padding-right: 3rem;
+.side-bot {
+  display: flex;
+  align-items: center;
 }
 
-.bot-card-item__delete {
-  position: absolute;
-  top: 50%;
-  right: var(--space-2);
-  transform: translateY(-50%);
+.side-bot .side-chat {
+  flex: 1;
+  min-width: 0;
+}
+
+.side-bot__delete {
+  flex: none;
+}
+
+/* Shown on hover or keyboard focus; always visible where there is no hover. */
+@media (hover: hover) {
+  .side-bot__delete {
+    opacity: 0;
+  }
+
+  .side-bot:hover .side-bot__delete,
+  .side-bot:focus-within .side-bot__delete {
+    opacity: 1;
+  }
+}
+
+.side-sessions {
+  list-style: none;
+  margin: 0;
+  padding: 0 0 0 2.75rem;
+}
+
+.side-empty {
+  margin: 0;
+  padding: 0 var(--space-2);
+  color: var(--nav-text-muted);
+  font-size: var(--text-sm);
 }
 
 .chat-approvals {

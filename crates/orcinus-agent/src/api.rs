@@ -37,12 +37,13 @@ use orcinus_store::{
     ApprovalRecord, BotRecord, BotState, BudgetRecord, ConnectorGrantRecord,
     ConnectorInstallRecord, ConnectorInstallState, ConnectorListingRecord, ConnectorReviewStatus,
     ConnectorTrust, ConnectorVisibility, ControlLeaseRecord, MessageRole, NewAudit, OrgScope,
-    RunRecord, RunState, SecretGrantRecord, SecretMetadataRecord, SessionRecord, Store, StoreError,
-    TrustRootRecord, UsageRecord, audit,
+    RunRecord, RunState, SandboxRecord, SecretGrantRecord, SecretMetadataRecord, SessionRecord,
+    Store, StoreError, TrustRootRecord, UsageRecord, audit,
 };
 use orcinus_vault::{
-    DekScope, ErasureReceipt, ErasureService, InMemoryTombstoneStore, LocalKeySource,
-    LocalKeychainBackend, SecretBytes, TombstoneStore, VaultError, VaultService,
+    DekScope, ErasureReceipt, ErasureService, FileTombstoneStore, InMemoryTombstoneStore,
+    LocalKeySource, LocalKeychainBackend, SecretBytes, TombstoneReplayer, TombstoneStore,
+    VaultError, VaultService,
 };
 use rand::RngCore;
 use serde::{Deserialize, Serialize};
@@ -56,10 +57,12 @@ use uuid::Uuid;
 use crate::agent_loop::{
     GovernanceContext, RunConfig, ToolExecutor, ToolOutput, execute_or_resume_run_governed,
 };
+use crate::checkpoint::StepIntent;
 use crate::connector_dispatch::ConnectorDispatchContext;
 use crate::context::AgentEvent;
 use crate::error::AgentError;
 use crate::lease::{ControlLeaseService, DEFAULT_LEASE_TTL_SECS};
+use crate::sandbox::{SandboxManager, SandboxTools};
 use crate::ws::{WsClientFrame, WsHub, WsServerFrame, parse_ws_client_frame};
 
 #[derive(Debug, Clone)]
@@ -115,6 +118,8 @@ pub struct GovernanceHandles {
     pub enforce_policy: bool,
     pub active_run_workers: Arc<AtomicUsize>,
     pub run_models: Arc<Mutex<HashMap<Uuid, String>>>,
+    /// Identifies this process as the holder of run leases.
+    pub worker_id: String,
     pub fallback_chains: Arc<Mutex<HashMap<OrgId, StoredFallbackChain>>>,
     pub tombstone_store: Option<Arc<dyn TombstoneStore>>,
     pub policy_lock: Arc<Mutex<EnterprisePolicyLock>>,
@@ -123,6 +128,7 @@ pub struct GovernanceHandles {
     pub connector_rate_limiter: Arc<ConnectorRateLimiter>,
     pub manifest_envelopes: Arc<Mutex<HashMap<Uuid, SignedManifestEnvelope>>>,
     pub connector_dispatch: Option<Arc<ConnectorDispatchContext>>,
+    pub sandboxes: Option<Arc<SandboxManager>>,
 }
 
 impl GovernanceHandles {
@@ -140,6 +146,7 @@ impl GovernanceHandles {
             enforce_policy,
             active_run_workers: Arc::new(AtomicUsize::new(0)),
             run_models: Arc::new(Mutex::new(HashMap::new())),
+            worker_id: format!("api-{}", Uuid::new_v4()),
             fallback_chains: Arc::new(Mutex::new(HashMap::new())),
             tombstone_store: None,
             policy_lock: Arc::new(Mutex::new(EnterprisePolicyLock::default())),
@@ -148,6 +155,7 @@ impl GovernanceHandles {
             connector_rate_limiter: Arc::new(ConnectorRateLimiter::new(RateLimitConfig::default())),
             manifest_envelopes: Arc::new(Mutex::new(HashMap::new())),
             connector_dispatch: None,
+            sandboxes: None,
         }
     }
 
@@ -617,7 +625,10 @@ fn build_api_router_with_gov(state: ApiState, gov: Arc<GovernanceHandles>) -> Ro
             "/v1/bots/{id}",
             get(get_bot).patch(patch_bot).delete(delete_bot),
         )
-        .route("/v1/bots/{id}/sessions", post(create_session))
+        .route(
+            "/v1/bots/{id}/sessions",
+            get(list_sessions).post(create_session),
+        )
         .route(
             "/v1/sessions/{id}/messages",
             get(list_messages).post(post_message),
@@ -746,28 +757,210 @@ pub fn verifier_from_env(edition: Edition) -> Arc<dyn AuthVerifier> {
     if let Ok(token) = std::env::var("ORCINUS_API_TOKEN")
         && !token.trim().is_empty()
     {
-        let org_id = std::env::var("ORCINUS_ORG_ID")
-            .ok()
-            .and_then(|raw| Uuid::parse_str(raw.trim()).ok())
-            .map(OrgId)
-            .unwrap_or_else(|| match edition {
-                Edition::Local | Edition::Hosted => orcinus_core::LOCAL_ORG_ID,
-            });
+        let org_id = token_org_id(edition);
         verifier.insert(
             token,
             AuthPrincipal {
                 org_id,
-                subject_id: SubjectId::new(),
-                residency: OrgResidency::Eu,
+                subject_id: owner_subject(org_id),
+                residency: crate::runtime::residency_from_env(),
             },
         );
     }
     Arc::new(verifier)
 }
 
-/// Mounts the complete HTTP + WebSocket API router with HTTP trace middleware for both server binaries.
-pub fn build_default_server_router(store: Arc<dyn Store>, edition: Edition) -> Router {
-    let allowed_origins = std::env::var("ORCINUS_ALLOWED_ORIGINS")
+fn token_org_id(edition: Edition) -> OrgId {
+    std::env::var("ORCINUS_ORG_ID")
+        .ok()
+        .and_then(|raw| Uuid::parse_str(raw.trim()).ok())
+        .map(OrgId)
+        .unwrap_or(match edition {
+            Edition::Local | Edition::Hosted => orcinus_core::LOCAL_ORG_ID,
+        })
+}
+
+/// The single token owner keeps the same subject across restarts, so their sessions,
+/// grants and erasure requests still refer to them.
+fn owner_subject(org_id: OrgId) -> SubjectId {
+    let mut input = b"orcinus-owner-subject-v1".to_vec();
+    input.extend_from_slice(org_id.as_uuid().as_bytes());
+    let digest = <Sha256 as sha2::Digest>::digest(&input);
+    let mut bytes = [0u8; 16];
+    bytes.copy_from_slice(&digest[..16]);
+    SubjectId::from_uuid(uuid::Builder::from_random_bytes(bytes).into_uuid())
+}
+
+struct Runtime {
+    state: ApiState,
+    gov: Arc<GovernanceHandles>,
+}
+
+fn runtime(
+    store: Arc<dyn Store>,
+    edition: Edition,
+    keys: crate::runtime::RuntimeKeys,
+) -> Result<Runtime, String> {
+    crate::runtime::install_crypto_provider();
+    let (provider, default_provider_kind): (Arc<dyn LlmProvider>, ProviderKind) =
+        match crate::runtime::provider_from_env()? {
+            Some(configured) => configured,
+            None => {
+                tracing::warn!("ORCINUS_LLM_PROVIDER is not set: every run will fail");
+                (Arc::new(FailClosedProvider), ProviderKind::OpenAiCompat)
+            }
+        };
+    let mut gov = GovernanceHandles::new(true);
+    gov.vault = Arc::clone(&keys.vault);
+    gov.signer = keys.signer;
+    gov.connector_dispatch = Some(Arc::new(crate::runtime::connector_dispatch(
+        edition, keys.vault,
+    )));
+    if edition == Edition::Local
+        && let Some(dir) = keys.sandbox_dir
+    {
+        gov.sandboxes = SandboxManager::from_env(dir)?;
+    }
+    let org_id = token_org_id(edition);
+    gov.tombstone_store = match edition {
+        Edition::Hosted => crate::runtime::tombstones_from_env(org_id)?,
+        Edition::Local => keys
+            .tombstone_file
+            .map(|path| Arc::new(FileTombstoneStore::new(org_id, path)) as Arc<dyn TombstoneStore>),
+    };
+    Ok(Runtime {
+        state: ApiState {
+            store,
+            edition,
+            provider,
+            tools: Arc::new(NoopToolExecutor),
+            default_provider_kind,
+            price_table: PriceTable::embedded_v1(),
+            auth: verifier_from_env(edition),
+            allowed_origins: runtime_origins(edition),
+            ws_hub: Arc::new(WsHub::default()),
+            run_cancels: Arc::new(Mutex::new(HashMap::new())),
+        },
+        gov: Arc::new(gov),
+    })
+}
+
+/// Takes over runs whose executor stopped renewing its lease, such as after a crash or
+/// restart. Completed side effects are not repeated: the loop replays its checkpoints.
+async fn recover_runs(state: &ApiState, gov: &Arc<GovernanceHandles>) {
+    let Ok(orgs) = state.store.list_org_ids().await else {
+        return;
+    };
+    for org_id in orgs {
+        let Ok(scope) = state.store.scope(org_id).await else {
+            continue;
+        };
+        // Bounded, so a large backlog is spread over several passes.
+        for _ in 0..8 {
+            let run = match scope
+                .runs()
+                .claim_next(&gov.worker_id, Utc::now(), RUN_LEASE_SECS)
+                .await
+            {
+                Ok(Some(run)) => run,
+                Ok(None) => break,
+                Err(err) => {
+                    tracing::warn!(%err, "run recovery failed");
+                    break;
+                }
+            };
+            let Some(model) = run_model(gov, &*scope, &run).await else {
+                tracing::warn!(run_id = %run.id, "cannot recover a run with no known model");
+                mark_run_failed(state, org_id, run.id).await;
+                continue;
+            };
+            tracing::info!(run_id = %run.id, "recovering run");
+            let principal = AuthPrincipal {
+                org_id,
+                subject_id: owner_subject(org_id),
+                residency: crate::runtime::residency_from_env(),
+            };
+            spawn_run_execution(
+                state.clone(),
+                Arc::clone(gov),
+                principal,
+                run.session_id,
+                run.id,
+                model,
+            )
+            .await;
+        }
+    }
+}
+
+async fn recovery_loop(state: ApiState, gov: Arc<GovernanceHandles>) {
+    let mut ticks = tokio::time::interval(std::time::Duration::from_secs(10));
+    loop {
+        ticks.tick().await;
+        recover_runs(&state, &gov).await;
+    }
+}
+
+/// Deletes any erased key that a database restore brought back. Runs before traffic opens.
+async fn replay_erasures(runtime: &Runtime) -> Result<(), String> {
+    let Some(tombstones) = runtime.gov.tombstone_store.as_deref() else {
+        return Ok(());
+    };
+    let scope = runtime
+        .state
+        .store
+        .scope(token_org_id(runtime.state.edition))
+        .await
+        .map_err(|e| e.to_string())?;
+    let deleted = TombstoneReplayer::replay(&*scope, tombstones, Utc::now())
+        .await
+        .map_err(|e| format!("erasure replay failed: {e}"))?;
+    if deleted > 0 {
+        tracing::warn!(deleted, "removed erased keys that had reappeared");
+    }
+    Ok(())
+}
+
+/// The router for the shipped servers: real keys, the configured model and connectors,
+/// browser sign-in (local edition), the web app, run recovery and retention.
+pub async fn build_runtime_router(
+    store: Arc<dyn Store>,
+    edition: Edition,
+    keys: crate::runtime::RuntimeKeys,
+) -> Result<Router, String> {
+    let runtime = runtime(store, edition, keys)?;
+    replay_erasures(&runtime).await?;
+    let Runtime { state, gov } = runtime;
+    if std::env::var("ORCINUS_API_TOKEN").map_or(true, |t| t.trim().is_empty()) {
+        tracing::warn!("ORCINUS_API_TOKEN is not set: nobody can sign in");
+    }
+    crate::runtime::spawn_maintenance(Arc::clone(&state.store));
+    tokio::spawn(recovery_loop(state.clone(), Arc::clone(&gov)));
+    let auth = Arc::clone(&state.auth);
+    let api = build_governed_api_router(state, gov);
+    let web_dir = std::env::var_os("ORCINUS_WEB_DIR").map(std::path::PathBuf::from);
+    Ok(crate::web::with_web(api, auth, edition, web_dir).layer(TraceLayer::new_for_http()))
+}
+
+/// The `worker` process: recovers abandoned runs until it is stopped. The server does the
+/// same, so a worker adds capacity and covers for a server that is down.
+pub async fn run_worker(
+    store: Arc<dyn Store>,
+    edition: Edition,
+    keys: crate::runtime::RuntimeKeys,
+) -> Result<(), String> {
+    let runtime = runtime(store, edition, keys)?;
+    replay_erasures(&runtime).await?;
+    let Runtime { state, gov } = runtime;
+    tracing::info!("worker started");
+    tokio::select! {
+        () = recovery_loop(state, gov) => Ok(()),
+        stopped = tokio::signal::ctrl_c() => stopped.map_err(|e| e.to_string()),
+    }
+}
+
+fn allowed_origins_from_env() -> Vec<String> {
+    std::env::var("ORCINUS_ALLOWED_ORIGINS")
         .map(|raw| {
             raw.split(',')
                 .map(|s| s.trim().to_string())
@@ -779,7 +972,29 @@ pub fn build_default_server_router(store: Arc<dyn Store>, edition: Edition) -> R
                 "http://127.0.0.1:8080".into(),
                 "http://127.0.0.1:8081".into(),
             ]
+        })
+}
+
+/// Origins allowed to open a WebSocket: `ORCINUS_ALLOWED_ORIGINS` when set, otherwise the
+/// address this server listens on, so the web app it serves can connect.
+fn runtime_origins(edition: Edition) -> Vec<String> {
+    let mut origins = allowed_origins_from_env();
+    if std::env::var_os("ORCINUS_ALLOWED_ORIGINS").is_none() {
+        let bind = std::env::var("ORCINUS_BIND_ADDR").unwrap_or_else(|_| match edition {
+            Edition::Local => "127.0.0.1:8081".into(),
+            Edition::Hosted => "127.0.0.1:8080".into(),
         });
+        if let Ok(addr) = bind.parse::<std::net::SocketAddr>() {
+            origins.push(format!("http://{addr}"));
+            origins.push(format!("http://localhost:{}", addr.port()));
+        }
+    }
+    origins
+}
+
+/// Mounts the complete HTTP + WebSocket API router with HTTP trace middleware for both server binaries.
+pub fn build_default_server_router(store: Arc<dyn Store>, edition: Edition) -> Router {
+    let allowed_origins = allowed_origins_from_env();
 
     build_governed_api_router(
         ApiState {
@@ -974,6 +1189,18 @@ async fn delete_bot(
     Ok(StatusCode::NO_CONTENT)
 }
 
+async fn list_sessions(
+    State(state): State<ApiState>,
+    headers: HeaderMap,
+    Path(bot_id): Path<Uuid>,
+) -> Result<Json<Vec<SessionRecord>>, ApiError> {
+    let (_principal, scope) = authenticate(&state, &headers).await?;
+    if scope.bots().get(bot_id).await?.is_none() {
+        return Err(ApiError::not_found("bot not found"));
+    }
+    Ok(Json(scope.sessions().list_by_bot(bot_id, 200, 0).await?))
+}
+
 async fn create_session(
     State(state): State<ApiState>,
     headers: HeaderMap,
@@ -1078,6 +1305,7 @@ async fn spawn_run_execution(
     let vault = Arc::clone(&gov.vault);
     let connector_dispatch = gov.connector_dispatch.clone();
 
+    let gov = Arc::clone(&gov);
     tokio::spawn(async move {
         let _guard = slot_guard;
         let (tx, mut rx) = mpsc::unbounded_channel();
@@ -1090,17 +1318,31 @@ async fn spawn_run_execution(
 
         let outcome = match state.store.scope(principal.org_id).await {
             Ok(bg_scope) => {
+                let bot_id = bg_scope
+                    .sessions()
+                    .get(session_id)
+                    .await
+                    .ok()
+                    .flatten()
+                    .map(|s| s.bot_id);
+                let sandbox = gov.sandboxes.clone().zip(bot_id);
+                let tools: Arc<dyn ToolExecutor> = match &sandbox {
+                    Some((manager, bot_id)) => {
+                        Arc::new(SandboxTools::new(Arc::clone(manager), *bot_id))
+                    }
+                    None => Arc::clone(&state.tools),
+                };
                 let cfg = RunConfig {
-                    worker_id: "api-inline".into(),
+                    worker_id: gov.worker_id.clone(),
                     provider_ctx: ProviderCallContext {
                         org_residency: principal.residency,
                         waiver: None,
                         now: Utc::now(),
                     },
                     model: model_owned,
-                    system_prompt: None,
+                    system_prompt: bot_system_prompt(bg_scope.as_ref(), session_id).await,
                     max_steps: 8,
-                    sandbox_id: None,
+                    sandbox_id: sandbox.as_ref().map(|(_, id)| SandboxId::from_uuid(*id)),
                 };
                 let mut gov_ctx = if enforce_policy {
                     GovernanceContext::enforced(Some(verifying_key))
@@ -1111,23 +1353,30 @@ async fn spawn_run_execution(
                 if let Some(cd) = connector_dispatch {
                     gov_ctx = gov_ctx.with_connector_dispatch(cd);
                 }
-                execute_or_resume_run_governed(
+                let execution = execute_or_resume_run_governed(
                     &*bg_scope,
                     state.provider.as_ref(),
-                    state.tools.as_ref(),
+                    tools.as_ref(),
                     run_id,
                     &cfg,
                     &state.price_table,
                     Some(tx.clone()),
                     cancel,
                     &gov_ctx,
-                )
-                .await
+                );
+                // Losing the lease drops the execution without touching the run, because
+                // another executor now owns it.
+                tokio::select! {
+                    done = execution => done,
+                    () = keep_lease(&*bg_scope, run_id, &cfg.worker_id) => Ok(RunState::Running),
+                }
             }
             Err(e) => Err(AgentError::Store(e)),
         };
 
         if let Err(err) = outcome {
+            tracing::warn!(%run_id, %err, "run failed");
+            mark_run_failed(&state, principal.org_id, run_id).await;
             let _ = tx.send(AgentEvent::Error {
                 run_id,
                 message: err.to_string(),
@@ -1137,6 +1386,82 @@ async fn spawn_run_execution(
         let _ = forwarder.await;
         state.run_cancels.lock().await.remove(&run_id);
     });
+}
+
+const RUN_LEASE_SECS: i64 = 30;
+
+/// Renews the lease until it is lost. A finished run no longer accepts a claim, so this
+/// only returns while the execution it races is still going if someone else took over.
+async fn keep_lease(scope: &dyn OrgScope, run_id: Uuid, worker_id: &str) {
+    loop {
+        tokio::time::sleep(std::time::Duration::from_secs(10)).await;
+        match scope
+            .runs()
+            .claim(run_id, worker_id, Utc::now(), RUN_LEASE_SECS)
+            .await
+        {
+            Ok(true) => {}
+            Ok(false) => match scope.runs().get(run_id).await {
+                Ok(Some(run)) if run.finished_at.is_none() => return,
+                _ => {}
+            },
+            Err(err) => tracing::warn!(%run_id, %err, "could not renew the run lease"),
+        }
+    }
+}
+
+/// The model a run was using: the one this process started it with, else the one in its
+/// first checkpoint, else the bot's configured model.
+async fn run_model(
+    gov: &GovernanceHandles,
+    scope: &dyn OrgScope,
+    run: &RunRecord,
+) -> Option<String> {
+    if let Some(model) = gov.run_models.lock().await.get(&run.id) {
+        return Some(model.clone());
+    }
+    let checkpointed = scope
+        .steps()
+        .list_steps(run.id)
+        .await
+        .ok()
+        .and_then(|steps| {
+            let plain = scope.unseal_interim(&steps.first()?.intent_enc).ok()?;
+            serde_json::from_slice::<StepIntent>(&plain)
+                .ok()
+                .map(|intent| intent.model)
+        });
+    if checkpointed.is_some() {
+        return checkpointed;
+    }
+    let bot = scope.bots().get(run.bot_id).await.ok()??;
+    bot.config
+        .get("model")
+        .and_then(|v| v.as_str())
+        .map(str::to_string)
+}
+
+async fn bot_system_prompt(scope: &dyn OrgScope, session_id: Uuid) -> Option<String> {
+    let session = scope.sessions().get(session_id).await.ok()??;
+    let bot = scope.bots().get(session.bot_id).await.ok()??;
+    bot.config
+        .get("system_prompt")
+        .and_then(|v| v.as_str())
+        .map(str::to_string)
+}
+
+async fn mark_run_failed(state: &ApiState, org_id: OrgId, run_id: Uuid) {
+    let Ok(scope) = state.store.scope(org_id).await else {
+        return;
+    };
+    if let Ok(Some(run)) = scope.runs().get(run_id).await
+        && run.finished_at.is_none()
+    {
+        let _ = scope
+            .runs()
+            .update_state(run_id, RunState::Failed, run.tainted, Some(Utc::now()))
+            .await;
+    }
 }
 
 async fn start_session_run(
@@ -1175,8 +1500,9 @@ async fn start_session_run(
         session_id: session.id,
         bot_id: session.bot_id,
         state: RunState::Queued,
-        claimed_by: None,
-        claim_expires_at: None,
+        // Claimed from the start, so no recovery loop picks it up while we execute it.
+        claimed_by: Some(gov.worker_id.clone()),
+        claim_expires_at: Some(Utc::now() + chrono::Duration::seconds(RUN_LEASE_SECS)),
         tainted: false,
         created_at: Utc::now(),
         finished_at: None,
@@ -1567,26 +1893,30 @@ async fn decide_approval(
         && run.state == RunState::SuspendedApproval
     {
         if req.approve {
+            let Some(model) = run_model(&gov, &*scope, &run).await else {
+                return Err(ApiError::internal("cannot tell which model the run used"));
+            };
+            // Claim before queueing, so recovery cannot start the run a second time.
+            // `false` means another executor already holds it and will carry on.
+            let claimed = scope
+                .runs()
+                .claim(run.id, &gov.worker_id, Utc::now(), RUN_LEASE_SECS)
+                .await?;
             scope
                 .runs()
                 .update_state(run.id, RunState::Queued, run.tainted, None)
                 .await?;
-            let model = gov
-                .run_models
-                .lock()
-                .await
-                .get(&run.id)
-                .cloned()
-                .unwrap_or_else(|| "resume".to_string());
-            spawn_run_execution(
-                state.clone(),
-                Arc::clone(&gov),
-                principal,
-                run.session_id,
-                run.id,
-                model,
-            )
-            .await;
+            if claimed {
+                spawn_run_execution(
+                    state.clone(),
+                    Arc::clone(&gov),
+                    principal,
+                    run.session_id,
+                    run.id,
+                    model,
+                )
+                .await;
+            }
         } else {
             scope
                 .runs()
@@ -2190,6 +2520,32 @@ async fn publish_lease_state(
     }
 }
 
+/// A bot's computer has the bot's id. A lease refers to its record, so create it first.
+async fn register_bot_sandbox(
+    scope: &dyn OrgScope,
+    org_id: OrgId,
+    bot_id: Uuid,
+) -> Result<(), ApiError> {
+    let sandbox_id = SandboxId(bot_id);
+    if scope.sandboxes().get(sandbox_id).await?.is_none()
+        && scope.bots().get(bot_id).await?.is_some()
+    {
+        scope
+            .sandboxes()
+            .upsert(SandboxRecord {
+                id: sandbox_id,
+                org_id,
+                bot_id,
+                driver: "container".into(),
+                state: "active".into(),
+                host_ref: None,
+                created_at: Utc::now(),
+            })
+            .await?;
+    }
+    Ok(())
+}
+
 async fn acquire_lease(
     State(state): State<ApiState>,
     headers: HeaderMap,
@@ -2197,6 +2553,7 @@ async fn acquire_lease(
     Json(req): Json<AcquireLeaseReq>,
 ) -> Result<Json<ControlLeaseRecord>, ApiError> {
     let (principal, scope) = authenticate(&state, &headers).await?;
+    register_bot_sandbox(&*scope, principal.org_id, sandbox_id).await?;
     let lease = ControlLeaseService::acquire(
         &*scope,
         SandboxId(sandbox_id),
@@ -2214,6 +2571,7 @@ async fn acquire_lease(
 
 async fn release_lease(
     State(state): State<ApiState>,
+    Extension(gov): Extension<Arc<GovernanceHandles>>,
     headers: HeaderMap,
     Path(sandbox_id): Path<Uuid>,
     Query(query): Query<LeaseDeleteQuery>,
@@ -2244,6 +2602,8 @@ async fn release_lease(
         return Err(ApiError::forbidden("lease not held by caller"));
     }
     publish_lease_state(&state, &*scope, sandbox_id, None).await;
+    // Runs that paused for this lease are now claimable.
+    recover_runs(&state, &gov).await;
     Ok(StatusCode::NO_CONTENT)
 }
 
@@ -2305,18 +2665,25 @@ async fn sandbox_stream_upgrade(
         StreamMode::ViewOnly
     };
     Ok(ws.on_upgrade(move |socket| {
-        handle_sandbox_stream(state, principal, SandboxId(sandbox_id), mode, socket)
+        handle_sandbox_stream(state, None, principal, SandboxId(sandbox_id), mode, socket)
     }))
 }
 
 async fn sandbox_terminal_upgrade(
     State(state): State<ApiState>,
+    Extension(gov): Extension<Arc<GovernanceHandles>>,
     headers: HeaderMap,
     Path(sandbox_id): Path<Uuid>,
     Query(query): Query<SandboxStreamQuery>,
     ws: WebSocketUpgrade,
 ) -> Result<Response, ApiError> {
     let principal = authenticate_ws(&state, &headers).await?;
+    // A sandbox is a bot's computer, so the bot must belong to the caller's organisation.
+    let scope = state.store.scope(principal.org_id).await?;
+    let terminal = match &gov.sandboxes {
+        Some(manager) if scope.bots().get(sandbox_id).await?.is_some() => Some(Arc::clone(manager)),
+        _ => None,
+    };
     let mode = match query.lease_id {
         Some(lease_id) => StreamMode::Control {
             lease_id,
@@ -2325,12 +2692,39 @@ async fn sandbox_terminal_upgrade(
         None => StreamMode::ViewOnly,
     };
     Ok(ws.on_upgrade(move |socket| {
-        handle_sandbox_stream(state, principal, SandboxId(sandbox_id), mode, socket)
+        handle_sandbox_stream(
+            state,
+            terminal,
+            principal,
+            SandboxId(sandbox_id),
+            mode,
+            socket,
+        )
     }))
+}
+
+/// Whether `principal` holds the control lease right now. The terminal socket is opened
+/// before the lease is taken, so its input is checked against the current lease.
+async fn lease_mode(
+    state: &ApiState,
+    principal: &AuthPrincipal,
+    sandbox_id: SandboxId,
+) -> Option<StreamMode> {
+    let scope = state.store.scope(principal.org_id).await.ok()?;
+    let lease = scope
+        .leases()
+        .active_for_sandbox(sandbox_id, Utc::now())
+        .await
+        .ok()??;
+    (lease.holder_subject == principal.subject_id).then_some(StreamMode::Control {
+        lease_id: lease.id,
+        holder_subject: principal.subject_id,
+    })
 }
 
 async fn handle_sandbox_stream(
     state: ApiState,
+    terminal: Option<Arc<SandboxManager>>,
     principal: AuthPrincipal,
     sandbox_id: SandboxId,
     mode: StreamMode,
@@ -2341,39 +2735,83 @@ async fn handle_sandbox_stream(
         org_id: principal.org_id,
     }));
     let (mut sender, mut receiver) = socket.split();
-    while let Some(Ok(msg)) = receiver.next().await {
-        match msg {
-            AxumWsMsg::Text(txt) => {
-                let parsed: Result<StreamClientMessage, _> = serde_json::from_str(&txt);
-                let reply = match parsed {
+    let pty = Uuid::new_v4();
+    let terminal = match terminal {
+        Some(manager) => match manager.ensure(sandbox_id.0).await {
+            Ok(id) => manager
+                .driver()
+                .pty_open(id, pty)
+                .await
+                .map(|()| Arc::clone(&manager)),
+            Err(e) => Err(e),
+        }
+        .map_err(|e| tracing::warn!(err = %e, "cannot open a sandbox terminal"))
+        .ok(),
+        None => None,
+    };
+    let mut output = tokio::time::interval(std::time::Duration::from_millis(150));
+    output.set_missed_tick_behavior(tokio::time::MissedTickBehavior::Delay);
+    loop {
+        let reply = tokio::select! {
+            _ = output.tick(), if terminal.is_some() => {
+                let Some(manager) = &terminal else { continue };
+                match manager.driver().pty_read(sandbox_id, pty).await {
+                    Ok(data) if data.is_empty() => continue,
+                    Ok(data) => StreamServerMessage::TerminalOutput { session_id: pty, data },
+                    Err(_) => break,
+                }
+            }
+            inbound = receiver.next() => {
+                let txt = match inbound {
+                    Some(Ok(AxumWsMsg::Text(txt))) => txt,
+                    Some(Ok(AxumWsMsg::Close(_))) | Some(Err(_)) | None => break,
+                    Some(Ok(_)) => continue,
+                };
+                match serde_json::from_str::<StreamClientMessage>(&txt) {
                     Ok(StreamClientMessage::Close) => break,
                     Ok(StreamClientMessage::Ping) => StreamServerMessage::Pong,
                     Ok(client_msg) => {
-                        match gw.authorize_input(sandbox_id, &mode, &client_msg).await {
-                            Ok(()) => match client_msg {
-                                StreamClientMessage::TerminalInput { session_id, data } => {
-                                    StreamServerMessage::TerminalOutput { session_id, data }
+                        let current = lease_mode(&state, &principal, sandbox_id).await;
+                        let effective = current.as_ref().unwrap_or(&mode);
+                        if let Some(manager) = &terminal {
+                            manager.touch(sandbox_id.0).await;
+                        }
+                        match gw.authorize_input(sandbox_id, effective, &client_msg).await {
+                            Err(e) => StreamServerMessage::Error { message: e.to_string() },
+                            Ok(()) => match (client_msg, &terminal) {
+                                (StreamClientMessage::TerminalInput { data, .. }, Some(manager)) => {
+                                    match manager.driver().pty_input(sandbox_id, pty, data).await {
+                                        Ok(data) => StreamServerMessage::TerminalOutput {
+                                            session_id: pty,
+                                            data,
+                                        },
+                                        Err(e) => StreamServerMessage::Error { message: e.to_string() },
+                                    }
                                 }
+                                (StreamClientMessage::TerminalInput { .. }, None) => {
+                                    StreamServerMessage::Error {
+                                        message: "no sandbox terminal is available".into(),
+                                    }
+                                }
+                                // There is no display yet, so pointer and key input go nowhere.
                                 _ => StreamServerMessage::Pong,
-                            },
-                            Err(e) => StreamServerMessage::Error {
-                                message: e.to_string(),
                             },
                         }
                     }
                     Err(e) => StreamServerMessage::Error {
                         message: format!("invalid stream frame: {e}"),
                     },
-                };
-                if let Ok(raw) = serde_json::to_string(&reply)
-                    && sender.send(AxumWsMsg::Text(raw.into())).await.is_err()
-                {
-                    break;
                 }
             }
-            AxumWsMsg::Close(_) => break,
-            _ => {}
+        };
+        if let Ok(raw) = serde_json::to_string(&reply)
+            && sender.send(AxumWsMsg::Text(raw.into())).await.is_err()
+        {
+            break;
         }
+    }
+    if let Some(manager) = terminal {
+        let _ = manager.driver().pty_close(sandbox_id, pty).await;
     }
 }
 

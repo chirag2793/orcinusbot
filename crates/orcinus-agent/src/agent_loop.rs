@@ -67,6 +67,14 @@ pub struct RunConfig {
     pub sandbox_id: Option<SandboxId>,
 }
 
+fn wire_tool_name(name: &str) -> String {
+    name.replacen(':', "__", 1)
+}
+
+fn internal_tool_name(name: String) -> String {
+    name.replacen("__", ":", 1)
+}
+
 /// Governance options controlling `003` policy, taint-gated approvals, tokenization, verification, and `005` connector dispatch.
 #[derive(Clone, Default)]
 pub struct GovernanceContext {
@@ -495,7 +503,7 @@ pub async fn execute_or_resume_run_governed(
     // Phase 3: Checkpointed agent loop
     let mut tool_defs = tools.definitions();
     if let Some(cd) = gov.connector_dispatch.as_ref() {
-        for def in cd.tool_definitions() {
+        for def in cd.tool_definitions_for_bot(scope, run.bot_id).await? {
             if !tool_defs.iter().any(|existing| existing.name == def.name) {
                 tool_defs.push(def);
             }
@@ -956,6 +964,15 @@ pub async fn execute_or_resume_run_governed(
             }
         }
 
+        // Model APIs reject `:` in tool names. Only the request uses the wire form; policy,
+        // approvals, audit and history keep `connector:tool`.
+        for def in &mut req.tools {
+            def.name = wire_tool_name(&def.name);
+        }
+        for tc in req.messages.iter_mut().flat_map(|m| &mut m.tool_calls) {
+            tc.name = wire_tool_name(&tc.name);
+        }
+
         if gov.enforce_policy && cfg.provider_ctx.waiver.is_none() {
             let pid = serde_json::to_string(&provider.kind())
                 .unwrap_or_default()
@@ -1197,7 +1214,7 @@ pub async fn execute_or_resume_run_governed(
             .into_values()
             .map(|(id, name, arguments_json)| ToolCall {
                 id,
-                name,
+                name: internal_tool_name(name),
                 arguments_json,
             })
             .collect();
@@ -1258,4 +1275,17 @@ pub async fn execute_or_resume_run_governed(
         .update_state(run_id, RunState::Failed, run_tainted, Some(Utc::now()))
         .await?;
     Ok(RunState::Failed)
+}
+
+#[cfg(test)]
+mod tool_name_tests {
+    use super::*;
+
+    #[test]
+    fn connector_names_round_trip_through_the_model_form() {
+        let wire = wire_tool_name("google-calendar:list_events");
+        assert_eq!(wire, "google-calendar__list_events");
+        assert_eq!(internal_tool_name(wire), "google-calendar:list_events");
+        assert_eq!(internal_tool_name("web_search".into()), "web_search");
+    }
 }

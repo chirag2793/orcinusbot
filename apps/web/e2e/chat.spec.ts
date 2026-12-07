@@ -25,7 +25,7 @@ test.describe("US2: Bots & Streaming Chat (T007)", () => {
       .last()
       .click();
 
-    await expect(page.locator(".bot-card", { hasText: "Security Reviewer Bot" })).toBeVisible();
+    await expect(page.locator(".side-bot", { hasText: "Security Reviewer Bot" })).toBeVisible();
 
     // Open chat for the newly created bot (or navigate to Chat).
     await navigateViaNav(page, /chat/i);

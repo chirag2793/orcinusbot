@@ -1,25 +1,35 @@
 import * as React from "react";
-import { Bot, SquarePen } from "lucide-react";
+import { Plus, SquarePen, Trash2 } from "lucide-react";
 import { FormattedMessage, useIntl } from "react-intl";
 import { BotAvatar } from "./BotAvatar";
 import { useWorkspace } from "./workspace";
 
-/** Sidebar list of conversations across all bots. */
+/** Sidebar: one row per bot. The selected bot lists its other conversations underneath. */
 export function ConversationList({ onOpen }: { readonly onOpen?: () => void }): React.ReactElement {
   const intl = useIntl();
-  const { bots, sessions, selectedSession, selectSession, startNewChat, setDialog } =
-    useWorkspace();
+  const {
+    bots,
+    sessions,
+    selectedBot,
+    selectedSession,
+    loading,
+    selectBot,
+    selectSession,
+    startNewChat,
+    setDialog,
+  } = useWorkspace();
   const [query, setQuery] = React.useState("");
   const untitled = intl.formatMessage({ id: "chat.untitled", defaultMessage: "Untitled chat" });
+  const needle = query.trim().toLowerCase();
+  const matches = (text: string): boolean => text.toLowerCase().includes(needle);
 
-  const rows = sessions
-    .map((s) => ({
-      session: s,
-      title: s.title ?? untitled,
-      bot: bots.find((b) => b.id === s.bot_id)?.name ?? "",
-      config: bots.find((b) => b.id === s.bot_id)?.config,
-    }))
-    .filter((r) => `${r.title} ${r.bot}`.toLowerCase().includes(query.trim().toLowerCase()));
+  const rows = bots
+    .map((bot) => {
+      const own = sessions.filter((s) => s.bot_id === bot.id);
+      const found = needle ? own.filter((s) => matches(s.title ?? untitled)) : [];
+      return { bot, own, found };
+    })
+    .filter((row) => !needle || matches(row.bot.name) || row.found.length > 0);
 
   return (
     <div className="side-chats">
@@ -34,16 +44,6 @@ export function ConversationList({ onOpen }: { readonly onOpen?: () => void }): 
         >
           <SquarePen size={16} aria-hidden="true" />
           <FormattedMessage id="chat.newChat" defaultMessage="New chat" />
-        </button>
-        <button
-          type="button"
-          className="side-action"
-          onClick={() => {
-            setDialog("create");
-          }}
-        >
-          <Bot size={16} aria-hidden="true" />
-          <FormattedMessage id="bots.create" defaultMessage="Create bot" />
         </button>
       </div>
 
@@ -64,6 +64,32 @@ export function ConversationList({ onOpen }: { readonly onOpen?: () => void }): 
         }}
       />
 
+      <div className="side-section">
+        <span aria-hidden="true">
+          <FormattedMessage id="chat.messages" defaultMessage="Messages" />
+        </span>
+        <button
+          type="button"
+          className="icon-button"
+          aria-label={intl.formatMessage({ id: "bots.create", defaultMessage: "Create bot" })}
+          title={intl.formatMessage({ id: "bots.create", defaultMessage: "Create bot" })}
+          onClick={() => {
+            setDialog("create");
+          }}
+        >
+          <Plus size={18} aria-hidden="true" />
+        </button>
+      </div>
+
+      {!loading && bots.length === 0 ? (
+        <p className="side-empty">
+          <FormattedMessage
+            id="bots.empty"
+            defaultMessage="No bots configured yet. Create a bot to start chatting."
+          />
+        </p>
+      ) : null}
+
       <ul
         className="side-list"
         aria-label={intl.formatMessage({
@@ -71,25 +97,71 @@ export function ConversationList({ onOpen }: { readonly onOpen?: () => void }): 
           defaultMessage: "Conversations",
         })}
       >
-        {rows.map((row) => (
-          <li key={row.session.id}>
-            <button
-              type="button"
-              className="side-chat"
-              aria-current={row.session.id === selectedSession?.id ? "true" : undefined}
-              onClick={() => {
-                selectSession(row.session);
-                onOpen?.();
-              }}
-            >
-              <BotAvatar name={row.bot} config={row.config} />
-              <span className="side-chat__text">
-                <span className="side-chat__bot">{row.bot}</span>
-                <span className="side-chat__title">{row.title}</span>
-              </span>
-            </button>
-          </li>
-        ))}
+        {rows.map(({ bot, own, found }) => {
+          const selected = bot.id === selectedBot?.id;
+          const nested = needle ? found : selected && own.length > 1 ? own : [];
+          const latest = own[0];
+          return (
+            <li key={bot.id}>
+              <div className="side-bot">
+                <button
+                  type="button"
+                  className="side-chat"
+                  aria-current={selected ? "true" : undefined}
+                  onClick={() => {
+                    selectBot(bot.id);
+                    onOpen?.();
+                  }}
+                >
+                  <BotAvatar name={bot.name} config={bot.config} size={36} />
+                  <span className="side-chat__text">
+                    <span className="side-chat__bot">{bot.name}</span>
+                    <span className="side-chat__title">
+                      {latest ? (
+                        (latest.title ?? untitled)
+                      ) : (
+                        <FormattedMessage id="chat.noMessages" defaultMessage="No messages yet" />
+                      )}
+                    </span>
+                  </span>
+                </button>
+                <button
+                  type="button"
+                  className="icon-button side-bot__delete"
+                  aria-label={intl.formatMessage(
+                    { id: "bots.deleteNamed", defaultMessage: "Delete {botName}" },
+                    { botName: bot.name },
+                  )}
+                  onClick={() => {
+                    selectBot(bot.id);
+                    setDialog("delete");
+                  }}
+                >
+                  <Trash2 size={16} aria-hidden="true" />
+                </button>
+              </div>
+              {nested.length > 0 ? (
+                <ul className="side-sessions">
+                  {nested.map((session) => (
+                    <li key={session.id}>
+                      <button
+                        type="button"
+                        className="side-chat"
+                        aria-current={session.id === selectedSession?.id ? "true" : undefined}
+                        onClick={() => {
+                          selectSession(session);
+                          onOpen?.();
+                        }}
+                      >
+                        <span className="side-chat__title">{session.title ?? untitled}</span>
+                      </button>
+                    </li>
+                  ))}
+                </ul>
+              ) : null}
+            </li>
+          );
+        })}
       </ul>
     </div>
   );

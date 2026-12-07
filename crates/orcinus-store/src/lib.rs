@@ -164,6 +164,15 @@ pub trait RunRepo: Send + Sync {
         now: DateTime<Utc>,
         lease_ttl_secs: i64,
     ) -> Result<Option<RunRecord>, StoreError>;
+    /// Takes or renews the execution lease on an unfinished run. Returns `false` when
+    /// another executor holds a lease that has not expired.
+    async fn claim(
+        &self,
+        run_id: Uuid,
+        worker_id: &str,
+        now: DateTime<Utc>,
+        lease_ttl_secs: i64,
+    ) -> Result<bool, StoreError>;
     async fn update_state(
         &self,
         run_id: Uuid,

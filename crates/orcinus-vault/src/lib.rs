@@ -20,6 +20,6 @@ pub use fill::FillRelease;
 pub use grants::VaultService;
 pub use orcinus_core::origin;
 pub use tombstone::{
-    InMemoryTombstoneStore, S3TombstoneConfig, S3TombstoneStore, TombstoneRecord,
-    TombstoneReplayer, TombstoneStore,
+    FileTombstoneStore, InMemoryTombstoneStore, S3TombstoneConfig, S3TombstoneStore,
+    TombstoneRecord, TombstoneReplayer, TombstoneStore,
 };

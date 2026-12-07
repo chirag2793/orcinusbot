@@ -5,7 +5,10 @@ pub mod connector_dispatch;
 pub mod context;
 pub mod error;
 pub mod lease;
+pub mod runtime;
+pub mod sandbox;
 pub mod scheduler_hooks;
+pub mod web;
 pub mod ws;
 
 pub use agent_loop::{
@@ -15,7 +18,7 @@ pub use agent_loop::{
 pub use api::{
     ApiState, AuthPrincipal, AuthVerifier, ConnectorListingView, GovernanceHandles,
     PolicyLockState, StaticTokenVerifier, build_api_router, build_default_server_router,
-    build_governed_api_router, openapi_spec, verifier_from_env,
+    build_governed_api_router, build_runtime_router, openapi_spec, run_worker, verifier_from_env,
 };
 pub use checkpoint::{RecoveryAction, StepIntent, StepKind, StepResult, classify_step_on_resume};
 pub use connector_dispatch::{

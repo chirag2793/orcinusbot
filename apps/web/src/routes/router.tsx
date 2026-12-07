@@ -35,7 +35,7 @@ import { BrandMark } from "../components/BrandMark";
 import { usePendingApprovals } from "../features/approvals/usePendingApprovals";
 import { AuthView } from "../features/auth/AuthView";
 import { ConversationList } from "../features/chat/ConversationList";
-import { WorkspaceProvider } from "../features/chat/workspace";
+import { useWorkspace, WorkspaceProvider } from "../features/chat/workspace";
 import { SettingsView } from "../features/settings/SettingsView";
 import { formatExplicitTimestamp } from "../i18n";
 import { useOrcinusApp } from "../state/sessionStore";
@@ -572,6 +572,17 @@ const botsRoute = createRoute({
   ),
 });
 
+/** A bot's computer has the bot's id, so the page follows the bot selected in the sidebar. */
+function SelectedBotLiveView(): React.ReactElement {
+  const { selectedBot } = useWorkspace();
+  return (
+    <LazyLiveViewPanel
+      key={selectedBot?.id ?? "none"}
+      {...(selectedBot ? { sandboxId: selectedBot.id } : {})}
+    />
+  );
+}
+
 const chatRoute = createRoute({
   getParentRoute: () => rootRoute,
   path: "/chat",
@@ -587,7 +598,7 @@ const liveViewRoute = createRoute({
   path: "/liveview",
   component: () => (
     <ProtectedRoute>
-      <LazyLiveViewPanel />
+      <SelectedBotLiveView />
     </ProtectedRoute>
   ),
 });

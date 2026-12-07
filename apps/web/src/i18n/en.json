@@ -48,6 +48,10 @@
   "bots.statusError": "Error",
   "bots.countSummary": "{count, plural, =0 {No bots} one {# bot} other {# bots}}",
 
+  "chat.noMessages": "No messages yet",
+
+  "chat.messages": "Messages",
+
   "chat.title": "Chat",
   "chat.inputLabel": "Message input",
   "chat.inputPlaceholder": "Send a message to {botName}...",
