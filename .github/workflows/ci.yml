@@ -20,7 +20,9 @@ env:
 jobs:
   lint-and-editions:
     name: Format, Clippy, Edition Lint & Both Editions (Linux)
-    runs-on: [self-hosted, ubuntu-lab-rust]
+    runs-on:
+      - self-hosted
+      - rust
     steps:
       - uses: actions/checkout@v4
         with:
@@ -61,8 +63,10 @@ jobs:
           fi
 
   portable-matrix:
-    name: Portable Crates (ubuntu-lab-rust)
-    runs-on: [self-hosted, ubuntu-lab-rust]
+    name: Portable Crates (rust)
+    runs-on:
+      - self-hosted
+      - rust
     steps:
       - uses: actions/checkout@v4
       - uses: dtolnay/rust-toolchain@master
@@ -77,7 +81,9 @@ jobs:
 
   test-workspace:
     name: Workspace Tests
-    runs-on: [self-hosted, ubuntu-lab-rust]
+    runs-on:
+      - self-hosted
+      - rust
     steps:
       - uses: actions/checkout@v4
       - name: Free runner disk space
@@ -108,7 +114,9 @@ jobs:
   fuzz-smoke:
     name: Fuzz Smoke (${{ matrix.crate }})
     if: github.event_name == 'pull_request'
-    runs-on: [self-hosted, ubuntu-lab-rust]
+    runs-on:
+      - self-hosted
+      - rust
     timeout-minutes: 15
     strategy:
       fail-fast: false
@@ -148,7 +156,9 @@ jobs:
 
   flaky-quarantine:
     name: Flaky Quarantine Monitor (non-blocking until 3-day SLA expiry)
-    runs-on: [self-hosted, ubuntu-lab-rust]
+    runs-on:
+      - self-hosted
+      - rust
     steps:
       - uses: actions/checkout@v4
       - uses: dtolnay/rust-toolchain@master
@@ -169,7 +179,9 @@ jobs:
 
   supply-chain:
     name: Supply Chain (cargo-deny, cargo-audit, Trivy)
-    runs-on: [self-hosted, ubuntu-lab-rust]
+    runs-on:
+      - self-hosted
+      - rust
     steps:
       - uses: actions/checkout@v4
       - uses: dtolnay/rust-toolchain@master
@@ -191,7 +203,9 @@ jobs:
 
   sast-and-secrets:
     name: SAST (Semgrep) & Secret Scan (Gitleaks)
-    runs-on: [self-hosted, ubuntu-lab-rust]
+    runs-on:
+      - self-hosted
+      - rust
     steps:
       - uses: actions/checkout@v4
         with:
@@ -216,7 +230,9 @@ jobs:
   signed-commits:
     name: Verify Signed Commits
     if: github.event_name == 'pull_request'
-    runs-on: [self-hosted, ubuntu-lab-rust]
+    runs-on:
+      - self-hosted
+      - rust
     steps:
       - uses: actions/checkout@v4
         with:
