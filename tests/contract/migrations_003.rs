@@ -191,7 +191,7 @@ async fn sqlite_upgrade_from_v002_with_existing_runs_and_rollback_safety() {
     // Upgrade to v003
     store.migrate().await.unwrap();
     store.migrate().await.unwrap();
-    assert!(MAX_SCHEMA_VERSION >= 3);
+    const { assert!(MAX_SCHEMA_VERSION >= 3) };
 
     for table in [
         "dek_envelopes",

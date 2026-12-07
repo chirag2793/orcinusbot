@@ -163,12 +163,20 @@ fn egress_005_stdio_sandbox_runner_enforces_isolation_and_blocks_secret_env_vars
         workspace_dir: PathBuf::from("/tmp/ws"),
         channel_dir: PathBuf::from("/tmp/ch"),
         egress_proxy_addr: SocketAddr::from(([127, 0, 0, 1], 8888)),
-        tier: TenantTrustTier::HostedUntrusted,
-        isolation: IsolationKind::Container,
+        tier: TenantTrustTier::UntrustedPublic,
+        isolation: IsolationKind::MicroVm,
         quotas: Default::default(),
         timeout_ms: 10_000,
         allow_unsandboxed_host: false,
     };
+
+    // Untrusted public tenants are refused plain container isolation
+    let mut container = base_cfg();
+    container.isolation = IsolationKind::Container;
+    assert!(matches!(
+        StdioSandboxRunner::prepare(&container),
+        Err(McpError::Sandbox(_))
+    ));
 
     // Unsandboxed host execution rejected
     let mut unsandboxed = base_cfg();

@@ -243,7 +243,7 @@ async fn leak_canaries_005_oauth_tokens_and_client_secrets_absent_from_debug_db_
 
     let connected = scope
         .connector_installs()
-        .get(install.id)
+        .get_install(install.id)
         .await
         .unwrap()
         .unwrap();
@@ -278,7 +278,7 @@ async fn leak_canaries_005_oauth_tokens_and_client_secrets_absent_from_debug_db_
     .unwrap_err();
     observed_surfaces.push(format!("{refresh_err} {refresh_err:?}"));
 
-    let audit_rows = scope.audit().list_all().await.unwrap();
+    let audit_rows = scope.audit().list_from(0).await.unwrap();
     observed_surfaces.push(format!("{audit_rows:?}"));
 
     // Inspect raw SQLite columns in connector_installs and secrets to ensure zero plaintext leaks

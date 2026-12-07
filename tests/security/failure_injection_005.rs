@@ -178,9 +178,14 @@ async fn failure_injection_005_outage_schema_drift_revocation_truncation_and_kms
     });
     let closed_url = unused_closed_endpoint().await;
 
-    let search_503 = TavilyProvider::new(SecretString::from("k-test-123".to_string()))
-        .with_endpoint(format!("http://{outage_addr}/search"))
-        .with_egress(EgressConfig::loopback_for_test());
+    let search_503 = TavilyProvider::with_endpoint(
+        SecretString::from("k-test-123".to_string()),
+        format!("http://{outage_addr}/search"),
+        EgressConfig {
+            allow_loopback_for_test: true,
+            host_interface_ips: Vec::new(),
+        },
+    );
     let err_503 = search_503
         .search(&SearchQuery::new("rust"))
         .await
@@ -190,9 +195,14 @@ async fn failure_injection_005_outage_schema_drift_revocation_truncation_and_kms
         SearchError::UpstreamStatus { status: 503 }
     ));
 
-    let search_refused = TavilyProvider::new(SecretString::from("k-test-123".to_string()))
-        .with_endpoint(format!("{closed_url}/search"))
-        .with_egress(EgressConfig::loopback_for_test());
+    let search_refused = TavilyProvider::with_endpoint(
+        SecretString::from("k-test-123".to_string()),
+        format!("{closed_url}/search"),
+        EgressConfig {
+            allow_loopback_for_test: true,
+            host_interface_ips: Vec::new(),
+        },
+    );
     let err_refused = search_refused
         .search(&SearchQuery::new("rust"))
         .await
@@ -381,7 +391,7 @@ async fn failure_injection_005_outage_schema_drift_revocation_truncation_and_kms
 
     let updated_install = scope
         .connector_installs()
-        .get(install.id)
+        .get_install(install.id)
         .await
         .unwrap()
         .unwrap();
@@ -410,7 +420,7 @@ async fn failure_injection_005_outage_schema_drift_revocation_truncation_and_kms
 
     let post_revoke = scope
         .connector_installs()
-        .get(install.id)
+        .get_install(install.id)
         .await
         .unwrap()
         .unwrap();
@@ -474,7 +484,7 @@ async fn failure_injection_005_outage_schema_drift_revocation_truncation_and_kms
     let _secret_bytes_sentinel = SecretBytes::from_vec(b"check".to_vec());
     let install_after = scope
         .connector_installs()
-        .get(install.id)
+        .get_install(install.id)
         .await
         .unwrap()
         .unwrap();

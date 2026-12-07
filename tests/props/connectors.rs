@@ -30,7 +30,6 @@ fn arb_risk_str() -> impl Strategy<Value = String> {
 
 fn arb_trust() -> impl Strategy<Value = ConnectorTrust> {
     prop_oneof![
-        Just(ConnectorTrust::FirstParty),
         Just(ConnectorTrust::Verified),
         Just(ConnectorTrust::Unverified),
     ]
@@ -39,7 +38,8 @@ fn arb_trust() -> impl Strategy<Value = ConnectorTrust> {
 fn arb_visibility() -> impl Strategy<Value = ConnectorVisibility> {
     prop_oneof![
         Just(ConnectorVisibility::Public),
-        Just(ConnectorVisibility::OrgPrivate),
+        Just(ConnectorVisibility::Org),
+        Just(ConnectorVisibility::FirstParty),
     ]
 }
 

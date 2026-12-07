@@ -774,7 +774,7 @@ async fn governed_connector_dispatch_enforces_taint_grants_approvals_and_search(
         .unwrap();
 
     let seen_tokens = Arc::new(Mutex::new(Vec::new()));
-    let mut search_reg = SwappableSearchRegistry::new();
+    let search_reg = SwappableSearchRegistry::new();
     search_reg.register(Arc::new(MockSearchProvider));
     search_reg.swap("mocksearch").unwrap();
 

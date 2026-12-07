@@ -55,7 +55,8 @@ fn connector_dependencies_are_pinned_in_cargo_lock_and_licenses_allowed_in_deny_
     let deny_raw = fs::read_to_string(root.join("deny.toml")).expect("read deny.toml");
     let deny: toml::Value = toml::from_str(&deny_raw).expect("parse deny.toml");
     let allowed_licenses: Vec<&str> = deny
-        .pointer("/licenses/allow")
+        .get("licenses")
+        .and_then(|licenses| licenses.get("allow"))
         .and_then(toml::Value::as_array)
         .expect("deny.toml [licenses].allow")
         .iter()
@@ -90,7 +91,8 @@ fn connector_crates_forbid_and_contain_zero_unsafe_code() {
         let parsed: toml::Value = toml::from_str(&cargo_raw).expect("parse crate Cargo.toml");
         assert_eq!(
             parsed
-                .pointer("/lints/workspace")
+                .get("lints")
+                .and_then(|lints| lints.get("workspace"))
                 .and_then(toml::Value::as_bool),
             Some(true),
             "{crate_dir}/Cargo.toml must inherit [lints] workspace = true"
