@@ -3,6 +3,15 @@
 </p>
 
 # OrcinusBot
+<p align="center">
+  <a href="https://www.rust-lang.org"><img alt="Built with Rust" src="https://img.shields.io/badge/built%20with-Rust%20%F0%9F%A6%80-dea584?logo=rust&logoColor=white"></a>
+  <img alt="Status: under development" src="https://img.shields.io/badge/status-under%20development-orange">
+</p>
+
+**Built with Rust**: memory-safe, fast, and a good fit for a platform that has to keep secrets and sandboxes safe.
+
+> [!WARNING]
+> **OrcinusBot is under active development.** It is not released yet. Interfaces, specs and behaviour will change, and nothing here is ready for production use.
 
 A Rust design for AI coworkers with their own sandboxed computers, shipped as a hosted multi-tenant service and as self-hosted native installers. Chirag decided that v0.1.0 is the full public release of every planned capability, with one confirmed exception: LLM provider subscription sign-in and partnerships stay after v0.1.0. iOS and Android apps are in v0.1.0 as well. Revised 4 Dec 2026 (Stockholm time).
 
