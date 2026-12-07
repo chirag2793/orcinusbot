@@ -33,6 +33,10 @@
 
   "bots.title": "Bots",
   "bots.create": "Create bot",
+  "bots.deleteNamed": "Delete {botName}",
+  "bots.avatarShape": "Shape",
+  "bots.avatarColor": "Color",
+  "bots.avatarMoodNote": "The avatar changes mood as your bot works.",
   "bots.configure": "Configure bot",
   "bots.delete": "Delete bot",
   "bots.empty": "No bots configured yet. Create a bot to start chatting.",

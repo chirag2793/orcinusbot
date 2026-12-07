@@ -1,24 +1,26 @@
 import type * as React from "react";
+import { Avatar } from "../../avatars/Avatar";
+import "../../avatars/Avatar.css";
+import spriteUrl from "../../avatars/avatars-sprite.svg?url";
+import type { AvatarMood } from "../../avatars/avatar-types";
+import { lookOf } from "../../avatars/botLook";
 
-/** Initial on a sea-coloured tile; the shade is stable per name. */
+/** Decorative: the bot's name is always written next to it. */
 export function BotAvatar({
   name,
-  large = false,
+  config,
+  size = 28,
+  mood = "idle",
 }: {
   readonly name: string;
-  readonly large?: boolean;
+  readonly config?: Readonly<Record<string, unknown>> | undefined;
+  readonly size?: number;
+  readonly mood?: AvatarMood;
 }): React.ReactElement {
-  let sum = 0;
-  for (let i = 0; i < name.length; i += 1) {
-    sum += name.charCodeAt(i);
-  }
-  const shade = sum % 4;
+  const look = lookOf(name, config);
   return (
-    <span
-      className={`bot-avatar bot-avatar--${String(shade)}${large ? " bot-avatar--lg" : ""}`}
-      aria-hidden="true"
-    >
-      {name.trim().charAt(0).toUpperCase() || "?"}
+    <span className="bot-avatar" aria-hidden="true">
+      <Avatar shape={look.shape} color={look.color} size={size} mood={mood} spriteUrl={spriteUrl} />
     </span>
   );
 }

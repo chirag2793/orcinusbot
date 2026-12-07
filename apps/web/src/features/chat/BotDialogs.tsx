@@ -1,8 +1,14 @@
 import * as React from "react";
 import * as Dialog from "@radix-ui/react-dialog";
+import { X } from "lucide-react";
 import { FormattedMessage, useIntl } from "react-intl";
+import { lookOf, type BotLook } from "../../avatars/botLook";
 import { Button, ConfirmDialog, Input, Textarea } from "../../components/ui";
+import { AvatarPicker } from "./AvatarPicker";
+import { BotAvatar } from "./BotAvatar";
 import { DEFAULT_MODEL, getBotModel, useWorkspace } from "./workspace";
+
+const NAME_LIMIT = 32;
 
 function BotForm({ mode }: { readonly mode: "create" | "configure" }): React.ReactElement {
   const intl = useIntl();
@@ -13,6 +19,9 @@ function BotForm({ mode }: { readonly mode: "create" | "configure" }): React.Rea
   const rawPrompt = editing?.config["system_prompt"];
   const [prompt, setPrompt] = React.useState(typeof rawPrompt === "string" ? rawPrompt : "");
   const [busy, setBusy] = React.useState(false);
+  const [look, setLook] = React.useState<BotLook>(() =>
+    editing ? lookOf(editing.name, editing.config) : { shape: "fin", color: "tide" },
+  );
 
   const submit = async (event: React.SyntheticEvent): Promise<void> => {
     event.preventDefault();
@@ -21,12 +30,18 @@ function BotForm({ mode }: { readonly mode: "create" | "configure" }): React.Rea
     }
     setBusy(true);
     const save = editing ? updateBot : createBot;
-    await save(name.trim(), model.trim(), prompt.trim());
+    await save(name.trim(), model.trim(), prompt.trim(), look);
     setBusy(false);
   };
 
   return (
     <form className="stack" onSubmit={(e) => void submit(e)}>
+      <div className="bot-dialog__hero">
+        <BotAvatar name={name} config={{ avatar: look }} size={112} />
+        <svg viewBox="0 0 100 10" preserveAspectRatio="none" aria-hidden="true">
+          <path d="M0 5 Q15 0 35 5 T70 5 T100 4 V10 H0Z" />
+        </svg>
+      </div>
       {errorMessage ? <p role="alert">{errorMessage}</p> : null}
       <Input
         label={intl.formatMessage(
@@ -39,7 +54,10 @@ function BotForm({ mode }: { readonly mode: "create" | "configure" }): React.Rea
           setName(e.target.value);
         }}
         required
+        maxLength={NAME_LIMIT}
+        hint={`${String(name.length)} / ${String(NAME_LIMIT)}`}
       />
+      <AvatarPicker look={look} onChange={setLook} />
       <Input
         label={intl.formatMessage(
           editing
@@ -63,6 +81,12 @@ function BotForm({ mode }: { readonly mode: "create" | "configure" }): React.Rea
           setPrompt(e.target.value);
         }}
       />
+      <p className="bot-dialog__note">
+        <FormattedMessage
+          id="bots.avatarMoodNote"
+          defaultMessage="The avatar changes mood as your bot works."
+        />
+      </p>
       <div className="cluster" style={{ justifyContent: "space-between" }}>
         {editing ? (
           <Button
@@ -89,7 +113,7 @@ function BotForm({ mode }: { readonly mode: "create" | "configure" }): React.Rea
             {editing ? (
               <FormattedMessage id="bots.updateBot" defaultMessage="Update bot" />
             ) : (
-              <FormattedMessage id="bots.saveBot" defaultMessage="Save bot" />
+              <FormattedMessage id="bots.create" defaultMessage="Create bot" />
             )}
           </Button>
         </div>
@@ -115,7 +139,7 @@ export function BotDialogs(): React.ReactElement {
       >
         <Dialog.Portal>
           <Dialog.Overlay className="ui-dialog-overlay" />
-          <Dialog.Content className="ui-dialog-content" aria-describedby={undefined}>
+          <Dialog.Content className="ui-dialog-content bot-dialog" aria-describedby={undefined}>
             <Dialog.Title className="ui-dialog-title">
               {formMode === "configure" ? (
                 <FormattedMessage id="bots.configure" defaultMessage="Configure bot" />
@@ -123,6 +147,12 @@ export function BotDialogs(): React.ReactElement {
                 <FormattedMessage id="bots.create" defaultMessage="Create bot" />
               )}
             </Dialog.Title>
+            <Dialog.Close
+              className="icon-button bot-dialog__close"
+              aria-label={intl.formatMessage({ id: "common.close", defaultMessage: "Close" })}
+            >
+              <X size={18} aria-hidden="true" />
+            </Dialog.Close>
             {formMode ? <BotForm mode={formMode} /> : null}
           </Dialog.Content>
         </Dialog.Portal>

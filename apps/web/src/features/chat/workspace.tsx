@@ -1,6 +1,7 @@
 import * as React from "react";
 import { useIntl } from "react-intl";
 import type { BotRecord, SessionRecord } from "../../api/types";
+import type { BotLook } from "../../avatars/botLook";
 import { formatExplicitTimestamp } from "../../i18n";
 import { useOrcinusApp } from "../../state/sessionStore";
 import { BotDialogs } from "./BotDialogs";
@@ -30,8 +31,8 @@ export interface Workspace {
   /** Leaves the open conversation, so the next message starts a new one. */
   readonly startNewChat: () => void;
   readonly createSession: (title?: string) => Promise<SessionRecord | null>;
-  readonly createBot: (name: string, model: string, prompt: string) => Promise<void>;
-  readonly updateBot: (name: string, model: string, prompt: string) => Promise<void>;
+  readonly createBot: (name: string, model: string, prompt: string, look: BotLook) => Promise<void>;
+  readonly updateBot: (name: string, model: string, prompt: string, look: BotLook) => Promise<void>;
   readonly deleteBot: () => Promise<void>;
 }
 
@@ -157,13 +158,13 @@ export function WorkspaceProvider({
         return null;
       }
     },
-    createBot: async (name, model, prompt) => {
+    createBot: async (name, model, prompt, look) => {
       setError(null);
       try {
         const created = await api.createBot({
           name,
           model: model || null,
-          config: prompt ? { system_prompt: prompt } : {},
+          config: { avatar: look, ...(prompt ? { system_prompt: prompt } : {}) },
         });
         setBots((prev) => [...prev, created]);
         setBotId(created.id);
@@ -177,12 +178,12 @@ export function WorkspaceProvider({
         setError(messageOf(err, "Failed to create bot"));
       }
     },
-    updateBot: async (name, model, prompt) => {
+    updateBot: async (name, model, prompt, look) => {
       if (!selectedBot) {
         return;
       }
       setError(null);
-      const config: Record<string, unknown> = { ...selectedBot.config };
+      const config: Record<string, unknown> = { ...selectedBot.config, avatar: look };
       if (model) {
         config["model"] = model;
       }

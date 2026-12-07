@@ -1,5 +1,5 @@
 import * as React from "react";
-import { ArrowUp, Monitor, Settings2, Square, Wrench } from "lucide-react";
+import { ArrowUp, Monitor, Settings2, Square, Wrench, Trash2 } from "lucide-react";
 import { FormattedMessage, useIntl } from "react-intl";
 import { ApiError } from "../../api/client";
 import {
@@ -17,6 +17,7 @@ import { formatExplicitTimestamp } from "../../i18n";
 import { deliverVoiceTranscript, getPlatformCapabilities } from "../../platform";
 import { useOrcinusApp } from "../../state/sessionStore";
 import { APPROVER_ROLES } from "../approvals/usePendingApprovals";
+import type { AvatarMood } from "../../avatars/avatar-types";
 import { BotAvatar } from "./BotAvatar";
 import { InlineApprovals } from "./InlineApprovals";
 import { getBotModel, useWorkspace } from "./workspace";
@@ -47,6 +48,22 @@ function isRunActive(state: RunStreamState["state"]): boolean {
     state === "paused_lease" ||
     state === "suspended_approval"
   );
+}
+
+function moodFor(state: RunStreamState["state"] | null): AvatarMood {
+  switch (state) {
+    case "queued":
+      return "thinking";
+    case "running":
+      return "working";
+    case "suspended_approval":
+      return "needs-approval";
+    case "needs_attention":
+    case "failed":
+      return "error";
+    default:
+      return "idle";
+  }
 }
 
 type TimelineItem =
@@ -429,6 +446,12 @@ export function BotsAndChatView(): React.ReactElement {
     null,
   );
 
+  const lastRunState = timelineItems.reduce<RunStreamState["state"] | null>(
+    (found, item) => (item.kind === "run" ? item.run.state : found),
+    null,
+  );
+  const avatarMood = moodFor(lastRunState);
+
   // Compute virtualised window
   const totalCount = timelineItems.length;
   const effectiveViewportHeight = viewportHeight > 0 ? viewportHeight : DEFAULT_VIEWPORT_HEIGHT;
@@ -475,7 +498,7 @@ export function BotsAndChatView(): React.ReactElement {
         <header className="chat-head">
           {!empty && selectedBot ? (
             <div className="chat-head__title">
-              <BotAvatar name={botName} />
+              <BotAvatar name={botName} config={selectedBot.config} mood={avatarMood} />
               <h1>{botName}</h1>
               <span>{getBotModel(selectedBot)}</span>
             </div>
@@ -682,7 +705,7 @@ export function BotsAndChatView(): React.ReactElement {
             ) : (
               <ul>
                 {bots.map((bot) => (
-                  <li key={bot.id}>
+                  <li key={bot.id} className="bot-card-item">
                     <button
                       type="button"
                       className="bot-card"
@@ -691,11 +714,25 @@ export function BotsAndChatView(): React.ReactElement {
                         selectBot(bot.id);
                       }}
                     >
-                      <BotAvatar name={bot.name} large />
+                      <BotAvatar name={bot.name} config={bot.config} size={36} />
                       <span>
                         <strong>{bot.name}</strong>
                         <small>{getBotModel(bot)}</small>
                       </span>
+                    </button>
+                    <button
+                      type="button"
+                      className="icon-button bot-card-item__delete"
+                      aria-label={intl.formatMessage(
+                        { id: "bots.deleteNamed", defaultMessage: "Delete {botName}" },
+                        { botName: bot.name },
+                      )}
+                      onClick={() => {
+                        selectBot(bot.id);
+                        setDialog("delete");
+                      }}
+                    >
+                      <Trash2 size={16} aria-hidden="true" />
                     </button>
                   </li>
                 ))}

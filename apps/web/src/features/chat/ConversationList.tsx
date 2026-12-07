@@ -17,6 +17,7 @@ export function ConversationList({ onOpen }: { readonly onOpen?: () => void }): 
       session: s,
       title: s.title ?? untitled,
       bot: bots.find((b) => b.id === s.bot_id)?.name ?? "",
+      config: bots.find((b) => b.id === s.bot_id)?.config,
     }))
     .filter((r) => `${r.title} ${r.bot}`.toLowerCase().includes(query.trim().toLowerCase()));
 
@@ -81,7 +82,7 @@ export function ConversationList({ onOpen }: { readonly onOpen?: () => void }): 
                 onOpen?.();
               }}
             >
-              <BotAvatar name={row.bot} />
+              <BotAvatar name={row.bot} config={row.config} />
               <span className="side-chat__text">
                 <span className="side-chat__bot">{row.bot}</span>
                 <span className="side-chat__title">{row.title}</span>

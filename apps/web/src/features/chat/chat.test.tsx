@@ -267,12 +267,16 @@ describe("BotsAndChatView", () => {
     await user.click(screen.getByRole("button", { name: /create bot/i }));
     await user.type(screen.getByLabelText(/bot name/i), "Ops Bot");
     await user.type(screen.getByLabelText(/primary model/i), "gpt-4.1");
-    await user.click(screen.getByRole("button", { name: /save bot/i }));
+    await user.click(screen.getByRole("radio", { name: "Fluke" }));
+    await user.click(screen.getByRole("radio", { name: "Coral" }));
+    await user.click(
+      within(screen.getByRole("dialog")).getByRole("button", { name: /create bot/i }),
+    );
 
     expect(harness.spies.createBot).toHaveBeenCalledWith({
       name: "Ops Bot",
       model: "gpt-4.1",
-      config: {},
+      config: { avatar: { shape: "fluke", color: "coral" } },
     });
     expect(
       await within(screen.getByRole("main")).findByRole("button", { name: /^Ops Bot/ }),
@@ -295,9 +299,8 @@ describe("BotsAndChatView", () => {
       await within(screen.getByRole("main")).findByRole("button", { name: /^Ops Bot v2/ }),
     ).toBeInTheDocument();
 
-    // Delete behind ConfirmDialog
-    await user.click(screen.getByRole("button", { name: /configure bot/i }));
-    await user.click(screen.getByRole("button", { name: /delete bot/i }));
+    // Delete behind ConfirmDialog, straight from the bot card
+    await user.click(screen.getByRole("button", { name: "Delete Ops Bot v2" }));
     const dialog = await screen.findByRole("dialog");
     await user.click(within(dialog).getByRole("button", { name: /^confirm$/i }));
 
