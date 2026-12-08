@@ -7,7 +7,7 @@ Inherits [001 test-strategy](../001-core-platform-foundation/test-strategy.md) a
 | --- | --- | --- | --- | --- |
 | Unit | Pure logic of this feature's crates | `cargo nextest` | Every PR | 100% pass; coverage ≥ 85% (≥ 95% security-critical) |
 | Property | Core invariants (see tasks Phase Z) | `proptest` | Every PR | No counterexamples |
-| Fuzz | webhook payloads, skill bundle parser, cron expressions, receipt JSON | `cargo-fuzz` | PR 5 min/target; nightly 1 h | No crash/timeout/OOM |
+| Fuzz | webhook payloads, skill bundle parser, cron expressions, receipt JSON, app event payloads, teach recordings | `cargo-fuzz` | PR 5 min/target; nightly 1 h | No crash/timeout/OOM |
 | Contract / integration | Store and API behaviour on both editions where applicable | testcontainers, real services | Every PR | Identical results across stores |
 | Security / adversarial | Feature-specific abuse cases from spec edge cases | dedicated `tests/security` suites | Every PR | All pass |
 | Failure injection | Dependency outages, crashes, clock skew | toxiproxy, fault VFS, kill -9 | PR (fast set), nightly (full) | No data loss; fail closed |

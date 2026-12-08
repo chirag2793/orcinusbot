@@ -1,4 +1,6 @@
 mod connectors;
+mod routines_006;
+mod scheduler_006;
 mod web_ui;
 
 use chrono::{Duration, Utc};

@@ -53,6 +53,8 @@ jobs:
         run: cargo build --no-default-features --features edition-local -p server-local
       - name: Build sandboxd guest static binary (musl)
         run: cargo build -p orcinus-guest --target x86_64-unknown-linux-musl
+      - name: Build offline receipt-verify static binary (musl)
+        run: cargo build --locked -p orcinus-receipts --bin receipt-verify --target x86_64-unknown-linux-musl
       - name: Check workspace (--locked)
         run: cargo check --locked --workspace
       - name: Feature powerset check (T076)
@@ -76,8 +78,8 @@ jobs:
       - uses: Swatinem/rust-cache@v2
       - name: Check and test portable crates
         run: |
-          cargo check --locked -p orcinus-core -p orcinus-llm -p orcinus-agent -p orcinus-store -p orcinus-store-pg -p orcinus-store-sqlite -p orcinus-vault -p orcinus-approvals -p orcinus-tools -p orcinus-scheduler -p orcinus-mcp -p orcinus-mcp-first -p orcinus-search -p orcinus-mcp-kit
-          cargo test --locked -p orcinus-core -p orcinus-llm -p orcinus-store -p orcinus-approvals -p orcinus-tools -p orcinus-scheduler -p orcinus-mcp -p orcinus-mcp-first -p orcinus-search -p orcinus-mcp-kit
+          cargo check --locked -p orcinus-core -p orcinus-llm -p orcinus-agent -p orcinus-store -p orcinus-store-pg -p orcinus-store-sqlite -p orcinus-vault -p orcinus-approvals -p orcinus-tools -p orcinus-scheduler -p orcinus-receipts -p orcinus-memory -p orcinus-skills -p orcinus-forecast -p orcinus-teach -p orcinus-mcp -p orcinus-mcp-first -p orcinus-search -p orcinus-mcp-kit
+          cargo test --locked -p orcinus-core -p orcinus-llm -p orcinus-store -p orcinus-approvals -p orcinus-tools -p orcinus-scheduler -p orcinus-receipts -p orcinus-memory -p orcinus-skills -p orcinus-forecast -p orcinus-teach -p orcinus-mcp -p orcinus-mcp-first -p orcinus-search -p orcinus-mcp-kit
 
   test-workspace:
     name: Workspace Tests
@@ -140,6 +142,8 @@ jobs:
             targets: "policy_rule approval_env"
           - crate: orcinus-mcp
             targets: "manifest_parse oauth_redirect tool_desc mcp_message"
+          - crate: orcinus-scheduler
+            targets: "webhook_payload cron_expr skill_bundle receipt_json app_event teach_recording"
     steps:
       - uses: actions/checkout@v4
       # cargo-fuzz needs nightly (sanitizer flags); the workspace itself stays on the pinned stable.

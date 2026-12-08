@@ -2357,7 +2357,7 @@
       },
       "RoutineTriggerKind": {
         "type": "string",
-        "enum": ["cron", "webhook", "manual"]
+        "enum": ["cron", "webhook", "manual", "event"]
       },
       "RoutineView": {
         "type": "object",

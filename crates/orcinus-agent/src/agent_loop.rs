@@ -720,7 +720,10 @@ pub async fn execute_or_resume_run_governed(
                         org_id: scope.org_id(),
                         bot_id: run.bot_id,
                         tool_name: tc.name.clone(),
-                        risk_class: None,
+                        // Remembering writes only the bot's own memory, where anything
+                        // untrusted waits for the owner.
+                        risk_class: (tc.name == crate::automation::run_context::REMEMBER_TOOL)
+                            .then_some(RiskClass::Read),
                         origin: origin.clone(),
                         tainted: run_tainted,
                         initiator: InitiatorKind::Bot,

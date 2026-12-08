@@ -1097,6 +1097,13 @@ impl ErasureRepo for PgOrgScope {
             .await
             .map_err(map_sqlx_error)?
             .rows_affected();
+        let _mem = sqlx::query(
+            "UPDATE memories SET tombstoned = true, status = 'deleted', embedding = NULL WHERE subject_id = $1",
+        )
+        .bind(subject_id.as_uuid())
+        .execute(&mut *tx)
+        .await
+        .map_err(map_sqlx_error)?;
         tx.commit().await.map_err(map_sqlx_error)?;
         Ok((m, s, a))
     }
@@ -1203,6 +1210,66 @@ impl ErasureRepo for PgOrgScope {
         .await
         .map_err(map_sqlx_error)?
         .rows_affected();
+
+        deleted += sqlx::query(
+            "UPDATE routine_fires SET run_id = NULL WHERE run_id IN (
+               SELECT r.id FROM runs r
+               INNER JOIN sessions s ON s.id = r.session_id
+               WHERE s.subject_id = $1 AND s.tombstoned = true
+             )",
+        )
+        .bind(subject_id.as_uuid())
+        .execute(&mut *tx)
+        .await
+        .map_err(map_sqlx_error)?
+        .rows_affected();
+
+        deleted += sqlx::query(
+            "UPDATE event_deliveries SET run_id = NULL WHERE run_id IN (
+               SELECT r.id FROM runs r
+               INNER JOIN sessions s ON s.id = r.session_id
+               WHERE s.subject_id = $1 AND s.tombstoned = true
+             )",
+        )
+        .bind(subject_id.as_uuid())
+        .execute(&mut *tx)
+        .await
+        .map_err(map_sqlx_error)?
+        .rows_affected();
+
+        deleted += sqlx::query(
+            "UPDATE memories SET source_run = NULL WHERE source_run IN (
+               SELECT r.id FROM runs r
+               INNER JOIN sessions s ON s.id = r.session_id
+               WHERE s.subject_id = $1 AND s.tombstoned = true
+             )",
+        )
+        .bind(subject_id.as_uuid())
+        .execute(&mut *tx)
+        .await
+        .map_err(map_sqlx_error)?
+        .rows_affected();
+
+        deleted += sqlx::query(
+            "DELETE FROM memories WHERE id IN (
+               SELECT id FROM memories
+               WHERE subject_id = $1 AND tombstoned = true
+               LIMIT $2
+             )",
+        )
+        .bind(subject_id.as_uuid())
+        .bind(limit)
+        .execute(&mut *tx)
+        .await
+        .map_err(map_sqlx_error)?
+        .rows_affected();
+
+        deleted += sqlx::query("DELETE FROM teach_recordings WHERE recorded_by = $1")
+            .bind(subject_id.as_uuid())
+            .execute(&mut *tx)
+            .await
+            .map_err(map_sqlx_error)?
+            .rows_affected();
 
         deleted += sqlx::query(
             "DELETE FROM runs WHERE session_id IN (

@@ -1,7 +1,8 @@
 # Feature Specification: Mobile Apps (iOS & Android)
 
 **Feature Branch**: `012-mobile-apps` | **Created**: 2026-12-06 | **Status**: Draft
-**Depends on**: 007, 004 | **README stage**: S8 (parallel after S4; may slip to v0.1.x)
+**Depends on**: 003, 004, 014 | **README stage**: S8 (may slip to v0.1.x) | **Build order**: 5 of the revised order
+**Revised**: 2026-12-08, no longer waits for the desktop app (007). Deliver pairing and approvals (US1, US2) first.
 **Input**: Tauri 2 mobile reusing the web UI; chat, approvals inbox, routines, usage, vault handles, on-device dictation; opaque push; biometric approvals; live view and take-control; QR pairing; E2E relay for self-host; offline cache; SPKI pins; jailbreak warnings; store compliance.
 
 ## User Scenarios & Testing *(mandatory)*

@@ -63,11 +63,14 @@ jobs:
           rc=0; cargo mutants -p orcinus-llm -f residency.rs --test-tool=nextest || rc=$?
           test "$rc" -eq 0 -o "$rc" -eq 2 || exit "$rc"
           check_mutants "orcinus-llm/residency.rs"
-          for crate in orcinus-vault orcinus-approvals; do
+          for crate in orcinus-vault orcinus-approvals orcinus-receipts orcinus-memory orcinus-skills orcinus-teach; do
             rc=0; cargo mutants -p "$crate" --test-tool=nextest || rc=$?
             test "$rc" -eq 0 -o "$rc" -eq 2 || exit "$rc"
             check_mutants "$crate"
           done
+          rc=0; cargo mutants -p orcinus-scheduler -f cron.rs -f routine.rs -f triggers/webhook.rs --test-tool=nextest || rc=$?
+          test "$rc" -eq 0 -o "$rc" -eq 2 || exit "$rc"
+          check_mutants "orcinus-scheduler/006"
           rc=0; cargo mutants -p orcinus-tools -f tokenize.rs --test-tool=nextest || rc=$?
           test "$rc" -eq 0 -o "$rc" -eq 2 || exit "$rc"
           check_mutants "orcinus-tools/tokenize.rs"
@@ -311,9 +314,67 @@ jobs:
           echo "Deferred Track 1 (Owner: @chirag2793, stage: pre-GA hosted OAuth): OAuth provider app verification evidence (Google, Slack, GitHub, Microsoft CASA/review)."
           echo "Deferred Track 2 (Owner: @chirag2793, stage: pre-GA marketplace): Public marketplace abuse red-team (typosquatting, prompt-injection descriptions, malicious stdio servers, revocation SLA)."
 
+  fuzz-006:
+    name: 006 Scheduler, Skills, Receipts, Events & Teach Extended Fuzz (1h budget) [@chirag2793]
+    runs-on:
+      - self-hosted
+      - rust
+    steps:
+      - uses: actions/checkout@v4
+      - uses: dtolnay/rust-toolchain@nightly
+      - name: Run 006 fuzz targets (1h budget across 6 targets)
+        run: |
+          cargo install --locked cargo-fuzz || true
+          if command -v cargo-fuzz >/dev/null 2>&1; then
+            for t in webhook_payload cron_expr skill_bundle receipt_json app_event teach_recording; do
+              cargo fuzz run --fuzz-dir crates/orcinus-scheduler/fuzz --target x86_64-unknown-linux-gnu "$t" -- -max_total_time=600
+            done
+          fi
+      - name: Run fuzz_006 extended iterations
+        uses: dtolnay/rust-toolchain@master
+        with:
+          toolchain: "1.100.1"
+      - name: Run fuzz_006 50k mutations
+        env:
+          ORCINUS_FUZZ_ITERATIONS: "50000"
+        run: cargo test --locked -p orcinus-tests --test security fuzz_006 -- --nocapture
+
+  nightly-006-routines:
+    name: 006 Stress (10k fires x 8 workers), DST, 7-Day Soak & Failure Injection [@chirag2793]
+    runs-on:
+      - self-hosted
+      - rust
+    steps:
+      - uses: actions/checkout@v4
+      - uses: dtolnay/rust-toolchain@master
+        with:
+          toolchain: "1.100.1"
+      - name: Run 10k x 8 worker stress on SQLite & Postgres, soak, leak canaries & failure injection
+        env:
+          ORCINUS_STRESS_10K: "1"
+        run: |
+          cargo test --locked -p orcinus-scheduler --test stress_006 -- --nocapture
+          cargo test --locked -p orcinus-tests --test contract -- scheduler_006 migrations_006 --nocapture
+          cargo test --locked -p orcinus-tests --test props -- scheduler_006 routines_006 --nocapture
+          cargo test --locked -p orcinus-tests --test security -- failure_injection_006 leak_canaries_006 --nocapture
+          cargo test --locked -p orcinus-tests --test integration -- soak_006 packaging_006 --nocapture
+
+  deferred-006-tracks:
+    name: 006 Deferred Tracks (30-Day Routine Trial & External Cosign Verifier Interop) [@chirag2793]
+    if: github.event.schedule == '0 2 * * 1' || github.event_name == 'workflow_dispatch'
+    runs-on:
+      - self-hosted
+      - rust
+    steps:
+      - uses: actions/checkout@v4
+      - name: 30-day reliability trial & cosign interoperability stubs (T032)
+        run: |
+          echo "Deferred Track 1 (Owner: @chirag2793, stage: post-S3 soak): 30-day unattended routine reliability trial."
+          echo "Deferred Track 2 (Owner: @chirag2793, stage: pre-GA receipts): Cosign CLI external verification interoperability check."
+
   notify-on-failure:
     name: Notify Owner on Nightly Failure (@chirag2793)
-    needs: [coverage-and-mutation, nightly-fuzz, soak-and-chaos-002, fuzz-002, fuzz-003, erasure-and-soak-003, fuzz-005, nightly-005-connectors, nightly-stress-and-tsan, web-nightly-soak-and-a11y]
+    needs: [coverage-and-mutation, nightly-fuzz, soak-and-chaos-002, fuzz-002, fuzz-003, erasure-and-soak-003, fuzz-005, nightly-005-connectors, fuzz-006, nightly-006-routines, nightly-stress-and-tsan, web-nightly-soak-and-a11y]
     if: failure()
     runs-on:
       - self-hosted

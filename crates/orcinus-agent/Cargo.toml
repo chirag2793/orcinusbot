@@ -11,6 +11,7 @@ workspace = true
 [dependencies]
 async-trait.workspace = true
 axum.workspace = true
+base64.workspace = true
 chrono.workspace = true
 futures-util.workspace = true
 hex.workspace = true
@@ -18,13 +19,18 @@ hmac.workspace = true
 http.workspace = true
 orcinus-approvals.workspace = true
 orcinus-core.workspace = true
+orcinus-forecast.workspace = true
 orcinus-llm.workspace = true
 orcinus-mcp.workspace = true
 orcinus-mcp-first.workspace = true
+orcinus-memory.workspace = true
+orcinus-receipts.workspace = true
 orcinus-sandbox.workspace = true
 orcinus-scheduler.workspace = true
 orcinus-search.workspace = true
+orcinus-skills.workspace = true
 orcinus-store.workspace = true
+orcinus-teach.workspace = true
 orcinus-tools.workspace = true
 orcinus-vault.workspace = true
 rand.workspace = true
@@ -49,6 +55,7 @@ orcinus-store-sqlite.workspace = true
 proptest.workspace = true
 reqwest.workspace = true
 rustls.workspace = true
+sha2.workspace = true
 tempfile.workspace = true
 tokio-tungstenite.workspace = true
 zeroize.workspace = true
@@ -59,4 +66,8 @@ harness = false
 
 [[bench]]
 name = "vault_policy_bench"
+harness = false
+
+[[bench]]
+name = "routines_006_bench"
 harness = false

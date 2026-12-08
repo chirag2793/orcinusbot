@@ -1,0 +1,189 @@
+//! The headless tarball, built by `dist/package.sh` and installed by its own `install.sh`.
+
+use std::fs;
+use std::os::unix::fs::PermissionsExt;
+use std::path::{Path, PathBuf};
+use std::process::Command;
+
+use tempfile::tempdir;
+
+fn repo_root() -> PathBuf {
+    PathBuf::from(env!("CARGO_MANIFEST_DIR"))
+        .parent()
+        .unwrap()
+        .to_path_buf()
+}
+
+fn run(cmd: &mut Command) -> bool {
+    cmd.output().unwrap().status.success()
+}
+
+/// A signing key pair made for this test.
+fn keys(dir: &Path, name: &str) -> (PathBuf, PathBuf) {
+    let private = dir.join(format!("{name}.key"));
+    let public = dir.join(format!("{name}.pub"));
+    assert!(run(Command::new("openssl")
+        .args([
+            "ecparam",
+            "-name",
+            "prime256v1",
+            "-genkey",
+            "-noout",
+            "-out"
+        ])
+        .arg(&private)));
+    assert!(run(Command::new("openssl")
+        .args(["ec", "-pubout", "-in"])
+        .arg(&private)
+        .arg("-out")
+        .arg(&public)));
+    (private, public)
+}
+
+/// Packages stand-in binaries that print `version`, and unpacks the tarball.
+fn bundle(tmp: &Path, version: &str, key: &Path) -> PathBuf {
+    let bins = tmp.join(format!("bins-{version}"));
+    let web = tmp.join(format!("web-{version}"));
+    let out = tmp.join(format!("out-{version}"));
+    let unpacked = tmp.join(format!("unpacked-{version}"));
+    for dir in [&bins, &web, &unpacked] {
+        fs::create_dir_all(dir).unwrap();
+    }
+    for name in ["server-local", "receipt-verify"] {
+        let path = bins.join(name);
+        fs::write(&path, format!("#!/bin/sh\necho {version}\n")).unwrap();
+        fs::set_permissions(&path, fs::Permissions::from_mode(0o755)).unwrap();
+    }
+    fs::write(web.join("index.html"), version).unwrap();
+    assert!(run(Command::new(repo_root().join("dist/package.sh"))
+        .arg(&out)
+        .env("ORCINUS_VERSION", version)
+        .env("ORCINUS_BIN_SOURCE", &bins)
+        .env("ORCINUS_WEB_DIST", &web)
+        .env("ORCINUS_SIGN_KEY", key)));
+    let tarball = fs::read_dir(&out)
+        .unwrap()
+        .map(|e| e.unwrap().path())
+        .find(|p| p.to_string_lossy().ends_with(".tar.gz"))
+        .unwrap();
+    assert!(run(Command::new("tar")
+        .arg("-xzf")
+        .arg(&tarball)
+        .arg("-C")
+        .arg(&unpacked)));
+    unpacked.join(format!("orcinus-{version}"))
+}
+
+struct Target {
+    root: PathBuf,
+}
+
+impl Target {
+    fn install(&self, bundle: &Path, action: &str, extra: &[&str]) -> bool {
+        run(Command::new(bundle.join("install.sh"))
+            .arg(action)
+            .arg("--prefix")
+            .arg(self.root.join("usr"))
+            .arg("--data-dir")
+            .arg(self.root.join("data"))
+            .arg("--conf-dir")
+            .arg(self.root.join("etc"))
+            .arg("--systemd-dir")
+            .arg(self.root.join("systemd"))
+            .arg("--dry-run")
+            .args(extra))
+    }
+
+    fn read(&self, path: &str) -> String {
+        fs::read_to_string(self.root.join(path)).unwrap_or_default()
+    }
+}
+
+#[test]
+fn only_a_signed_complete_bundle_installs_and_upgrade_rollback_keep_data() {
+    let tmp = tempdir().unwrap();
+    let (key, public) = keys(tmp.path(), "release");
+    let (_, other_public) = keys(tmp.path(), "other");
+    let v1 = bundle(tmp.path(), "v1", &key);
+    let v2 = bundle(tmp.path(), "v2", &key);
+    let target = Target {
+        root: tmp.path().join("target"),
+    };
+    let public = public.to_str().unwrap();
+    let signed = ["--pubkey", public];
+
+    // Refused: no key given, or the wrong key.
+    assert!(!target.install(&v1, "install", &[]));
+    assert!(!target.install(
+        &v1,
+        "install",
+        &["--pubkey", other_public.to_str().unwrap()]
+    ));
+    assert_eq!(target.read("usr/bin/orcinus-server"), "");
+
+    assert!(target.install(&v1, "install", &signed));
+    assert!(target.read("usr/bin/orcinus-server").contains("v1"));
+    assert_eq!(target.read("usr/share/orcinus/web/index.html"), "v1");
+
+    // Secrets are generated, root-only, and not in the settings file.
+    let token = target.read("etc/credentials/api-token");
+    assert_eq!(token.trim().len(), 64);
+    for file in ["db-passphrase", "api-token", "llm-api-key"] {
+        let mode = fs::metadata(target.root.join("etc/credentials").join(file))
+            .unwrap()
+            .permissions()
+            .mode();
+        assert_eq!(mode & 0o077, 0, "{file} is readable by others");
+    }
+    assert!(!target.read("etc/orcinus.env").contains(token.trim()));
+    let unit = target.read("systemd/orcinus.service");
+    for directive in [
+        "User=orcinus",
+        "NoNewPrivileges=yes",
+        "ProtectSystem=strict",
+        "ProtectHome=yes",
+        "PrivateTmp=yes",
+        "LoadCredential=db-passphrase:",
+    ] {
+        assert!(unit.contains(directive), "unit lacks {directive}");
+    }
+    assert!(unit.contains(target.root.join("usr/bin/orcinus-server").to_str().unwrap()));
+
+    let state = target.root.join("data/state.db");
+    fs::write(&state, b"operator data").unwrap();
+
+    // A file slipped into the bundle, or a changed one, stops the upgrade.
+    let extra = v2.join("web/extra.js");
+    fs::write(&extra, "alert(1)").unwrap();
+    assert!(!target.install(&v2, "upgrade", &signed));
+    fs::remove_file(&extra).unwrap();
+    let server = v2.join("orcinus-server");
+    let original = fs::read(&server).unwrap();
+    fs::write(&server, "#!/bin/sh\necho evil\n").unwrap();
+    assert!(!target.install(&v2, "upgrade", &signed));
+    fs::write(&server, original).unwrap();
+    assert!(target.read("usr/bin/orcinus-server").contains("v1"));
+
+    assert!(target.install(&v2, "upgrade", &signed));
+    assert!(target.read("usr/bin/orcinus-server").contains("v2"));
+    assert_eq!(target.read("etc/credentials/api-token"), token);
+    assert_eq!(fs::read(&state).unwrap(), b"operator data");
+
+    assert!(target.install(&v2, "rollback", &[]));
+    assert!(target.read("usr/bin/orcinus-server").contains("v1"));
+    assert_eq!(target.read("usr/share/orcinus/web/index.html"), "v1");
+    assert_eq!(fs::read(&state).unwrap(), b"operator data");
+}
+
+#[test]
+fn packaging_refuses_to_build_an_unsigned_release_or_an_empty_one() {
+    let tmp = tempdir().unwrap();
+    let script = repo_root().join("dist/package.sh");
+    assert!(!run(Command::new(&script)
+        .arg(tmp.path().join("out"))
+        .env_remove("ORCINUS_SIGN_KEY")));
+    assert!(!run(Command::new(&script)
+        .arg(tmp.path().join("out"))
+        .arg("--unsigned")
+        .env("ORCINUS_BIN_SOURCE", tmp.path())));
+}

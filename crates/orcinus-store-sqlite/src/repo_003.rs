@@ -1196,6 +1196,14 @@ impl ErasureRepo for SqliteOrgScope {
         .await
         .map_err(map_sqlx_error)?
         .rows_affected();
+        let _mem = sqlx::query(
+            "UPDATE memories SET tombstoned = 1, status = 'deleted', embedding = NULL WHERE org_id = ?1 AND subject_id = ?2",
+        )
+        .bind(self.org_id.as_uuid().as_bytes().as_slice())
+        .bind(subject_id.as_uuid().as_bytes().as_slice())
+        .execute(&mut *tx)
+        .await
+        .map_err(map_sqlx_error)?;
         tx.commit().await.map_err(map_sqlx_error)?;
         Ok((m, s, a))
     }
@@ -1309,6 +1317,72 @@ impl ErasureRepo for SqliteOrgScope {
         .await
         .map_err(map_sqlx_error)?
         .rows_affected();
+
+        deleted += sqlx::query(
+            "UPDATE routine_fires SET run_id = NULL WHERE org_id = ?1 AND run_id IN (
+               SELECT r.id FROM runs r
+               INNER JOIN sessions s ON s.id = r.session_id
+               WHERE s.org_id = ?1 AND s.subject_id = ?2 AND s.tombstoned = 1
+             )",
+        )
+        .bind(self.org_id.as_uuid().as_bytes().as_slice())
+        .bind(subject_id.as_uuid().as_bytes().as_slice())
+        .execute(&mut *tx)
+        .await
+        .map_err(map_sqlx_error)?
+        .rows_affected();
+
+        deleted += sqlx::query(
+            "UPDATE event_deliveries SET run_id = NULL WHERE org_id = ?1 AND run_id IN (
+               SELECT r.id FROM runs r
+               INNER JOIN sessions s ON s.id = r.session_id
+               WHERE s.org_id = ?1 AND s.subject_id = ?2 AND s.tombstoned = 1
+             )",
+        )
+        .bind(self.org_id.as_uuid().as_bytes().as_slice())
+        .bind(subject_id.as_uuid().as_bytes().as_slice())
+        .execute(&mut *tx)
+        .await
+        .map_err(map_sqlx_error)?
+        .rows_affected();
+
+        deleted += sqlx::query(
+            "UPDATE memories SET source_run = NULL WHERE org_id = ?1 AND source_run IN (
+               SELECT r.id FROM runs r
+               INNER JOIN sessions s ON s.id = r.session_id
+               WHERE s.org_id = ?1 AND s.subject_id = ?2 AND s.tombstoned = 1
+             )",
+        )
+        .bind(self.org_id.as_uuid().as_bytes().as_slice())
+        .bind(subject_id.as_uuid().as_bytes().as_slice())
+        .execute(&mut *tx)
+        .await
+        .map_err(map_sqlx_error)?
+        .rows_affected();
+
+        deleted += sqlx::query(
+            "DELETE FROM memories WHERE id IN (
+               SELECT id FROM memories
+               WHERE org_id = ?1 AND subject_id = ?2 AND tombstoned = 1
+               LIMIT ?3
+             )",
+        )
+        .bind(self.org_id.as_uuid().as_bytes().as_slice())
+        .bind(subject_id.as_uuid().as_bytes().as_slice())
+        .bind(limit)
+        .execute(&mut *tx)
+        .await
+        .map_err(map_sqlx_error)?
+        .rows_affected();
+
+        deleted +=
+            sqlx::query("DELETE FROM teach_recordings WHERE org_id = ?1 AND recorded_by = ?2")
+                .bind(self.org_id.as_uuid().as_bytes().as_slice())
+                .bind(subject_id.as_uuid().as_bytes().as_slice())
+                .execute(&mut *tx)
+                .await
+                .map_err(map_sqlx_error)?
+                .rows_affected();
 
         deleted += sqlx::query(
             "DELETE FROM runs WHERE org_id = ?1 AND session_id IN (

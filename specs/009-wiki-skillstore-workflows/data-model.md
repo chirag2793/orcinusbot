@@ -21,11 +21,7 @@ CREATE TABLE wiki_sources (
   origin TEXT NOT NULL, content_digest BYTEA NOT NULL, trust TEXT NOT NULL CHECK (trust IN ('trusted','untrusted')),
   state TEXT NOT NULL CHECK (state IN ('quarantined','released','rejected')), ingested_at TIMESTAMPTZ NOT NULL DEFAULT now());
 
-CREATE TABLE proposals (
-  id UUID PRIMARY KEY, org_id UUID NOT NULL REFERENCES organizations(id), kind TEXT NOT NULL CHECK (kind IN ('wiki_edit','skill_update','teach_skill','trust_rule')),
-  target_id UUID NOT NULL, diff_enc BYTEA NOT NULL, evidence JSONB NOT NULL DEFAULT '{}', tainted BOOLEAN NOT NULL,
-  state TEXT NOT NULL CHECK (state IN ('open','approved','rejected','superseded')), decided_by UUID, decided_at TIMESTAMPTZ,
-  created_at TIMESTAMPTZ NOT NULL DEFAULT now());
+-- `proposals` is created by 006 (revised 2026-12-08) and reused here.
 
 CREATE TABLE wiki_changelog (  -- app-written, append-only
   id UUID PRIMARY KEY, org_id UUID NOT NULL REFERENCES organizations(id), space_id UUID NOT NULL REFERENCES wiki_spaces(id),
@@ -46,4 +42,4 @@ CREATE TABLE workflow_versions (
   created_at TIMESTAMPTZ NOT NULL DEFAULT now(), PRIMARY KEY (workflow_id, version));
 ```
 
-Notes: wiki content is encrypted under the space's key (org DEK for `bot`/`org` spaces, subject DEK for `subject` spaces) per R3; FTS/vector indexes are rebuilt by the reaper on erasure. Wiki revisions and changelog are append-only. `proposals.kind` is shared with 010 (teach-once, trust rules). `skill_listings.org_id` NULL means public catalog (read-only to app role).
+Notes: wiki content is encrypted under the space's key (org DEK for `bot`/`org` spaces, subject DEK for `subject` spaces) per R3; FTS/vector indexes are rebuilt by the reaper on erasure. Wiki revisions and changelog are append-only. `proposals.kind` is shared with 006 (teach-once) and 010 (trust rules). `skill_listings.org_id` NULL means public catalog (read-only to app role).

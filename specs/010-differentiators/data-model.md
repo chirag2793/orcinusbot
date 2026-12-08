@@ -32,10 +32,7 @@ CREATE TABLE mailbox_messages (
   from_bot UUID NOT NULL REFERENCES bots(id), to_bot UUID NOT NULL REFERENCES bots(id), body_enc BYTEA NOT NULL, key_id UUID NOT NULL REFERENCES dek_envelopes(key_id),
   tainted BOOLEAN NOT NULL DEFAULT true, state TEXT NOT NULL CHECK (state IN ('queued','delivered','read')), created_at TIMESTAMPTZ NOT NULL DEFAULT now());
 
-CREATE TABLE teach_recordings (
-  id UUID PRIMARY KEY, org_id UUID NOT NULL REFERENCES organizations(id), bot_id UUID NOT NULL REFERENCES bots(id), recorded_by UUID NOT NULL,
-  events_enc BYTEA NOT NULL, key_id UUID NOT NULL REFERENCES dek_envelopes(key_id), proposal_id UUID REFERENCES proposals(id),
-  expires_at TIMESTAMPTZ NOT NULL, created_at TIMESTAMPTZ NOT NULL DEFAULT now());
+-- `teach_recordings` moved to 006.
 
 CREATE TABLE trust_suggestions (
   id UUID PRIMARY KEY, org_id UUID NOT NULL REFERENCES organizations(id), bot_id UUID NOT NULL REFERENCES bots(id),
@@ -44,4 +41,4 @@ CREATE TABLE trust_suggestions (
   CHECK (action_class NOT IN ('destructive','send','post','spend','credential_change','new_origin_secret_use')));
 ```
 
-Notes: the CHECK on `trust_suggestions.action_class` is defence in depth for the code ceiling. Cross-tenant hiring is blocked structurally: contracts/messages carry one `org_id` and FKs force both bots into the same org (add a trigger asserting `bots.org_id` equality). Recordings and checkpoints are subject/org-keyed for erasure and have TTLs reaped by 003.
+Notes: the CHECK on `trust_suggestions.action_class` is defence in depth for the code ceiling. Cross-tenant hiring is blocked structurally: contracts/messages carry one `org_id` and FKs force both bots into the same org (add a trigger asserting `bots.org_id` equality). Checkpoints are subject/org-keyed for erasure and have TTLs reaped by 003.

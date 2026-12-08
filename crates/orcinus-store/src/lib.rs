@@ -17,15 +17,20 @@ use zeroize::Zeroizing;
 
 pub use error::StoreError;
 pub use models::{
-    ApprovalRecord, AuditRow, BotRecord, BotState, BudgetRecord, BudgetReservationRecord,
-    ChainKeyRotationPolicy, ChainReport, ChainStatus, ConnectorBreakerState, ConnectorGrantRecord,
-    ConnectorInstallRecord, ConnectorInstallState, ConnectorListingRecord,
-    ConnectorRateStateRecord, ConnectorReviewStatus, ConnectorToolRiskRecord, ConnectorTrust,
-    ConnectorVisibility, ControlLeaseRecord, DekEnvelopeRecord, ErasureRequestRecord,
-    MediaArtifactRecord, MessageRecord, MessageRole, NewAudit, NewSecretRecord, OrganizationRecord,
-    PolicyRuleRecord, ProviderConnectionRecord, ProviderZdrPolicyRecord, RetentionPolicyRecord,
-    RunRecord, RunState, RunStepRecord, SandboxRecord, SecretGrantRecord, SecretMetadataRecord,
-    SessionRecord, SubjectKeyRecord, TokenMapRecord, TrustRootRecord, UsageRecord,
+    ApprovalRecord, AuditRow, BotRecord, BotSkillAllowRecord, BotState, BudgetRecord,
+    BudgetReservationRecord, ChainKeyRotationPolicy, ChainReport, ChainStatus,
+    ConnectorBreakerState, ConnectorGrantRecord, ConnectorInstallRecord, ConnectorInstallState,
+    ConnectorListingRecord, ConnectorRateStateRecord, ConnectorReviewStatus,
+    ConnectorToolRiskRecord, ConnectorTrust, ConnectorVisibility, ControlLeaseRecord,
+    DekEnvelopeRecord, ErasureRequestRecord, EventDeliveryRecord, EventDeliveryState,
+    EventSubscriptionRecord, MediaArtifactRecord, MemoryRecord, MemoryStatus, MessageRecord,
+    MessageRole, NewAudit, NewSecretRecord, OrganizationRecord, PolicyRuleRecord, ProposalKind,
+    ProposalRecord, ProposalState, ProviderConnectionRecord, ProviderZdrPolicyRecord,
+    ReceiptRecord, RetentionPolicyRecord, RoutineAutonomy, RoutineCatchup, RoutineFireRecord,
+    RoutineFireState, RoutineRecord, RunRecord, RunState, RunStepRecord, SandboxRecord,
+    SecretGrantRecord, SecretMetadataRecord, SessionRecord, SkillRecord, SkillVersionRecord,
+    SubjectKeyRecord, TeachRecordingRecord, TokenMapRecord, TrustRootRecord, UsageRecord,
+    WebhookDeliveryRecord,
 };
 
 pub const CORE_CRATE: &str = orcinus_core::CRATE_NAME;
@@ -72,6 +77,12 @@ pub trait OrgScope: Send + Sync {
     fn connectors_catalog(&self) -> &dyn ConnectorCatalogRepo;
     fn connector_installs(&self) -> &dyn ConnectorInstallRepo;
     fn connector_grants(&self) -> &dyn ConnectorGrantRepo;
+    fn routines(&self) -> &dyn RoutineRepo;
+    fn memories(&self) -> &dyn MemoryRepo;
+    fn skills(&self) -> &dyn SkillRepo;
+    fn receipts(&self) -> &dyn ReceiptRepo;
+    fn events(&self) -> &dyn EventRepo;
+    fn proposals(&self) -> &dyn ProposalRepo;
 }
 
 #[async_trait]
@@ -485,4 +496,168 @@ pub trait ConnectorGrantRepo: Send + Sync {
         bot_id: Uuid,
         tool: &str,
     ) -> Result<bool, StoreError>;
+}
+
+#[async_trait]
+pub trait RoutineRepo: Send + Sync {
+    async fn upsert(&self, record: RoutineRecord) -> Result<(), StoreError>;
+    async fn get(&self, id: Uuid) -> Result<Option<RoutineRecord>, StoreError>;
+    async fn list(&self, enabled_only: bool) -> Result<Vec<RoutineRecord>, StoreError>;
+    async fn set_enabled(&self, id: Uuid, enabled: bool) -> Result<bool, StoreError>;
+    /// Inserts `(routine_id, due_at)` exactly once. Returns `Ok(true)` if inserted,
+    /// `Ok(false)` on duplicate primary key.
+    async fn record_fire(&self, fire: RoutineFireRecord) -> Result<bool, StoreError>;
+    /// Claims the next due pending or retry-ready fire with lease TTL (`SKIP LOCKED` in PG;
+    /// transactional claim in SQLite).
+    async fn claim_next_fire(
+        &self,
+        worker_id: &str,
+        now: DateTime<Utc>,
+        lease_ttl_secs: i64,
+    ) -> Result<Option<RoutineFireRecord>, StoreError>;
+    async fn mark_fire_started(
+        &self,
+        routine_id: Uuid,
+        due_at: DateTime<Utc>,
+        worker_id: &str,
+        run_id: Uuid,
+    ) -> Result<bool, StoreError>;
+    async fn schedule_fire_retry(
+        &self,
+        routine_id: Uuid,
+        due_at: DateTime<Utc>,
+        worker_id: &str,
+        next_attempt: i32,
+        next_attempt_at: DateTime<Utc>,
+    ) -> Result<bool, StoreError>;
+    async fn mark_fire_skipped(
+        &self,
+        routine_id: Uuid,
+        due_at: DateTime<Utc>,
+    ) -> Result<bool, StoreError>;
+    async fn mark_fire_failed(
+        &self,
+        routine_id: Uuid,
+        due_at: DateTime<Utc>,
+        attempt: i32,
+    ) -> Result<bool, StoreError>;
+    async fn list_fires(&self, routine_id: Uuid) -> Result<Vec<RoutineFireRecord>, StoreError>;
+    async fn count_active_runs_for_routine(&self, routine_id: Uuid) -> Result<u64, StoreError>;
+    /// The fire that started `run_id`, if the run belongs to a routine.
+    async fn get_fire_by_run(&self, run_id: Uuid) -> Result<Option<RoutineFireRecord>, StoreError>;
+    /// Started fires whose run is now in `state`, oldest first.
+    async fn list_fires_by_run_state(
+        &self,
+        state: RunState,
+    ) -> Result<Vec<RoutineFireRecord>, StoreError>;
+    /// The latest due time recorded for a routine, where the cron schedule resumes from.
+    async fn latest_fire_due(&self, routine_id: Uuid) -> Result<Option<DateTime<Utc>>, StoreError>;
+    /// Records `(routine_id, idempotency_key)`. Returns `Ok(true)` if first delivery,
+    /// `Ok(false)` if already seen.
+    async fn record_webhook_delivery(
+        &self,
+        routine_id: Uuid,
+        idempotency_key: &str,
+        received_at: DateTime<Utc>,
+    ) -> Result<bool, StoreError>;
+}
+
+#[async_trait]
+pub trait MemoryRepo: Send + Sync {
+    async fn insert(&self, record: MemoryRecord) -> Result<(), StoreError>;
+    async fn get(&self, id: Uuid) -> Result<Option<MemoryRecord>, StoreError>;
+    async fn list_by_bot(
+        &self,
+        bot_id: Uuid,
+        status: Option<MemoryStatus>,
+    ) -> Result<Vec<MemoryRecord>, StoreError>;
+    async fn promote_pending(&self, id: Uuid) -> Result<bool, StoreError>;
+    async fn update_content(
+        &self,
+        id: Uuid,
+        content_enc: Vec<u8>,
+        embedding: Option<Vec<u8>>,
+        expected_version: i32,
+    ) -> Result<bool, StoreError>;
+    async fn supersede(&self, id: Uuid) -> Result<bool, StoreError>;
+    async fn mark_deleted(&self, id: Uuid) -> Result<bool, StoreError>;
+    async fn tombstone_by_subject(&self, subject_id: SubjectId) -> Result<u64, StoreError>;
+}
+
+#[async_trait]
+pub trait SkillRepo: Send + Sync {
+    async fn create_or_get_skill(&self, id: Uuid, name: &str) -> Result<SkillRecord, StoreError>;
+    async fn get_skill_by_name(&self, name: &str) -> Result<Option<SkillRecord>, StoreError>;
+    async fn list_skills(&self) -> Result<Vec<SkillRecord>, StoreError>;
+    async fn publish_version(&self, version: SkillVersionRecord) -> Result<(), StoreError>;
+    async fn get_version(&self, id: Uuid) -> Result<Option<SkillVersionRecord>, StoreError>;
+    async fn list_versions(&self, skill_id: Uuid) -> Result<Vec<SkillVersionRecord>, StoreError>;
+    async fn allow_bot_skill(&self, allow: BotSkillAllowRecord) -> Result<(), StoreError>;
+    async fn revoke_bot_skill(&self, bot_id: Uuid, skill_id: Uuid) -> Result<bool, StoreError>;
+    async fn list_bot_allowed_skills(
+        &self,
+        bot_id: Uuid,
+    ) -> Result<Vec<BotSkillAllowRecord>, StoreError>;
+}
+
+#[async_trait]
+pub trait ReceiptRepo: Send + Sync {
+    async fn insert(&self, record: ReceiptRecord) -> Result<(), StoreError>;
+    async fn get_by_run(&self, run_id: Uuid) -> Result<Option<ReceiptRecord>, StoreError>;
+    async fn list(&self) -> Result<Vec<ReceiptRecord>, StoreError>;
+}
+
+#[async_trait]
+pub trait EventRepo: Send + Sync {
+    async fn upsert_subscription(&self, sub: EventSubscriptionRecord) -> Result<(), StoreError>;
+    async fn get_subscription(
+        &self,
+        id: Uuid,
+    ) -> Result<Option<EventSubscriptionRecord>, StoreError>;
+    async fn list_subscriptions(
+        &self,
+        enabled_only: bool,
+    ) -> Result<Vec<EventSubscriptionRecord>, StoreError>;
+    async fn update_cursor(
+        &self,
+        subscription_id: Uuid,
+        cursor: Option<&str>,
+    ) -> Result<bool, StoreError>;
+    async fn record_delivery(&self, delivery: EventDeliveryRecord) -> Result<bool, StoreError>;
+    async fn has_delivery(&self, subscription_id: Uuid, event_id: &str)
+    -> Result<bool, StoreError>;
+    async fn count_started_since(
+        &self,
+        subscription_id: Uuid,
+        since: DateTime<Utc>,
+    ) -> Result<u64, StoreError>;
+    async fn list_deliveries(
+        &self,
+        subscription_id: Uuid,
+        since: Option<DateTime<Utc>>,
+    ) -> Result<Vec<EventDeliveryRecord>, StoreError>;
+}
+
+#[async_trait]
+pub trait ProposalRepo: Send + Sync {
+    async fn create_proposal(&self, proposal: ProposalRecord) -> Result<(), StoreError>;
+    async fn get_proposal(&self, id: Uuid) -> Result<Option<ProposalRecord>, StoreError>;
+    async fn list_proposals(
+        &self,
+        kind: Option<ProposalKind>,
+        state: Option<ProposalState>,
+    ) -> Result<Vec<ProposalRecord>, StoreError>;
+    async fn decide_proposal(
+        &self,
+        id: Uuid,
+        state: ProposalState,
+        decided_by: SubjectId,
+        decided_at: DateTime<Utc>,
+    ) -> Result<bool, StoreError>;
+    async fn create_teach_recording(&self, rec: TeachRecordingRecord) -> Result<(), StoreError>;
+    async fn get_teach_recording(
+        &self,
+        id: Uuid,
+    ) -> Result<Option<TeachRecordingRecord>, StoreError>;
+    async fn purge_expired_teach_recordings(&self, now: DateTime<Utc>) -> Result<u64, StoreError>;
 }

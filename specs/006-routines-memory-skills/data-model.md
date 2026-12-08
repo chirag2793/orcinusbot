@@ -43,6 +43,26 @@ CREATE TABLE receipts (
   entries_hash BYTEA NOT NULL CHECK (octet_length(entries_hash)=32), final_hash BYTEA NOT NULL CHECK (octet_length(final_hash)=32),
   signature BYTEA NOT NULL, key_id TEXT NOT NULL, algo TEXT NOT NULL DEFAULT 'ed25519', body JSONB NOT NULL,
   created_at TIMESTAMPTZ NOT NULL DEFAULT now());
+
+CREATE TABLE event_subscriptions (
+  id UUID PRIMARY KEY, org_id UUID NOT NULL REFERENCES organizations(id), routine_id UUID NOT NULL REFERENCES routines(id),
+  connector TEXT NOT NULL, event_kind TEXT NOT NULL, filter JSONB NOT NULL DEFAULT '{}', cursor TEXT,
+  max_per_hour INT NOT NULL DEFAULT 20, enabled BOOLEAN NOT NULL DEFAULT true);
+CREATE TABLE event_deliveries (
+  subscription_id UUID NOT NULL REFERENCES event_subscriptions(id), org_id UUID NOT NULL REFERENCES organizations(id),
+  event_id TEXT NOT NULL, run_id UUID REFERENCES runs(id), state TEXT NOT NULL CHECK (state IN ('started','batched','dropped')),
+  received_at TIMESTAMPTZ NOT NULL DEFAULT now(), PRIMARY KEY (subscription_id, event_id));
+
+-- Shared with 009 and 010.
+CREATE TABLE proposals (
+  id UUID PRIMARY KEY, org_id UUID NOT NULL REFERENCES organizations(id), kind TEXT NOT NULL CHECK (kind IN ('wiki_edit','skill_update','teach_skill','trust_rule')),
+  target_id UUID NOT NULL, diff_enc BYTEA NOT NULL, evidence JSONB NOT NULL DEFAULT '{}', tainted BOOLEAN NOT NULL,
+  state TEXT NOT NULL CHECK (state IN ('open','approved','rejected','superseded')), decided_by UUID, decided_at TIMESTAMPTZ,
+  created_at TIMESTAMPTZ NOT NULL DEFAULT now());
+CREATE TABLE teach_recordings (
+  id UUID PRIMARY KEY, org_id UUID NOT NULL REFERENCES organizations(id), bot_id UUID NOT NULL REFERENCES bots(id), recorded_by UUID NOT NULL,
+  events_enc BYTEA NOT NULL, key_id UUID NOT NULL REFERENCES dek_envelopes(key_id), proposal_id UUID REFERENCES proposals(id),
+  expires_at TIMESTAMPTZ NOT NULL, created_at TIMESTAMPTZ NOT NULL DEFAULT now());
 ```
 
 Notes: `memories.embedding` rebuild/purge on erasure is the 003 reaper's job; `receipts.body` contains hashes and opaque ids only (zero PII); a receipt is immutable (trigger like `audit`). `routine_fires` PK is the exactly-once guard (R1).

@@ -619,6 +619,21 @@ Stage effort from the canvas bar chart (the relative bar value is the chart leng
 >
 > Folding every later stage into one public release, now including two mobile apps and a self-host relay, is a very large surface. Five engineers in 46–54 weeks is ambitious; a sixth person for mobile is more realistic. Three engineers will almost certainly slip well past a year and a half. Eight engineers help the parallel tracks, but cannot shrink S0–S3 much, and cannot shrink a security review, Google's OAuth verification or App Store review. Integration, store compliance (especially Apple 4.2.7) and three-OS support are more likely to move the date than the agent loop is.
 
+### Feature build order (revised 8 Dec 2026)
+
+Specs are built in this order, which differs from their numbers. Stages, launch gates and the cut list are unchanged.
+
+| Order | Spec | What it adds |
+| --- | --- | --- |
+| 1 | [013 Bot computer](specs/013-bot-computer/spec.md) | Browser, live screen, take-control |
+| 2 | [014 Teammate experience](specs/014-teammate-experience/spec.md) | Web app reworked around the bot as a coworker |
+| 3 | [006 Routines, memory, skills](specs/006-routines-memory-skills/spec.md) | Also acting on events and teaching by showing |
+| 4 | [015 Reach](specs/015-reach-teams-own-tools/spec.md) | Slack and Teams, group chats, your own MCP servers |
+| 5 | [012 Mobile](specs/012-mobile-apps/spec.md) | Phone approvals first |
+| 6 | [009](specs/009-wiki-skillstore-workflows/spec.md), [010](specs/010-differentiators/spec.md), [007](specs/007-desktop-installers-voice/spec.md) | Wiki and workflows, differentiators, desktop installers |
+| Gate | [008 Multi-tenant hardening](specs/008-multitenant-hardening/spec.md) | Required before any untrusted tenant, whatever the order |
+| Last | [011 Extra surfaces](specs/011-extra-surfaces/spec.md) | Optional; first to cut |
+
 ## If we need to cut
 
 This is a recommendation only. It does not change Chirag's decision that v0.1.0 includes the full scope (except subscription sign-in). If the hard gates or the calendar are at risk, these items could slip to a v0.1.x with the least damage to the core product, in this order:
@@ -640,7 +655,7 @@ This is a recommendation only. It does not change Chirag's decision that v0.1.0 
 | Q3 | Who are the first target users? | Open; now also shapes private-alpha invitations and when untrusted tenants are actually admitted |
 | Q4 | Which client first? | Answered for v0.1.0: web, the Tauri desktop app, and iOS and Android apps. |
 | Q5 | Infra and distribution budget? | Open, and larger now: microVM hosts, GPU pool, signing, CDN, security review, OAuth verification, Apple and Google developer accounts, a self-host relay, and store commission on IAP |
-| Q6 | Default routine autonomy? | Open |
+| Q6 | Default routine autonomy? | Open. Proposed and currently built: `supervised` (risky steps ask). |
 | Q7 | API-key only vs subscription sign-in? | Answered: API keys only in v0.1.0; subscription sign-in stays after |
 
 Open questions that most change the v0.1.0 plan, most important first:

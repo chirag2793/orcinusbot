@@ -4,6 +4,7 @@ pub mod keying;
 mod repo_002;
 mod repo_003;
 mod repo_005;
+mod repo_006;
 
 use std::collections::BTreeMap;
 use std::path::PathBuf;
@@ -18,11 +19,11 @@ use orcinus_store::migrations::{self, migration_checksum};
 use orcinus_store::{
     ApprovalRepo, AuditRepo, AuditRow, BotRepo, BudgetRepo, ChainReport, ChainStatus,
     ConnectorCatalogRepo, ConnectorGrantRepo, ConnectorInstallRepo, DekEnvelopeRepo, ErasureRepo,
-    LeaseRepo, MediaArtifactRepo, MessageRepo, NewAudit, OrgScope, OrganizationRecord,
-    PolicyRuleRepo, ProviderConnectionRepo, ProviderPolicyRepo, ProviderZdrPolicyRecord,
-    RetentionPolicyRecord, RetentionRepo, RunRepo, SandboxRepo, SecretGrantRepo, SecretRepo,
-    SessionRepo, StepRepo, Store, StoreError, SubjectKeyRecord, SubjectKeyRepo, TokenMapRepo,
-    UsageRepo,
+    EventRepo, LeaseRepo, MediaArtifactRepo, MemoryRepo, MessageRepo, NewAudit, OrgScope,
+    OrganizationRecord, PolicyRuleRepo, ProposalRepo, ProviderConnectionRepo, ProviderPolicyRepo,
+    ProviderZdrPolicyRecord, ReceiptRepo, RetentionPolicyRecord, RetentionRepo, RoutineRepo,
+    RunRepo, SandboxRepo, SecretGrantRepo, SecretRepo, SessionRepo, SkillRepo, StepRepo, Store,
+    StoreError, SubjectKeyRecord, SubjectKeyRepo, TokenMapRepo, UsageRepo,
 };
 use sha2::{Digest, Sha256};
 use sqlx::sqlite::{SqliteConnectOptions, SqliteConnection, SqlitePoolOptions};
@@ -478,6 +479,30 @@ impl OrgScope for SqliteOrgScope {
     }
 
     fn connector_grants(&self) -> &dyn ConnectorGrantRepo {
+        self
+    }
+
+    fn routines(&self) -> &dyn RoutineRepo {
+        self
+    }
+
+    fn memories(&self) -> &dyn MemoryRepo {
+        self
+    }
+
+    fn skills(&self) -> &dyn SkillRepo {
+        self
+    }
+
+    fn receipts(&self) -> &dyn ReceiptRepo {
+        self
+    }
+
+    fn events(&self) -> &dyn EventRepo {
+        self
+    }
+
+    fn proposals(&self) -> &dyn ProposalRepo {
         self
     }
 }

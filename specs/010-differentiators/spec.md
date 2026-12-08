@@ -2,7 +2,8 @@
 
 **Feature Branch**: `010-differentiators` | **Created**: 2026-12-06 | **Status**: Draft
 **Depends on**: 006 (receipts), 008 (snapshots) | **README stage**: S7
-**Input**: Rewind/replay; dry-run; receipt anchoring; bot-to-bot hiring; teach-once; trust scores. Implementation priority: rewind, dry-run, signed receipts, then the rest.
+**Revised**: 2026-12-08, teach-once moved to 006 (US8) so it ships with live view. Requirement numbers are kept.
+**Input**: Rewind/replay; dry-run; receipt anchoring; bot-to-bot hiring; trust scores. Implementation priority: rewind, dry-run, signed receipts, then the rest.
 
 ## User Scenarios & Testing *(mandatory)*
 
@@ -22,33 +23,33 @@
 3. **Given** returned work, **Then** it is untrusted/tainted.
 4. Mailbox rules: [NEEDS CLARIFICATION: who may message whom (same owner vs across users) and how approvals route — README open question 5].
 
-### US5 - Teach once (P2)
-**Acceptance**: user records a task in live view; the system proposes a skill bound to accessibility refs with evidence; user approves in the proposal inbox; replay re-validates refs.
+### US5 - Teach once
+Moved to [006](../006-routines-memory-skills/spec.md) US8.
 
 ### US6 - Trust scores that never auto-apply (P2)
 **Acceptance**: suggestions based on approval history are shown; user must accept; destructive actions, sends, posts, spend, credential changes and new-origin secret use are never eligible.
 
 ### Edge Cases
-Rewind across a vault fill; dry-run of non-deterministic steps; hire loops/recursion; budget exhaustion in a callee; contract expiry mid-run; replay on a changed page; trust score gaming.
+Rewind across a vault fill; dry-run of non-deterministic steps; hire loops/recursion; budget exhaustion in a callee; contract expiry mid-run; trust score gaming.
 
 ## Requirements *(mandatory)*
 - **FR-001**: Checkpoints MUST be portable (overlayfs) with per-driver capability flags.
 - **FR-002**: Dry-run MUST never perform external writes; any attempt MUST be intercepted and recorded as an intent.
 - **FR-003**: Anchoring MUST be optional, async and privacy-preserving (hashes only).
 - **FR-004**: Hiring contracts MUST be policy upper-bounded by the caller; recursion depth and fan-out limited.
-- **FR-005**: Teach-once proposals MUST include evidence and bind to refs, never raw coordinates only.
+- **FR-005**: Moved to 006 FR-013.
 - **FR-006**: Trust-score ceiling MUST be enforced in code and tests, not configuration.
 - **FR-007**: Constitution X: rewind equivalence tests, dry-run no-leak tests (egress capture), privilege-escalation tests for hiring, property tests on ceiling.
 
 ### Key Entities
-Checkpoint, Intent, AnchorProof, Contract, Mailbox/Message, TeachRecording, Proposal, TrustSuggestion.
+Checkpoint, Intent, AnchorProof, Contract, Mailbox/Message, Proposal (created by 006), TrustSuggestion.
 
 ## Success Criteria
 - **SC-001**: Rewind restores files/profile byte-identically in 100% of test scenarios on supported drivers.
 - **SC-002**: Dry-run produces 0 outbound writes across the adversarial suite (verified at the proxy).
 - **SC-003**: A hired bot never exceeds caller policy in 10,000 generated contracts.
 - **SC-004**: Ineligible actions never appear as auto-approve suggestions (0 across property tests).
-- **SC-005**: Taught skills replay successfully on ≥ 90% of recorded tasks without edits.
+- **SC-005**: Moved to 006 SC-008.
 
 ## Assumptions
 - Memory snapshots are best-effort and only on Firecracker and macOS 14+.

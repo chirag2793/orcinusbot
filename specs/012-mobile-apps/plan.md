@@ -1,6 +1,6 @@
 # Implementation Plan: Mobile Apps (iOS & Android)
 
-**Branch**: `012-mobile-apps` | **Date**: 2026-12-06 | **Spec**: [spec.md](spec.md) | **Depends on**: 007, 004 (and 003 approvals, 008 relay hosting)
+**Branch**: `012-mobile-apps` | **Date**: 2026-12-06 | **Spec**: [spec.md](spec.md) | **Depends on**: 003, 004, 014 (and 008 for relay hosting). Revised 2026-12-08: not dependent on 007; pairing and approvals first
 Research, contracts, quickstart, test strategy: §3–§6. Mobile may slip to v0.1.x without blocking hosted/desktop.
 
 ## Summary
@@ -39,7 +39,7 @@ docs/store/                     # 4.2.7 pre-review notes, IAP decision, privacy 
 Pairing protocol v1; signed-decision envelope; push payload JSON schema; relay frame format (`session_id, seq, ciphertext`); REST `/v1/devices` (list/revoke), `/v1/devices/pair`, `/v1/approvals/{id}/decision` (device-signed).
 
 ## 5. Quickstart
-`cargo tauri ios dev` / `cargo tauri android dev` against dev hosted; run relay locally `cargo run -p relay`; pair with QR from desktop dev; TestFlight/Play internal builds via CI lanes.
+`cargo tauri ios dev` / `cargo tauri android dev` against dev hosted; run relay locally `cargo run -p relay`; pair with QR from the web app; TestFlight/Play internal builds via CI lanes.
 
 ## 6. Test Strategy (delta)
 Device-farm tests (real iOS/Android devices); forgery/replay/expiry tests on signed decisions; push payload PII audit (schema + traffic capture); relay crypto tests and metadata minimisation checks; offline queue and expiry-reject tests; touch-mapping UI tests; pinning rotation drill; jailbreak behaviour tests; store-guideline checklist review.

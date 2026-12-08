@@ -5,6 +5,8 @@ mod migrations_002;
 mod migrations_003;
 mod migrations_004;
 mod migrations_005;
+mod migrations_006;
 mod pg;
 mod run_leases;
+mod scheduler_006;
 mod sqlite;

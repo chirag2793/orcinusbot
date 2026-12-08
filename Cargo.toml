@@ -13,6 +13,11 @@ members = [
     "crates/orcinus-approvals",
     "crates/orcinus-tools",
     "crates/orcinus-scheduler",
+    "crates/orcinus-receipts",
+    "crates/orcinus-memory",
+    "crates/orcinus-skills",
+    "crates/orcinus-forecast",
+    "crates/orcinus-teach",
     "crates/orcinus-mcp",
     "crates/orcinus-mcp-first",
     "crates/orcinus-search",
@@ -53,6 +58,8 @@ chacha20poly1305 = "0.10"
 chrono = { version = "0.4", features = ["serde", "clock"] }
 ciborium = "0.2"
 criterion = "0.8"
+croner = "5.0"
+jiff = "0.2"
 ed25519-dalek = { version = "3.0.0", default-features = false, features = ["fast", "zeroize", "pkcs8", "rand_core"] }
 eventsource-stream = "0.2"
 futures-util = "0.3"
@@ -110,6 +117,11 @@ orcinus-vault = { version = "0.1.0", path = "crates/orcinus-vault" }
 orcinus-approvals = { version = "0.1.0", path = "crates/orcinus-approvals" }
 orcinus-tools = { version = "0.1.0", path = "crates/orcinus-tools" }
 orcinus-scheduler = { version = "0.1.0", path = "crates/orcinus-scheduler" }
+orcinus-receipts = { version = "0.1.0", path = "crates/orcinus-receipts" }
+orcinus-memory = { version = "0.1.0", path = "crates/orcinus-memory" }
+orcinus-skills = { version = "0.1.0", path = "crates/orcinus-skills" }
+orcinus-forecast = { version = "0.1.0", path = "crates/orcinus-forecast" }
+orcinus-teach = { version = "0.1.0", path = "crates/orcinus-teach" }
 orcinus-mcp = { version = "0.1.0", path = "crates/orcinus-mcp" }
 orcinus-mcp-first = { version = "0.1.0", path = "crates/orcinus-mcp-first" }
 orcinus-search = { version = "0.1.0", path = "crates/orcinus-search" }

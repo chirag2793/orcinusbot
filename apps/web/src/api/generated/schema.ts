@@ -1092,7 +1092,7 @@ export interface components {
             ttl_secs?: number | null;
         };
         /** @enum {string} */
-        RoutineTriggerKind: "cron" | "webhook" | "manual";
+        RoutineTriggerKind: "cron" | "webhook" | "manual" | "event";
         RoutineView: {
             /** Format: uuid */
             id: string;
