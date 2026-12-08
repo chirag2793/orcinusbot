@@ -368,6 +368,8 @@ mod tests {
         }
     }
 
+    // Needs a local Docker daemon: present on the Linux CI runners, absent on hosted macOS.
+    #[cfg(target_os = "linux")]
     #[tokio::test]
     async fn container_driver_reports_not_found_and_disconnected_without_side_effects() {
         let driver = ContainerDriver::connect_local_defaults().unwrap();

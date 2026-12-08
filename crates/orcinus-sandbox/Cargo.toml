@@ -49,7 +49,10 @@ uuid.workspace = true
 zeroize.workspace = true
 
 [dev-dependencies]
-orcinus-guest.workspace = true
 proptest.workspace = true
 rcgen.workspace = true
 tempfile.workspace = true
+
+# The guest agent speaks over Unix domain sockets, so its end-to-end tests are Unix-only.
+[target.'cfg(unix)'.dev-dependencies]
+orcinus-guest.workspace = true

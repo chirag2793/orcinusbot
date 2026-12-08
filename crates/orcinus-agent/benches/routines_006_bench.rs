@@ -79,6 +79,7 @@ fn bench_memory_recall(c: &mut Criterion) {
 }
 
 fn wanted(name: &str) -> bool {
+    // nosemgrep: rust.lang.security.args.args -- benchmark name filters, not a security decision.
     let filters: Vec<String> = std::env::args()
         .skip(1)
         .filter(|a| !a.starts_with('-'))

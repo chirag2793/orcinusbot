@@ -11,7 +11,9 @@ use async_trait::async_trait;
 use orcinus_core::SandboxId;
 use tokio::sync::Mutex;
 
-use crate::driver::{DriverError, IsolationKind, SandboxDriver, SandboxSpec, validate_no_secret_env};
+use crate::driver::{
+    DriverError, IsolationKind, SandboxDriver, SandboxSpec, validate_no_secret_env,
+};
 use crate::protocol::{ExecResult, HealthResult, ProtocolErrorCode};
 
 const STUB_PNG_1X1: &[u8] = &[

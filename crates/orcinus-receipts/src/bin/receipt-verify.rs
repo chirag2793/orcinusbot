@@ -86,6 +86,7 @@ fn run(args: Vec<String>) -> Result<String, String> {
 }
 
 fn main() -> ExitCode {
+    // nosemgrep: rust.lang.security.args.args -- CLI file-path operands; argv[0] is unused.
     match run(env::args().collect()) {
         Ok(msg) => {
             println!("{msg}");
