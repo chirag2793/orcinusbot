@@ -11,8 +11,7 @@ use async_trait::async_trait;
 use orcinus_core::SandboxId;
 use tokio::sync::Mutex;
 
-use crate::container::ContainerDriver;
-use crate::driver::{DriverError, IsolationKind, SandboxDriver, SandboxSpec};
+use crate::driver::{DriverError, IsolationKind, SandboxDriver, SandboxSpec, validate_no_secret_env};
 use crate::protocol::{ExecResult, HealthResult, ProtocolErrorCode};
 
 const STUB_PNG_1X1: &[u8] = &[
@@ -146,7 +145,7 @@ impl<B: OsDriverBackend> SandboxDriver for ManagedDriverCore<B> {
         timeout_ms: u64,
         stdin: Option<Vec<u8>>,
     ) -> Result<ExecResult, DriverError> {
-        ContainerDriver::validate_no_secret_env(&env)?;
+        validate_no_secret_env(&env)?;
         self.ensure_running(sandbox_id).await?;
         self.backend
             .run_exec(

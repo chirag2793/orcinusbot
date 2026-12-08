@@ -122,6 +122,29 @@ impl DriverError {
     }
 }
 
+const FORBIDDEN_SECRET_ENV_PATTERNS: &[&str] = &[
+    "API_KEY",
+    "SECRET",
+    "TOKEN",
+    "PASSWORD",
+    "PRIVATE_KEY",
+    "CREDENTIAL",
+];
+
+/// Rejects sandbox env vars whose names look like secrets. Shared by every driver.
+pub fn validate_no_secret_env(env: &BTreeMap<String, String>) -> Result<(), DriverError> {
+    for key in env.keys() {
+        let upper = key.to_ascii_uppercase();
+        if FORBIDDEN_SECRET_ENV_PATTERNS
+            .iter()
+            .any(|pat| upper.contains(pat))
+        {
+            return Err(DriverError::SecretEnvRejected(key.clone()));
+        }
+    }
+    Ok(())
+}
+
 #[async_trait]
 pub trait SandboxDriver: Send + Sync {
     async fn create(&self, spec: SandboxSpec) -> Result<(), DriverError>;

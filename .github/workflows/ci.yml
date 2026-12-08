@@ -9,6 +9,12 @@ on:
 permissions:
   contents: read
   security-events: write
+  checks: write # rustsec/audit-check publishes a check run
+
+# Cancel superseded PR runs so stale jobs don't hold hosted runners.
+concurrency:
+  group: ci-${{ github.event.pull_request.number || github.ref }}
+  cancel-in-progress: ${{ github.event_name == 'pull_request' }}
 
 env:
   CARGO_TERM_COLOR: always
@@ -20,9 +26,7 @@ env:
 jobs:
   lint-and-editions:
     name: Format, Clippy, Edition Lint & Both Editions (Linux)
-    runs-on:
-      - self-hosted
-      - rust
+    runs-on: ubuntu-24.04
     steps:
       - uses: actions/checkout@v4
         with:
@@ -66,9 +70,7 @@ jobs:
 
   portable-matrix:
     name: Portable Crates (rust)
-    runs-on:
-      - self-hosted
-      - rust
+    runs-on: ubuntu-24.04
     steps:
       - uses: actions/checkout@v4
       - uses: dtolnay/rust-toolchain@master
@@ -81,7 +83,7 @@ jobs:
           cargo check --locked -p orcinus-core -p orcinus-llm -p orcinus-agent -p orcinus-store -p orcinus-store-pg -p orcinus-store-sqlite -p orcinus-vault -p orcinus-approvals -p orcinus-tools -p orcinus-scheduler -p orcinus-receipts -p orcinus-memory -p orcinus-skills -p orcinus-forecast -p orcinus-teach -p orcinus-mcp -p orcinus-mcp-first -p orcinus-search -p orcinus-mcp-kit
           cargo test --locked -p orcinus-core -p orcinus-llm -p orcinus-store -p orcinus-approvals -p orcinus-tools -p orcinus-scheduler -p orcinus-receipts -p orcinus-memory -p orcinus-skills -p orcinus-forecast -p orcinus-teach -p orcinus-mcp -p orcinus-mcp-first -p orcinus-search -p orcinus-mcp-kit
 
-  # 007 T043: hosted runners, because the self-hosted pool is Linux only.
+  # 007 T043: cross-platform suites on GitHub-hosted runners.
   desktop-007-cross-platform:
     name: 007 Portable Suites (${{ matrix.os }})
     strategy:
@@ -100,9 +102,7 @@ jobs:
 
   test-workspace:
     name: Workspace Tests
-    runs-on:
-      - self-hosted
-      - rust
+    runs-on: ubuntu-24.04
     steps:
       - uses: actions/checkout@v4
       - name: Free runner disk space
@@ -143,12 +143,12 @@ jobs:
   fuzz-smoke:
     name: Fuzz Smoke (${{ matrix.crate }})
     if: github.event_name == 'pull_request'
-    runs-on:
-      - self-hosted
-      - rust
+    runs-on: ubuntu-24.04
     timeout-minutes: 15
     strategy:
       fail-fast: false
+      # Keep the 9-target smoke matrix to 5 hosted runners at a time.
+      max-parallel: 5
       matrix:
         include:
           - crate: orcinus-sandbox
@@ -188,14 +188,12 @@ jobs:
           for t in ${{ matrix.targets }}; do
             # cargo-fuzz has no --manifest-path; --fuzz-dir selects the crate. --target is explicit
             # because prebuilt cargo-fuzz binaries default to their own (musl) triple.
-            cargo fuzz run --fuzz-dir "$FDIR" --target x86_64-unknown-linux-gnu "$t" -- -max_total_time=30 || exit 1
+            cargo +nightly fuzz run --fuzz-dir "$FDIR" --target x86_64-unknown-linux-gnu "$t" -- -max_total_time=30 || exit 1
           done
 
   flaky-quarantine:
     name: Flaky Quarantine Monitor (non-blocking until 3-day SLA expiry)
-    runs-on:
-      - self-hosted
-      - rust
+    runs-on: ubuntu-24.04
     steps:
       - uses: actions/checkout@v4
       - uses: dtolnay/rust-toolchain@master
@@ -216,9 +214,7 @@ jobs:
 
   supply-chain:
     name: Supply Chain (cargo-deny, cargo-audit, Trivy)
-    runs-on:
-      - self-hosted
-      - rust
+    runs-on: ubuntu-24.04
     steps:
       - uses: actions/checkout@v4
       - uses: dtolnay/rust-toolchain@master
@@ -240,9 +236,7 @@ jobs:
 
   sast-and-secrets:
     name: SAST (Semgrep) & Secret Scan (Gitleaks)
-    runs-on:
-      - self-hosted
-      - rust
+    runs-on: ubuntu-24.04
     steps:
       - uses: actions/checkout@v4
         with:
@@ -267,9 +261,7 @@ jobs:
   signed-commits:
     name: Verify Signed Commits
     if: github.event_name == 'pull_request'
-    runs-on:
-      - self-hosted
-      - rust
+    runs-on: ubuntu-24.04
     steps:
       - uses: actions/checkout@v4
         with:
@@ -294,9 +286,7 @@ jobs:
 
   web-ci:
     name: Web CI (Typecheck, Lint, Format, OpenAPI Drift, Supply Chain, Coverage & Bench)
-    runs-on:
-      - self-hosted
-      - rust
+    runs-on: ubuntu-24.04
     steps:
       - uses: actions/checkout@v4
       - uses: actions/setup-node@v4
@@ -331,9 +321,7 @@ jobs:
   web-e2e:
     name: Web E2E Matrix (Chromium, Firefox, WebKit) & Lighthouse CI
     needs: [web-ci]
-    runs-on:
-      - self-hosted
-      - rust
+    runs-on: ubuntu-24.04
     timeout-minutes: 30
     steps:
       - uses: actions/checkout@v4

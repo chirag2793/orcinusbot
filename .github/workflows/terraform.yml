@@ -17,9 +17,7 @@ permissions:
 jobs:
   validate:
     name: fmt, validate, tflint, checkov & isolation
-    runs-on:
-      - self-hosted
-      - rust
+    runs-on: ubuntu-24.04
     steps:
       - uses: actions/checkout@v4
       - uses: hashicorp/setup-terraform@v3

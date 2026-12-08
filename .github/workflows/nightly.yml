@@ -15,9 +15,7 @@ permissions:
 jobs:
   coverage-and-mutation:
     name: Coverage (>=85% / >=95% security) & Mutation (>=80%)
-    runs-on:
-      - self-hosted
-      - rust
+    runs-on: ubuntu-24.04
     steps:
       - uses: actions/checkout@v4
       - uses: dtolnay/rust-toolchain@master
@@ -85,9 +83,7 @@ jobs:
 
   nightly-fuzz:
     name: Extended Fuzz (1h budget)
-    runs-on:
-      - self-hosted
-      - rust
+    runs-on: ubuntu-24.04
     steps:
       - uses: actions/checkout@v4
       - uses: dtolnay/rust-toolchain@nightly
@@ -95,16 +91,14 @@ jobs:
         run: cargo install --locked cargo-fuzz
       - name: Run nightly fuzz targets (001)
         run: |
-          cargo fuzz run --fuzz-dir crates/orcinus-sandbox/fuzz --target x86_64-unknown-linux-gnu frame_decoder -- -max_total_time=900
-          cargo fuzz run --fuzz-dir crates/orcinus-sandbox/fuzz --target x86_64-unknown-linux-gnu path_confine -- -max_total_time=900
-          cargo fuzz run --fuzz-dir crates/orcinus-sandbox/fuzz --target x86_64-unknown-linux-gnu telemetry_ingest -- -max_total_time=900
-          cargo fuzz run --fuzz-dir crates/orcinus-core/fuzz --target x86_64-unknown-linux-gnu region_parse -- -max_total_time=900
+          cargo +nightly fuzz run --fuzz-dir crates/orcinus-sandbox/fuzz --target x86_64-unknown-linux-gnu frame_decoder -- -max_total_time=900
+          cargo +nightly fuzz run --fuzz-dir crates/orcinus-sandbox/fuzz --target x86_64-unknown-linux-gnu path_confine -- -max_total_time=900
+          cargo +nightly fuzz run --fuzz-dir crates/orcinus-sandbox/fuzz --target x86_64-unknown-linux-gnu telemetry_ingest -- -max_total_time=900
+          cargo +nightly fuzz run --fuzz-dir crates/orcinus-core/fuzz --target x86_64-unknown-linux-gnu region_parse -- -max_total_time=900
 
   soak-and-chaos-002:
     name: 002 Soak (50 concurrent runs, 1h) & Chaos Kill-Worker (10k runs) [@chirag2793]
-    runs-on:
-      - self-hosted
-      - rust
+    runs-on: ubuntu-24.04
     steps:
       - uses: actions/checkout@v4
       - uses: dtolnay/rust-toolchain@master
@@ -117,9 +111,7 @@ jobs:
 
   fuzz-002:
     name: 002 Parser & Bridge Extended Fuzz (1h budget) [@chirag2793]
-    runs-on:
-      - self-hosted
-      - rust
+    runs-on: ubuntu-24.04
     steps:
       - uses: actions/checkout@v4
       - uses: dtolnay/rust-toolchain@nightly
@@ -128,20 +120,18 @@ jobs:
           cargo install --locked cargo-fuzz || true
           if command -v cargo-fuzz >/dev/null 2>&1; then
             for t in sse_anthropic sse_openai sse_gemini sse_deepseek; do
-              cargo fuzz run --fuzz-dir crates/orcinus-llm/fuzz --target x86_64-unknown-linux-gnu "$t" -- -max_total_time=540
+              cargo +nightly fuzz run --fuzz-dir crates/orcinus-llm/fuzz --target x86_64-unknown-linux-gnu "$t" -- -max_total_time=540
             done
-            cargo fuzz run --fuzz-dir crates/orcinus-agent/fuzz --target x86_64-unknown-linux-gnu ws_frame -- -max_total_time=540
+            cargo +nightly fuzz run --fuzz-dir crates/orcinus-agent/fuzz --target x86_64-unknown-linux-gnu ws_frame -- -max_total_time=540
             for t in cdp_msg element_ref; do
-              cargo fuzz run --fuzz-dir crates/orcinus-sandbox/fuzz --target x86_64-unknown-linux-gnu "$t" -- -max_total_time=450
+              cargo +nightly fuzz run --fuzz-dir crates/orcinus-sandbox/fuzz --target x86_64-unknown-linux-gnu "$t" -- -max_total_time=450
             done
           fi
 
   deferred-002-tracks:
     name: 002 Deferred Tracks (budget-capped weekly live E2E & R6 vision eval stub) [@chirag2793]
     if: github.event.schedule == '0 2 * * 1' || github.event_name == 'workflow_dispatch'
-    runs-on:
-      - self-hosted
-      - rust
+    runs-on: ubuntu-24.04
     steps:
       - uses: actions/checkout@v4
       - name: Budget-capped weekly live E2E & vision placeholder
@@ -151,9 +141,7 @@ jobs:
 
   fuzz-003:
     name: 003 Vault, Policy, Tokenization & Origin Extended Fuzz (1h budget) [@chirag2793]
-    runs-on:
-      - self-hosted
-      - rust
+    runs-on: ubuntu-24.04
     steps:
       - uses: actions/checkout@v4
       - uses: dtolnay/rust-toolchain@nightly
@@ -161,17 +149,15 @@ jobs:
         run: |
           cargo install --locked cargo-fuzz || true
           if command -v cargo-fuzz >/dev/null 2>&1; then
-            cargo fuzz run --fuzz-dir crates/orcinus-core/fuzz --target x86_64-unknown-linux-gnu origin_match -- -max_total_time=900
-            cargo fuzz run --fuzz-dir crates/orcinus-tools/fuzz --target x86_64-unknown-linux-gnu pii_detect -- -max_total_time=900
-            cargo fuzz run --fuzz-dir crates/orcinus-approvals/fuzz --target x86_64-unknown-linux-gnu policy_rule -- -max_total_time=900
-            cargo fuzz run --fuzz-dir crates/orcinus-approvals/fuzz --target x86_64-unknown-linux-gnu approval_env -- -max_total_time=900
+            cargo +nightly fuzz run --fuzz-dir crates/orcinus-core/fuzz --target x86_64-unknown-linux-gnu origin_match -- -max_total_time=900
+            cargo +nightly fuzz run --fuzz-dir crates/orcinus-tools/fuzz --target x86_64-unknown-linux-gnu pii_detect -- -max_total_time=900
+            cargo +nightly fuzz run --fuzz-dir crates/orcinus-approvals/fuzz --target x86_64-unknown-linux-gnu policy_rule -- -max_total_time=900
+            cargo +nightly fuzz run --fuzz-dir crates/orcinus-approvals/fuzz --target x86_64-unknown-linux-gnu approval_env -- -max_total_time=900
           fi
 
   erasure-and-soak-003:
     name: 003 Erasure Crash Matrix, KMS Faults, Reaper Idempotency & Tombstone Replay [@chirag2793]
-    runs-on:
-      - self-hosted
-      - rust
+    runs-on: ubuntu-24.04
     steps:
       - uses: actions/checkout@v4
       - uses: dtolnay/rust-toolchain@master
@@ -187,9 +173,7 @@ jobs:
   deferred-003-tracks:
     name: 003 Deferred Tracks (External Crypto Review & GDPR DSAR Counsel Audit) [@chirag2793]
     if: github.event.schedule == '0 2 * * 1' || github.event_name == 'workflow_dispatch'
-    runs-on:
-      - self-hosted
-      - rust
+    runs-on: ubuntu-24.04
     steps:
       - uses: actions/checkout@v4
       - name: External crypto review and GDPR DSAR audit stubs
@@ -199,9 +183,7 @@ jobs:
 
   nightly-stress-and-tsan:
     name: Audit Concurrency Stress & Infra Isolation
-    runs-on:
-      - self-hosted
-      - rust
+    runs-on: ubuntu-24.04
     steps:
       - uses: actions/checkout@v4
       - uses: dtolnay/rust-toolchain@master
@@ -214,9 +196,7 @@ jobs:
 
   web-nightly-soak-and-a11y:
     name: 004 Web Playwright Matrix, Visual/A11y Sweep, WS Chaos, Extended Fuzz & Stryker Mutation [@chirag2793]
-    runs-on:
-      - self-hosted
-      - rust
+    runs-on: ubuntu-24.04
     timeout-minutes: 60
     steps:
       - uses: actions/checkout@v4
@@ -255,9 +235,7 @@ jobs:
   web-deferred-tracks:
     name: 004 Deferred Tracks (External WCAG 2.2 AA Audit & Localisation QA) [@chirag2793]
     if: github.event.schedule == '0 2 * * 1' || github.event_name == 'workflow_dispatch'
-    runs-on:
-      - self-hosted
-      - rust
+    runs-on: ubuntu-24.04
     steps:
       - uses: actions/checkout@v4
       - name: External WCAG 2.2 AA audit & localisation QA stubs (T037)
@@ -267,9 +245,7 @@ jobs:
 
   fuzz-005:
     name: 005 Connector, Manifest, OAuth, Tool-Desc & MCP Extended Fuzz (1h budget) [@chirag2793]
-    runs-on:
-      - self-hosted
-      - rust
+    runs-on: ubuntu-24.04
     steps:
       - uses: actions/checkout@v4
       - uses: dtolnay/rust-toolchain@nightly
@@ -278,7 +254,7 @@ jobs:
           cargo install --locked cargo-fuzz || true
           if command -v cargo-fuzz >/dev/null 2>&1; then
             for t in manifest_parse oauth_redirect tool_desc mcp_message; do
-              cargo fuzz run --fuzz-dir crates/orcinus-mcp/fuzz --target x86_64-unknown-linux-gnu "$t" -- -max_total_time=900
+              cargo +nightly fuzz run --fuzz-dir crates/orcinus-mcp/fuzz --target x86_64-unknown-linux-gnu "$t" -- -max_total_time=900
             done
           fi
       - name: Run 005 extended corpus mutation harness
@@ -292,9 +268,7 @@ jobs:
 
   nightly-005-connectors:
     name: 005 Weekly Live-Sandbox Contract Stub, Schema Drift & Trust-Root Revocation Drill [@chirag2793]
-    runs-on:
-      - self-hosted
-      - rust
+    runs-on: ubuntu-24.04
     steps:
       - uses: actions/checkout@v4
       - uses: dtolnay/rust-toolchain@master
@@ -312,9 +286,7 @@ jobs:
   deferred-005-tracks:
     name: 005 Deferred Tracks (OAuth Provider Verification & Public Marketplace Abuse Red-Team) [@chirag2793]
     if: github.event.schedule == '0 2 * * 1' || github.event_name == 'workflow_dispatch'
-    runs-on:
-      - self-hosted
-      - rust
+    runs-on: ubuntu-24.04
     steps:
       - uses: actions/checkout@v4
       - name: OAuth provider app verification & marketplace abuse red-team stubs (T035)
@@ -324,9 +296,7 @@ jobs:
 
   fuzz-006:
     name: 006 Scheduler, Skills, Receipts, Events & Teach Extended Fuzz (1h budget) [@chirag2793]
-    runs-on:
-      - self-hosted
-      - rust
+    runs-on: ubuntu-24.04
     steps:
       - uses: actions/checkout@v4
       - uses: dtolnay/rust-toolchain@nightly
@@ -335,7 +305,7 @@ jobs:
           cargo install --locked cargo-fuzz || true
           if command -v cargo-fuzz >/dev/null 2>&1; then
             for t in webhook_payload cron_expr skill_bundle receipt_json app_event teach_recording; do
-              cargo fuzz run --fuzz-dir crates/orcinus-scheduler/fuzz --target x86_64-unknown-linux-gnu "$t" -- -max_total_time=600
+              cargo +nightly fuzz run --fuzz-dir crates/orcinus-scheduler/fuzz --target x86_64-unknown-linux-gnu "$t" -- -max_total_time=600
             done
           fi
       - name: Run fuzz_006 extended iterations
@@ -349,9 +319,7 @@ jobs:
 
   nightly-006-routines:
     name: 006 Stress (10k fires x 8 workers), DST, 7-Day Soak & Failure Injection [@chirag2793]
-    runs-on:
-      - self-hosted
-      - rust
+    runs-on: ubuntu-24.04
     steps:
       - uses: actions/checkout@v4
       - uses: dtolnay/rust-toolchain@master
@@ -370,9 +338,7 @@ jobs:
   deferred-006-tracks:
     name: 006 Deferred Tracks (30-Day Routine Trial & External Cosign Verifier Interop) [@chirag2793]
     if: github.event.schedule == '0 2 * * 1' || github.event_name == 'workflow_dispatch'
-    runs-on:
-      - self-hosted
-      - rust
+    runs-on: ubuntu-24.04
     steps:
       - uses: actions/checkout@v4
       - name: 30-day reliability trial & cosign interoperability stubs (T032)
@@ -382,9 +348,7 @@ jobs:
 
   fuzz-007:
     name: 007 Desktop, Guest Catalog, Importer & IPC Extended Fuzz (1h budget) [@chirag2793]
-    runs-on:
-      - self-hosted
-      - rust
+    runs-on: ubuntu-24.04
     steps:
       - uses: actions/checkout@v4
       - uses: dtolnay/rust-toolchain@nightly
@@ -393,7 +357,7 @@ jobs:
           cargo install --locked cargo-fuzz || true
           if command -v cargo-fuzz >/dev/null 2>&1; then
             for t in update_manifest guest_catalog import_cli ipc_message; do
-              cargo fuzz run --fuzz-dir apps/desktop/fuzz --target x86_64-unknown-linux-gnu "$t" -- -max_total_time=900
+              cargo +nightly fuzz run --fuzz-dir apps/desktop/fuzz --target x86_64-unknown-linux-gnu "$t" -- -max_total_time=900
             done
           fi
       - name: Run fuzz_007 extended iterations
@@ -407,9 +371,7 @@ jobs:
 
   nightly-007-desktop:
     name: 007 Desktop Drivers, STT, Importer, Redactor, Rollback & Leak Canaries [@chirag2793]
-    runs-on:
-      - self-hosted
-      - rust
+    runs-on: ubuntu-24.04
     steps:
       - uses: actions/checkout@v4
       - uses: dtolnay/rust-toolchain@master
@@ -428,9 +390,7 @@ jobs:
   deferred-007-tracks:
     name: 007 Deferred Tracks (20-Run Clean-VM Time-to-Bot, Azure/Apple Live Signing & 3-Nightly Gate) [@chirag2793]
     if: github.event.schedule == '0 2 * * 1' || github.event_name == 'workflow_dispatch'
-    runs-on:
-      - self-hosted
-      - rust
+    runs-on: ubuntu-24.04
     steps:
       - uses: actions/checkout@v4
       - name: Clean-VM installer timing, live HSM/notarization & nightly streak gate (T015, T042, T048)
@@ -446,9 +406,7 @@ jobs:
     name: Notify Owner on Nightly Failure (@chirag2793)
     needs: [coverage-and-mutation, nightly-fuzz, soak-and-chaos-002, fuzz-002, fuzz-003, erasure-and-soak-003, fuzz-005, nightly-005-connectors, fuzz-006, nightly-006-routines, fuzz-007, nightly-007-desktop, nightly-stress-and-tsan, web-nightly-soak-and-a11y]
     if: failure()
-    runs-on:
-      - self-hosted
-      - rust
+    runs-on: ubuntu-24.04
     steps:
       - name: Open nightly failure issue
         uses: actions/github-script@v7
