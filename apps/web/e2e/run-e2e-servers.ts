@@ -153,6 +153,8 @@ interface ServerState {
   chatSessions: Map<string, SessionRecord>;
   messagesBySession: Map<string, MessageView[]>;
   runs: Map<string, RunRecord>;
+  /** Background tasks by run id, with the conversation that started each. */
+  tasks: Map<string, { sessionId: string; title: string; instructions: string }>;
   runTimers: Map<string, ActiveRunTimers>;
   wsReplayBySession: Map<string, WsServerFrame[]>;
   wsSeqBySession: Map<string, number>;
@@ -395,6 +397,7 @@ function createInitialState(overrides?: {
     chatSessions,
     messagesBySession,
     runs: new Map(),
+    tasks: new Map(),
     runTimers: new Map(),
     wsReplayBySession: new Map(),
     wsSeqBySession: new Map(),
@@ -795,6 +798,16 @@ function startSimulatedRun(
   state.runs.set(runId, run);
 
   const lower = userContent.toLowerCase();
+  if (lower.includes("in the background")) {
+    // A task that stays running until someone cancels it.
+    const taskRunId = randomUUID();
+    state.runs.set(taskRunId, { ...run, id: taskRunId, session_id: randomUUID() });
+    state.tasks.set(taskRunId, {
+      sessionId: session.id,
+      title: "Check container updates",
+      instructions: "Look for newer images of the watched containers.",
+    });
+  }
   const isSlow = lower.includes("slow") || lower.includes("stream") || lower.includes("long");
   const hasXss = lower.includes("xss");
   const hasTaint = hasXss || lower.includes("taint");
@@ -1038,6 +1051,54 @@ async function handleApiRequest(
     sendJson(res, 200, { status: "ok", edition: state.edition });
     return true;
   }
+  const taskList = /^\/v1\/sessions\/([^/]+)\/(tasks|runs)$/.exec(pathname);
+  const runActivity = /^\/v1\/runs\/([^/]+)\/activity$/.exec(pathname);
+  if (method === "GET" && (taskList || runActivity)) {
+    if (!getSessionFromRequest(req)) {
+      sendError(res, 401, "unauthorized", "UNAUTHORIZED");
+      return true;
+    }
+    if (taskList) {
+      const found = [...state.tasks].filter(
+        ([, task]) => taskList[2] === "tasks" && task.sessionId === taskList[1],
+      );
+      sendJson(
+        res,
+        200,
+        found.map(([runId, task]) => {
+          const run = state.runs.get(runId);
+          return {
+            run_id: runId,
+            title: task.title,
+            instructions: task.instructions,
+            state: run?.state ?? "failed",
+            tainted: false,
+            created_at: run?.created_at ?? nowIso(),
+            finished_at: run?.finished_at ?? null,
+          };
+        }),
+      );
+      return true;
+    }
+    const run = state.runs.get(runActivity?.[1] ?? "");
+    if (!run) {
+      sendError(res, 404, "run not found", "NOT_FOUND");
+      return true;
+    }
+    sendJson(res, 200, {
+      run_id: run.id,
+      state: run.state,
+      tainted: false,
+      created_at: run.created_at,
+      steps: [
+        { kind: "note", text: "Found the compose file." },
+        { kind: "tool", call_id: "e2e-1", tool: "read_file", status: "completed" },
+      ],
+      reply: null,
+    });
+    return true;
+  }
+
   if (method === "GET" && pathname === "/v1/openapi.json") {
     writeSecurityHeaders(res);
     res.setHeader("Content-Type", "application/json; charset=utf-8");

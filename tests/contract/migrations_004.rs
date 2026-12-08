@@ -1,8 +1,7 @@
 //! Contract verification for Spec 004 (`004-web-ui`).
 //!
-//! Per `specs/004-web-ui/data-model.md`, Web UI introduces zero new relational tables.
-//! This suite verifies that existing immutable schema fixtures (`v001`, `v002`, `v003`)
-//! remain unchanged and no unversioned 004 DDL is required.
+//! The web UI added no tables until background tasks (US11), which own the single `v004`
+//! migration. This suite verifies the data model says so and that older fixtures remain.
 
 use std::fs;
 use std::path::PathBuf;
@@ -15,17 +14,17 @@ fn repo_root() -> PathBuf {
 }
 
 #[test]
-fn web_ui_adds_no_relational_migrations_and_fixtures_remain_immutable() {
+fn web_ui_owns_only_the_background_task_table_and_fixtures_remain_immutable() {
     let root = repo_root();
     let data_model = fs::read_to_string(root.join("specs/004-web-ui/data-model.md"))
         .expect("read data-model.md");
     assert!(
-        data_model.contains("No new relational tables"),
-        "004 data-model.md unexpectedly specifies relational tables"
+        data_model.contains("One relational table: `background_tasks`"),
+        "004 data-model.md unexpectedly specifies other tables"
     );
 
     let schema_dir = root.join("tests/fixtures/schema");
-    for version in ["v001", "v002", "v003"] {
+    for version in ["v001", "v002", "v003", "v004"] {
         for dialect in ["pg", "sqlite"] {
             let path = schema_dir.join(format!("{version}_{dialect}.sql"));
             assert!(
@@ -35,11 +34,9 @@ fn web_ui_adds_no_relational_migrations_and_fixtures_remain_immutable() {
             );
         }
     }
-
-    let v004_pg = schema_dir.join("v004_pg.sql");
-    let v004_sqlite = schema_dir.join("v004_sqlite.sql");
-    assert!(
-        !v004_pg.exists() && !v004_sqlite.exists(),
-        "004-web-ui must not introduce v004 schema fixtures"
-    );
+    for dialect in ["pg", "sqlite"] {
+        let sql = fs::read_to_string(schema_dir.join(format!("v004_{dialect}.sql")))
+            .expect("read v004 fixture");
+        assert_eq!(sql.matches("CREATE TABLE").count(), 1);
+    }
 }

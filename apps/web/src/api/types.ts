@@ -27,6 +27,9 @@ export type PostMessageResp = Schemas["PostMessageResp"];
 
 export type RunState = Schemas["RunState"];
 export type RunRecord = Schemas["RunRecord"];
+export type ActivityStep = Schemas["ActivityStep"];
+export type RunActivity = Schemas["RunActivity"];
+export type BackgroundTask = Schemas["BackgroundTask"];
 
 export type ApprovalView = Schemas["ApprovalView"];
 export type DecideApprovalReq = Schemas["DecideApprovalReq"];

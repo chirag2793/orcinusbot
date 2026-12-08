@@ -17,6 +17,7 @@ use crate::agent_loop::{ToolExecutor, ToolOutput};
 use crate::api::GovernanceHandles;
 use crate::checkpoint::StepResult;
 use crate::error::AgentError;
+use crate::tasks::{BAD_REQUEST, STARTED, TOO_MANY};
 
 pub(crate) const REMEMBER_TOOL: &str = "memory_remember";
 const RECALL_TOP_K: usize = 5;
@@ -159,6 +160,60 @@ pub(crate) async fn prepare(
     })
 }
 
+/// Whether a conversation holds anything untrusted. Earlier runs' content is still in front
+/// of the model, so a new run is not clean just because it has read nothing yet.
+async fn session_tainted(scope: &dyn OrgScope, session_id: Uuid) -> Result<bool, AgentError> {
+    let mut after = 0u64;
+    loop {
+        let page = scope
+            .messages()
+            .list_paginated(session_id, after, 200)
+            .await?;
+        let Some(last) = page.last() else {
+            return Ok(false);
+        };
+        after = last.seq;
+        for message in page.iter().filter(|m| m.tainted) {
+            // Our own tools' fixed replies carry nothing untrusted.
+            let plain = scope.unseal_interim(&message.content_enc)?;
+            let own = message.role == MessageRole::Tool
+                && [SAVED, SAVED_PENDING, STARTED, TOO_MANY, BAD_REQUEST]
+                    .iter()
+                    .any(|reply| reply.as_bytes() == plain.as_slice());
+            if !own {
+                return Ok(true);
+            }
+        }
+    }
+}
+
+/// Whether anything untrusted has reached this run so far.
+pub(crate) async fn conversation_tainted(
+    scope: &dyn OrgScope,
+    run_id: Uuid,
+) -> Result<bool, AgentError> {
+    let run = scope
+        .runs()
+        .get(run_id)
+        .await?
+        .ok_or(AgentError::RunNotFound(run_id))?;
+    if run.tainted || session_tainted(scope, run.session_id).await? {
+        return Ok(true);
+    }
+    for step in scope.steps().list_steps(run_id).await? {
+        let Some(sealed) = step.result_enc else {
+            continue;
+        };
+        let plain = scope.unseal_interim(&sealed)?;
+        let tainted =
+            serde_json::from_slice::<StepResult>(&plain).map_or(true, |result| result.tainted);
+        if tainted {
+            return Ok(true);
+        }
+    }
+    Ok(false)
+}
+
 /// Adds `memory_remember` to a run's tools.
 pub(crate) struct MemoryTools {
     pub inner: Arc<dyn ToolExecutor>,
@@ -171,61 +226,6 @@ pub(crate) struct MemoryTools {
 }
 
 impl MemoryTools {
-    /// Whether the conversation holds anything untrusted. Earlier runs' content is still in
-    /// front of the model, so a new run is not clean just because it has read nothing yet.
-    async fn session_tainted(
-        &self,
-        scope: &dyn OrgScope,
-        session_id: Uuid,
-    ) -> Result<bool, AgentError> {
-        let mut after = 0u64;
-        loop {
-            let page = scope
-                .messages()
-                .list_paginated(session_id, after, 200)
-                .await?;
-            let Some(last) = page.last() else {
-                return Ok(false);
-            };
-            after = last.seq;
-            for message in page.iter().filter(|m| m.tainted) {
-                // This tool's own fixed replies carry nothing untrusted.
-                let plain = scope.unseal_interim(&message.content_enc)?;
-                let own = message.role == MessageRole::Tool
-                    && [SAVED, SAVED_PENDING]
-                        .iter()
-                        .any(|reply| reply.as_bytes() == plain.as_slice());
-                if !own {
-                    return Ok(true);
-                }
-            }
-        }
-    }
-
-    /// Whether anything untrusted has reached this run so far.
-    async fn tainted(&self, scope: &dyn OrgScope) -> Result<bool, AgentError> {
-        let run = scope
-            .runs()
-            .get(self.run_id)
-            .await?
-            .ok_or(AgentError::RunNotFound(self.run_id))?;
-        if run.tainted || self.session_tainted(scope, run.session_id).await? {
-            return Ok(true);
-        }
-        for step in scope.steps().list_steps(self.run_id).await? {
-            let Some(sealed) = step.result_enc else {
-                continue;
-            };
-            let plain = scope.unseal_interim(&sealed)?;
-            let tainted =
-                serde_json::from_slice::<StepResult>(&plain).map_or(true, |result| result.tainted);
-            if tainted {
-                return Ok(true);
-            }
-        }
-        Ok(false)
-    }
-
     async fn remember(&self, call: &ToolCall) -> Result<ToolOutput, AgentError> {
         let fact = serde_json::from_str::<serde_json::Value>(&call.arguments_json)
             .ok()
@@ -233,7 +233,7 @@ impl MemoryTools {
             .filter(|f| !f.is_empty())
             .ok_or_else(|| AgentError::ToolFailed("memory_remember needs `fact` text".into()))?;
         let scope = self.store.scope(self.org_id).await?;
-        let tainted = self.tainted(scope.as_ref()).await?;
+        let tainted = conversation_tainted(scope.as_ref(), self.run_id).await?;
         let source = if tainted {
             ExtractionSource::UntrustedToolOutput
         } else {

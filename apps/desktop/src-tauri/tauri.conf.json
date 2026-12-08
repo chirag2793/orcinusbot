@@ -1,0 +1,39 @@
+{
+  "$schema": "https://schema.tauri.app/config/2",
+  "productName": "Orcinus",
+  "version": "0.1.0",
+  "identifier": "io.orcinus.desktop",
+  "build": {
+    "frontendDist": "../dist"
+  },
+  "app": {
+    "withGlobalTauri": false,
+    "security": {
+      "csp": "default-src 'self'; connect-src 'self' ipc: http://ipc.localhost https://ipc.localhost; script-src 'self'; style-src 'self'; object-src 'none'",
+      "capabilities": ["default"]
+    },
+    "windows": [
+      {
+        "title": "Orcinus",
+        "width": 1100,
+        "height": 760,
+        "resizable": true
+      }
+    ]
+  },
+  "bundle": {
+    "active": true,
+    "targets": ["nsis", "msi", "dmg", "deb"],
+    "windows": {
+      "signCommand": "scripts/codesign-windows.sh %1"
+    }
+  },
+  "plugins": {
+    "updater": {
+      "endpoints": [
+        "https://releases.orcinus.io/{{target}}/{{arch}}/{{current_version}}"
+      ],
+      "pubkey": "RWQc5dW3N2x2l7sJQv6h4m9s2V2lZ2x4m5K8w7Y9B4N2P6Q3R8S"
+    }
+  }
+}

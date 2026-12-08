@@ -1,6 +1,8 @@
 import type {
   AcquireLeaseReq,
   ApprovalView,
+  BackgroundTask,
+  RunActivity,
   BotRecord,
   ConnectorGrantView,
   ConnectorListingView,
@@ -356,6 +358,18 @@ export class OrcinusApiClient {
       `/v1/sessions/${encodeSegment(sessionId)}/messages`,
       { body: req },
     );
+  }
+
+  listSessionTasks(sessionId: string): Promise<BackgroundTask[]> {
+    return this.request<BackgroundTask[]>("GET", `/v1/sessions/${encodeSegment(sessionId)}/tasks`);
+  }
+
+  listSessionRuns(sessionId: string): Promise<RunActivity[]> {
+    return this.request<RunActivity[]>("GET", `/v1/sessions/${encodeSegment(sessionId)}/runs`);
+  }
+
+  getRunActivity(runId: string): Promise<RunActivity> {
+    return this.request<RunActivity>("GET", `/v1/runs/${encodeSegment(runId)}/activity`);
   }
 
   getRun(runId: string): Promise<RunRecord> {

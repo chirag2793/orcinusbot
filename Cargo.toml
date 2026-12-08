@@ -22,10 +22,14 @@ members = [
     "crates/orcinus-mcp-first",
     "crates/orcinus-search",
     "crates/orcinus-mcp-kit",
+    "crates/orcinus-stt",
+    "crates/orcinus-import",
+    "crates/orcinus-redactor",
     "bins/server-hosted",
     "bins/server-local",
     "bins/worker",
     "bins/sandboxd-host",
+    "apps/desktop/src-tauri",
     "tests",
 ]
 
@@ -126,3 +130,7 @@ orcinus-mcp = { version = "0.1.0", path = "crates/orcinus-mcp" }
 orcinus-mcp-first = { version = "0.1.0", path = "crates/orcinus-mcp-first" }
 orcinus-search = { version = "0.1.0", path = "crates/orcinus-search" }
 orcinus-mcp-kit = { version = "0.1.0", path = "crates/orcinus-mcp-kit" }
+orcinus-stt = { version = "0.1.0", path = "crates/orcinus-stt" }
+orcinus-import = { version = "0.1.0", path = "crates/orcinus-import" }
+orcinus-redactor = { version = "0.1.0", path = "crates/orcinus-redactor" }
+orcinus-desktop = { version = "0.1.0", path = "apps/desktop/src-tauri" }

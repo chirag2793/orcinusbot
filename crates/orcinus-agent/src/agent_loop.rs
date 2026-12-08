@@ -722,7 +722,10 @@ pub async fn execute_or_resume_run_governed(
                         tool_name: tc.name.clone(),
                         // Remembering writes only the bot's own memory, where anything
                         // untrusted waits for the owner.
-                        risk_class: (tc.name == crate::automation::run_context::REMEMBER_TOOL)
+                        // Starting a task changes nothing outside; its own steps are
+                        // checked like any other.
+                        risk_class: (tc.name == crate::automation::run_context::REMEMBER_TOOL
+                            || tc.name == crate::tasks::START_TASK_TOOL)
                             .then_some(RiskClass::Read),
                         origin: origin.clone(),
                         tainted: run_tainted,
@@ -778,6 +781,8 @@ pub async fn execute_or_resume_run_governed(
                 }
             }
 
+            // Shown in the trace: what the model asked for, before private values go back in.
+            let args_shown = redact_tool_args(&tc.arguments_json);
             if let (Some(vault), Some(dec)) = (gov.vault.as_deref(), approved_decision.as_ref()) {
                 tc.arguments_json = rehydrate_text(scope, vault, run_id, &tc.arguments_json, dec)
                     .await
@@ -818,7 +823,7 @@ pub async fn execute_or_resume_run_governed(
                     run_id,
                     call_id: tc.id.clone(),
                     tool: tc.name.clone(),
-                    args_redacted: redact_tool_args(&tc.arguments_json),
+                    args_redacted: args_shown,
                 },
             );
 

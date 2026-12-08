@@ -64,6 +64,12 @@ The containers have no network. There is no screen or browser yet. Files are in 
 
 Container isolation is meant for your own use, not for untrusted users.
 
+## Background tasks
+
+A bot can hand longer work to a background task. The chat shows how many are running; open one to
+see its steps or cancel it. The result is posted into the conversation. Up to three run at once per
+conversation. Cancelling a reply does not cancel tasks it already started.
+
 ## Web search
 
 Bots are offered `web_search`, which sends the query to DuckDuckGo.

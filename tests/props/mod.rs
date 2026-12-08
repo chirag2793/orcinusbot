@@ -1,4 +1,5 @@
 mod connectors;
+mod desktop_007;
 mod routines_006;
 mod scheduler_006;
 mod web_ui;

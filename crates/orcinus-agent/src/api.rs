@@ -64,6 +64,7 @@ use crate::context::AgentEvent;
 use crate::error::AgentError;
 use crate::lease::{ControlLeaseService, DEFAULT_LEASE_TTL_SECS};
 use crate::sandbox::{SandboxManager, SandboxTools};
+use crate::tasks;
 use crate::ws::{WsClientFrame, WsHub, WsServerFrame, parse_ws_client_frame};
 
 #[derive(Debug, Clone)]
@@ -408,6 +409,7 @@ pub struct MessageView {
     pub role: MessageRole,
     pub content: String,
     pub tainted: bool,
+    pub created_at: DateTime<Utc>,
 }
 
 #[derive(Debug, Deserialize)]
@@ -616,6 +618,11 @@ pub fn openapi_spec() -> serde_json::Value {
     ) {
         paths.extend(more);
     }
+    if let (Some(paths), serde_json::Value::Object(more)) =
+        (spec["paths"].as_object_mut(), tasks::openapi_paths())
+    {
+        paths.extend(more);
+    }
     spec
 }
 
@@ -685,6 +692,7 @@ fn build_api_router_with_gov(state: ApiState, gov: Arc<GovernanceHandles>) -> Ro
         .route("/v1/policy/lock", get(get_policy_lock))
         .route("/v1/ws", get(ws_upgrade))
         .merge(crate::automation::api::routes())
+        .merge(tasks::routes())
         .layer(Extension(gov))
         .with_state(state)
 }
@@ -1211,7 +1219,11 @@ async fn list_sessions(
     if scope.bots().get(bot_id).await?.is_none() {
         return Err(ApiError::not_found("bot not found"));
     }
-    Ok(Json(scope.sessions().list_by_bot(bot_id, 200, 0).await?))
+    // A task's session is not a conversation of its own.
+    let task_sessions = scope.background_tasks().task_session_ids().await?;
+    let mut sessions = scope.sessions().list_by_bot(bot_id, 200, 0).await?;
+    sessions.retain(|s| !task_sessions.contains(&s.id));
+    Ok(Json(sessions))
 }
 
 async fn create_session(
@@ -1275,6 +1287,7 @@ async fn list_messages(
             role: m.role,
             content: String::from_utf8_lossy(&plain).into_owned(),
             tainted: m.tainted,
+            created_at: m.created_at,
         });
     }
     Ok(Json(out))
@@ -1353,6 +1366,36 @@ pub(crate) async fn spawn_run_execution(
                         run_id,
                     });
                 }
+                let is_task = bg_scope
+                    .background_tasks()
+                    .get(run_id)
+                    .await
+                    .ok()
+                    .flatten()
+                    .is_some();
+                // No nesting, and nothing unattended starts more unattended work.
+                let from_routine = bg_scope
+                    .routines()
+                    .get_fire_by_run(run_id)
+                    .await
+                    .ok()
+                    .flatten()
+                    .is_some();
+                if enforce_policy
+                    && !is_task
+                    && !from_routine
+                    && let Some(session) = &session
+                {
+                    tools = Arc::new(tasks::TaskTools {
+                        inner: tools,
+                        state: state.clone(),
+                        gov: Arc::clone(&gov),
+                        principal: principal.clone(),
+                        session: session.clone(),
+                        run_id,
+                        model: model_owned.clone(),
+                    });
+                }
                 let base_prompt = bot_system_prompt(bg_scope.as_ref(), session_id).await;
                 let context =
                     run_context::prepare(bg_scope.as_ref(), &gov, run_id, base_prompt).await;
@@ -1369,7 +1412,7 @@ pub(crate) async fn spawn_run_execution(
                     },
                     model: model_owned,
                     system_prompt,
-                    max_steps: 8,
+                    max_steps: if is_task { tasks::TASK_MAX_STEPS } else { 8 },
                     sandbox_id: sandbox.as_ref().map(|(_, id)| SandboxId::from_uuid(*id)),
                 };
                 let mut gov_ctx = if enforce_policy {
@@ -1423,11 +1466,27 @@ pub(crate) async fn spawn_run_execution(
         state.run_cancels.lock().await.remove(&run_id);
         if let Ok(scope) = state.store.scope(principal.org_id).await {
             receipts::settle_quietly(scope.as_ref(), &gov.automation, run_id).await;
+            tasks::report_quietly(scope.as_ref(), run_id).await;
         }
     });
 }
 
 pub(crate) const RUN_LEASE_SECS: i64 = 30;
+
+/// [`spawn_run_execution`] behind a boxed future, so a running task can start another
+/// without the compiler having to expand the type into itself.
+pub(crate) fn spawn_run_boxed(
+    state: ApiState,
+    gov: Arc<GovernanceHandles>,
+    principal: AuthPrincipal,
+    session_id: Uuid,
+    run_id: Uuid,
+    model: String,
+) -> std::pin::Pin<Box<dyn std::future::Future<Output = ()> + Send>> {
+    Box::pin(spawn_run_execution(
+        state, gov, principal, session_id, run_id, model,
+    ))
+}
 
 /// Renews the lease until it is lost. A finished run no longer accepts a claim, so this
 /// only returns while the execution it races is still going if someone else took over.
@@ -1659,6 +1718,7 @@ pub(crate) async fn stop_run(
     // An executor writes the receipt itself, after its last step is recorded.
     if !executing {
         receipts::settle_quietly(scope, &gov.automation, run_id).await;
+        tasks::report_quietly(scope, run_id).await;
     }
     Ok(run)
 }

@@ -3316,12 +3316,14 @@ dependencies = [
  "orcinus-mcp-first",
  "orcinus-memory",
  "orcinus-receipts",
+ "orcinus-redactor",
  "orcinus-sandbox",
  "orcinus-scheduler",
  "orcinus-search",
  "orcinus-skills",
  "orcinus-store",
  "orcinus-store-sqlite",
+ "orcinus-stt",
  "orcinus-teach",
  "orcinus-tools",
  "orcinus-vault",
@@ -3383,6 +3385,30 @@ dependencies = [
 ]
 
 [[package]]
+name = "orcinus-desktop"
+version = "0.1.0"
+dependencies = [
+ "chrono",
+ "ed25519-dalek",
+ "hex",
+ "orcinus-core",
+ "orcinus-store",
+ "orcinus-store-sqlite",
+ "rand 0.8.8",
+ "serde",
+ "serde_json",
+ "sha2 0.10.9",
+ "subtle",
+ "tempfile",
+ "thiserror 2.0.21",
+ "tokio",
+ "tracing",
+ "tracing-subscriber",
+ "uuid",
+ "zeroize",
+]
+
+[[package]]
 name = "orcinus-forecast"
 version = "0.1.0"
 dependencies = [
@@ -3413,6 +3439,23 @@ dependencies = [
  "tokio",
  "tracing",
  "tracing-subscriber",
+ "zeroize",
+]
+
+[[package]]
+name = "orcinus-import"
+version = "0.1.0"
+dependencies = [
+ "chrono",
+ "orcinus-core",
+ "orcinus-store",
+ "orcinus-store-sqlite",
+ "serde",
+ "serde_json",
+ "tempfile",
+ "thiserror 2.0.21",
+ "tokio",
+ "uuid",
  "zeroize",
 ]
 
@@ -3585,6 +3628,17 @@ dependencies = [
 ]
 
 [[package]]
+name = "orcinus-redactor"
+version = "0.1.0"
+dependencies = [
+ "orcinus-tools",
+ "regex",
+ "serde",
+ "thiserror 2.0.21",
+ "url",
+]
+
+[[package]]
 name = "orcinus-sandbox"
 version = "0.1.0"
 dependencies = [
@@ -3593,6 +3647,7 @@ dependencies = [
  "bytes",
  "chrono",
  "ciborium",
+ "ed25519-dalek",
  "hex",
  "hickory-resolver",
  "hmac 0.12.1",
@@ -3748,6 +3803,18 @@ dependencies = [
 ]
 
 [[package]]
+name = "orcinus-stt"
+version = "0.1.0"
+dependencies = [
+ "orcinus-core",
+ "serde",
+ "sha2 0.10.9",
+ "tempfile",
+ "thiserror 2.0.21",
+ "zeroize",
+]
+
+[[package]]
 name = "orcinus-teach"
 version = "0.1.0"
 dependencies = [
@@ -3775,19 +3842,23 @@ dependencies = [
  "async-trait",
  "axum",
  "chrono",
+ "ed25519-dalek",
  "futures-util",
  "hex",
  "orcinus-agent",
  "orcinus-approvals",
  "orcinus-core",
+ "orcinus-desktop",
  "orcinus-forecast",
  "orcinus-guest",
+ "orcinus-import",
  "orcinus-llm",
  "orcinus-mcp",
  "orcinus-mcp-first",
  "orcinus-mcp-kit",
  "orcinus-memory",
  "orcinus-receipts",
+ "orcinus-redactor",
  "orcinus-sandbox",
  "orcinus-scheduler",
  "orcinus-search",
@@ -3795,6 +3866,7 @@ dependencies = [
  "orcinus-store",
  "orcinus-store-pg",
  "orcinus-store-sqlite",
+ "orcinus-stt",
  "orcinus-teach",
  "orcinus-tools",
  "orcinus-vault",

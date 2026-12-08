@@ -280,7 +280,11 @@ impl DekEnvelopeRepo for SqliteOrgScope {
     ) -> Result<Vec<Uuid>, StoreError> {
         let _guard = self.append_lock.lock().await;
         let now_str = audit::format_timestamp_rfc3339(now);
-        let mut tx = self.pool.begin().await.map_err(map_sqlx_error)?;
+        let mut tx = self
+            .pool
+            .begin_with("BEGIN IMMEDIATE")
+            .await
+            .map_err(map_sqlx_error)?;
         let rows =
             sqlx::query("SELECT key_id FROM dek_envelopes WHERE org_id = ?1 AND subject_id = ?2")
                 .bind(self.org_id.as_uuid().as_bytes().as_slice())
@@ -324,7 +328,11 @@ impl DekEnvelopeRepo for SqliteOrgScope {
     ) -> Result<bool, StoreError> {
         let _guard = self.append_lock.lock().await;
         let now_str = audit::format_timestamp_rfc3339(now);
-        let mut tx = self.pool.begin().await.map_err(map_sqlx_error)?;
+        let mut tx = self
+            .pool
+            .begin_with("BEGIN IMMEDIATE")
+            .await
+            .map_err(map_sqlx_error)?;
         let row = sqlx::query(
             "SELECT subject_id FROM dek_envelopes WHERE org_id = ?1 AND key_id = ?2 AND state = 'active'",
         )
@@ -932,7 +940,11 @@ impl BudgetRepo for SqliteOrgScope {
         }
         let _guard = self.append_lock.lock().await;
         let now_str = audit::format_timestamp_rfc3339(now);
-        let mut tx = self.pool.begin().await.map_err(map_sqlx_error)?;
+        let mut tx = self
+            .pool
+            .begin_with("BEGIN IMMEDIATE")
+            .await
+            .map_err(map_sqlx_error)?;
         let upd = sqlx::query(
             "UPDATE budgets
              SET reserved_micro_eur = reserved_micro_eur + ?3
@@ -984,7 +996,11 @@ impl BudgetRepo for SqliteOrgScope {
             return Err(StoreError::Constraint("negative actual spend".into()));
         }
         let _guard = self.append_lock.lock().await;
-        let mut tx = self.pool.begin().await.map_err(map_sqlx_error)?;
+        let mut tx = self
+            .pool
+            .begin_with("BEGIN IMMEDIATE")
+            .await
+            .map_err(map_sqlx_error)?;
         let row = sqlx::query(
             "SELECT r.id, r.budget_id, r.run_id, r.amount_micro_eur, r.state, r.created_at
              FROM budget_reservations r
@@ -1030,7 +1046,11 @@ impl BudgetRepo for SqliteOrgScope {
 
     async fn release(&self, reservation_id: Uuid) -> Result<BudgetReservationRecord, StoreError> {
         let _guard = self.append_lock.lock().await;
-        let mut tx = self.pool.begin().await.map_err(map_sqlx_error)?;
+        let mut tx = self
+            .pool
+            .begin_with("BEGIN IMMEDIATE")
+            .await
+            .map_err(map_sqlx_error)?;
         let row = sqlx::query(
             "SELECT r.id, r.budget_id, r.run_id, r.amount_micro_eur, r.state, r.created_at
              FROM budget_reservations r
@@ -1170,7 +1190,11 @@ impl ErasureRepo for SqliteOrgScope {
         subject_id: SubjectId,
     ) -> Result<(u64, u64, u64), StoreError> {
         let _guard = self.append_lock.lock().await;
-        let mut tx = self.pool.begin().await.map_err(map_sqlx_error)?;
+        let mut tx = self
+            .pool
+            .begin_with("BEGIN IMMEDIATE")
+            .await
+            .map_err(map_sqlx_error)?;
         let m =
             sqlx::query("UPDATE messages SET tombstoned = 1 WHERE org_id = ?1 AND subject_id = ?2")
                 .bind(self.org_id.as_uuid().as_bytes().as_slice())
@@ -1196,6 +1220,15 @@ impl ErasureRepo for SqliteOrgScope {
         .await
         .map_err(map_sqlx_error)?
         .rows_affected();
+        sqlx::query(
+            "DELETE FROM background_tasks WHERE org_id = ?1 AND parent_session_id IN
+             (SELECT id FROM sessions WHERE org_id = ?1 AND subject_id = ?2)",
+        )
+        .bind(self.org_id.as_uuid().as_bytes().as_slice())
+        .bind(subject_id.as_uuid().as_bytes().as_slice())
+        .execute(&mut *tx)
+        .await
+        .map_err(map_sqlx_error)?;
         let _mem = sqlx::query(
             "UPDATE memories SET tombstoned = 1, status = 'deleted', embedding = NULL WHERE org_id = ?1 AND subject_id = ?2",
         )
@@ -1215,7 +1248,11 @@ impl ErasureRepo for SqliteOrgScope {
     ) -> Result<u64, StoreError> {
         let _guard = self.append_lock.lock().await;
         let limit = i64::from(batch_limit.max(1));
-        let mut tx = self.pool.begin().await.map_err(map_sqlx_error)?;
+        let mut tx = self
+            .pool
+            .begin_with("BEGIN IMMEDIATE")
+            .await
+            .map_err(map_sqlx_error)?;
         let mut deleted = 0u64;
 
         deleted += sqlx::query(

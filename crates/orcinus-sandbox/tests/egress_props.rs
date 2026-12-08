@@ -1,3 +1,4 @@
+#![cfg(feature = "driver")]
 use std::net::{IpAddr, Ipv4Addr, Ipv6Addr};
 
 use orcinus_sandbox::egress::{domain_allowed, is_denied_ip};

@@ -10,6 +10,11 @@ export interface ToolCallEntry {
   readonly status: "pending" | "completed";
 }
 
+/** The order in which a run said and did things. */
+export type RunSegment =
+  | { readonly kind: "note"; readonly text: string }
+  | { readonly kind: "tool"; readonly callId: string };
+
 export interface RunStreamState {
   readonly runId: string;
   readonly sessionId: string;
@@ -19,6 +24,7 @@ export interface RunStreamState {
   readonly tainted: boolean;
   readonly toolCalls: Readonly<Record<string, ToolCallEntry>>;
   readonly toolCallOrder: readonly string[];
+  readonly segments: readonly RunSegment[];
   readonly usage: UsageSummary | null;
   readonly error: string | null;
 }
@@ -76,9 +82,23 @@ function createEmptyRunState(sessionId: string, runId: string): RunStreamState {
     tainted: false,
     toolCalls: {},
     toolCallOrder: [],
+    segments: [],
     usage: null,
     error: null,
   };
+}
+
+function appendText(segments: readonly RunSegment[], text: string): readonly RunSegment[] {
+  const last = segments.at(-1);
+  return last?.kind === "note"
+    ? [...segments.slice(0, -1), { kind: "note", text: `${last.text}${text}` }]
+    : [...segments, { kind: "note", text }];
+}
+
+function appendTool(segments: readonly RunSegment[], callId: string): readonly RunSegment[] {
+  return segments.some((s) => s.kind === "tool" && s.callId === callId)
+    ? segments
+    : [...segments, { kind: "tool", callId }];
 }
 
 function withUpdatedRun(
@@ -121,6 +141,7 @@ export function reduceAgentEvent(
     nextSession = withUpdatedRun(session, frame.event_seq, frame.delta.run_id, (run) => ({
       ...run,
       text: `${run.text}${frame.delta.text}`,
+      segments: appendText(run.segments, frame.delta.text),
     }));
   } else if ("tool_call" in frame) {
     const call = frame.tool_call;
@@ -140,6 +161,7 @@ export function reduceAgentEvent(
         : [...run.toolCallOrder, call.call_id];
       return {
         ...run,
+        segments: appendTool(run.segments, call.call_id),
         toolCallOrder,
         toolCalls: {
           ...run.toolCalls,
@@ -167,6 +189,7 @@ export function reduceAgentEvent(
       return {
         ...run,
         tainted: run.tainted || tainted,
+        segments: appendTool(run.segments, res.call_id),
         toolCallOrder,
         toolCalls: {
           ...run.toolCalls,

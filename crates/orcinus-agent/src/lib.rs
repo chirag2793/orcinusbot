@@ -9,6 +9,7 @@ pub mod lease;
 pub mod runtime;
 pub mod sandbox;
 pub mod scheduler_hooks;
+pub(crate) mod tasks;
 pub mod web;
 pub mod ws;
 

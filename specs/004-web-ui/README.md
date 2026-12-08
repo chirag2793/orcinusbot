@@ -1,5 +1,15 @@
 # 004-web-ui — Feature Status & Open Items
 
+## Background tasks 2026-12-08 (US11)
+
+Built and run against the local server with a scripted stand-in model: start a task, keep chatting, watch it, read the result, and see the steps again after a restart. Not tried with a real model provider.
+
+- Cancelling a reply does not cancel tasks it already started.
+- The task list and window refresh every 2 seconds rather than being pushed.
+- A task cannot see the conversation that started it, so it relies on the bot's instructions.
+- Tool output is redacted by pattern, so an unusual secret format in output would show.
+- The Playwright journey runs against the mock API, like the others (T046).
+
 ## Wiring update 2026-12-07
 
 - **Item 1 fixed for the local edition.** Token sign-in with an HttpOnly, SameSite=Strict cookie and a CSRF header; build with `VITE_LOGIN_ENABLED=1`. Ran in Chromium: sign in, create a bot, chat, approve a command, use the terminal. Sessions are held in memory and sign-in is not rate limited. Hosted has no browser sign-in.

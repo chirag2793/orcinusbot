@@ -37,7 +37,19 @@
 ### US10 - Orca and ocean identity (P2) *(added 2026-12-07, redesign)*
 **Acceptance**: light and dark themes use the orca and ocean palette in [design.md](design.md); the sidebar is pale foam in light and abyss in dark; the high-contrast theme stays black and white; all branding is original.
 
+### US11 - Background work you can watch (P1) *(added 2026-12-08)*
+**Why**: a longer job should not hold the conversation, and the user must be able to see and stop it.
+**Independent Test**: ask a bot for something long; it says it started, the conversation stays usable, and the result arrives later.
+**Acceptance**:
+1. **Given** a conversation, **When** the bot hands work to a background task, **Then** the composer shows how many tasks are running, and a list gives each task's title, state, elapsed time and Cancel.
+2. **Given** a task, **When** it is opened, **Then** a window shows its title, state, instructions (expandable), and what it said and did in order, with Cancel while it runs.
+3. **Given** a finished, failed or cancelled task, **Then** the outcome is posted in the conversation once, and a failure is not presented as success.
+4. **Given** a task step that needs approval, **Then** it can be decided in the conversation that started the task.
+5. **Given** a reload or server restart, **Then** earlier replies still show their steps and tasks are still listed.
+6. **Given** steps in a reply or task, **Then** each reads as a plain sentence, with the tool name and redacted detail available.
+
 ### Edge Cases
+Task started from a conversation holding untrusted content; a fourth task while three run; the server stopping mid-task; two runs writing at once; a task needing approval while the user is away.
 Session expiry mid-stream; WebSocket reconnect with replay; two users racing for the lease; approval resolved elsewhere; very long tool output; offline/slow network; RTL and long-name layouts; high-contrast and reduced-motion.
 
 ## Requirements *(mandatory)*
@@ -54,8 +66,15 @@ Session expiry mid-stream; WebSocket reconnect with replay; two users racing for
 - **FR-010**: Below 48rem the navigation MUST be closed until opened; at 48rem and above it is always visible and no menu button is shown.
 - **FR-011**: Text and background token pairs MUST meet WCAG 2.2 AA contrast (4.5:1) in every theme, checked automatically.
 
+- **FR-012**: A bot MUST be able to start a background task from a conversation. A task MUST run under the same policy, approvals, budgets, cancellation and receipts as any run, MUST NOT start further tasks, and at most three MAY run at once per conversation. Scheduled routines MUST NOT start tasks.
+- **FR-013**: A task started from a conversation holding untrusted content MUST be untrusted, and so MUST its reported outcome (Constitution II).
+- **FR-014**: What each run said and did MUST be readable after a reload or restart, in order.
+- **FR-015**: Step labels MUST be built by the app from structured data, not from model-written text.
+- **FR-016**: Activity views MUST show what the model asked for, never arguments with private values restored. Redaction of tool output is pattern-based.
+- **FR-017**: The outcome of a task MUST be posted into its conversation exactly once.
+
 ### Key Entities
-Screen/Route, UiSession, TraceView, ApprovalCard, UsageFigure, PolicyBadge.
+BackgroundTask, ActivityStep, Screen/Route, UiSession, TraceView, ApprovalCard, UsageFigure, PolicyBadge.
 
 ## Success Criteria
 - **SC-001**: All user stories have passing Playwright journeys on Chromium, Firefox and WebKit.
@@ -66,6 +85,8 @@ Screen/Route, UiSession, TraceView, ApprovalCard, UsageFigure, PolicyBadge.
 
 - **SC-006**: At 1366x768 the chat composer and send button are visible without scrolling the page.
 - **SC-007**: At 360 px the page content starts in the first screenful (navigation closed).
+
+- **SC-008**: A user can start background work, keep chatting, watch it, cancel it, and read the result, with no accessibility violations in the task window.
 
 ## Assumptions
 - The redesign takes interaction patterns common to agent workspaces. No code, names, UI or assets are copied from any reference project (Constitution IV).

@@ -74,6 +74,14 @@ jobs:
           rc=0; cargo mutants -p orcinus-tools -f tokenize.rs --test-tool=nextest || rc=$?
           test "$rc" -eq 0 -o "$rc" -eq 2 || exit "$rc"
           check_mutants "orcinus-tools/tokenize.rs"
+          for crate in orcinus-desktop orcinus-stt orcinus-import orcinus-redactor; do
+            rc=0; cargo mutants -p "$crate" --test-tool=nextest || rc=$?
+            test "$rc" -eq 0 -o "$rc" -eq 2 || exit "$rc"
+            check_mutants "$crate"
+          done
+          rc=0; cargo mutants -p orcinus-sandbox -f guest_catalog.rs --test-tool=nextest || rc=$?
+          test "$rc" -eq 0 -o "$rc" -eq 2 || exit "$rc"
+          check_mutants "orcinus-sandbox/guest_catalog.rs"
 
   nightly-fuzz:
     name: Extended Fuzz (1h budget)
@@ -372,9 +380,71 @@ jobs:
           echo "Deferred Track 1 (Owner: @chirag2793, stage: post-S3 soak): 30-day unattended routine reliability trial."
           echo "Deferred Track 2 (Owner: @chirag2793, stage: pre-GA receipts): Cosign CLI external verification interoperability check."
 
+  fuzz-007:
+    name: 007 Desktop, Guest Catalog, Importer & IPC Extended Fuzz (1h budget) [@chirag2793]
+    runs-on:
+      - self-hosted
+      - rust
+    steps:
+      - uses: actions/checkout@v4
+      - uses: dtolnay/rust-toolchain@nightly
+      - name: Run 007 fuzz targets (1h budget across 4 targets)
+        run: |
+          cargo install --locked cargo-fuzz || true
+          if command -v cargo-fuzz >/dev/null 2>&1; then
+            for t in update_manifest guest_catalog import_cli ipc_message; do
+              cargo fuzz run --fuzz-dir apps/desktop/fuzz --target x86_64-unknown-linux-gnu "$t" -- -max_total_time=900
+            done
+          fi
+      - name: Run fuzz_007 extended iterations
+        uses: dtolnay/rust-toolchain@master
+        with:
+          toolchain: "1.100.1"
+      - name: Run fuzz_007 50k mutations
+        env:
+          ORCINUS_FUZZ_ITERATIONS: "50000"
+        run: cargo test --locked -p orcinus-tests --test security fuzz_007 -- --nocapture
+
+  nightly-007-desktop:
+    name: 007 Desktop Drivers, STT, Importer, Redactor, Rollback & Leak Canaries [@chirag2793]
+    runs-on:
+      - self-hosted
+      - rust
+    steps:
+      - uses: actions/checkout@v4
+      - uses: dtolnay/rust-toolchain@master
+        with:
+          toolchain: "1.100.1"
+      - name: Run 007 full security, failure injection, migration & policy suites
+        run: |
+          cargo test --locked -p orcinus-desktop -p orcinus-stt -p orcinus-import -p orcinus-redactor -- --nocapture
+          cargo test --locked -p orcinus-sandbox --test drivers_007_contract -- --nocapture
+          cargo test --locked -p orcinus-tests --test contract migrations_007 -- --nocapture
+          cargo test --locked -p orcinus-tests --test props desktop_007 -- --nocapture
+          cargo test --locked -p orcinus-tests --test integration desktop_policy_lock_007 -- --nocapture
+          cargo test --locked -p orcinus-tests --test security -- failure_injection_007 leak_canaries_007 --nocapture
+          ./scripts/vm-matrix.sh --verify-local
+
+  deferred-007-tracks:
+    name: 007 Deferred Tracks (20-Run Clean-VM Time-to-Bot, Azure/Apple Live Signing & 3-Nightly Gate) [@chirag2793]
+    if: github.event.schedule == '0 2 * * 1' || github.event_name == 'workflow_dispatch'
+    runs-on:
+      - self-hosted
+      - rust
+    steps:
+      - uses: actions/checkout@v4
+      - name: Clean-VM installer timing, live HSM/notarization & nightly streak gate (T015, T042, T048)
+        run: |
+          echo "Deferred Track 1 (Owner: @chirag2793, stage: pre-GA desktop): 20 clean-VM runs measuring <15m install-to-working-bot p90 across Windows 11, macOS arm64, Ubuntu 24.04 (SC-001)."
+          echo "Deferred Track 2 (Owner: @chirag2793, stage: stable release): Azure Trusted Signing & Apple Developer ID notarization live smoke (FR-002)."
+          echo "Deferred Track 3 (Owner: @chirag2793, stage: release readiness): 3 consecutive green nightly runs covering fuzz-007 & nightly-007-desktop."
+          echo "Deferred Track 4 (Owner: @chirag2793, stage: before each release candidate): code-signing/notarization dry-run."
+          echo "Deferred Track 5 (Owner: @chirag2793, stage: before GA): installer accessibility audit."
+          echo "Deferred Track 6 (Owner: @chirag2793, stage: before each stable release): antivirus false-positive checks."
+
   notify-on-failure:
     name: Notify Owner on Nightly Failure (@chirag2793)
-    needs: [coverage-and-mutation, nightly-fuzz, soak-and-chaos-002, fuzz-002, fuzz-003, erasure-and-soak-003, fuzz-005, nightly-005-connectors, fuzz-006, nightly-006-routines, nightly-stress-and-tsan, web-nightly-soak-and-a11y]
+    needs: [coverage-and-mutation, nightly-fuzz, soak-and-chaos-002, fuzz-002, fuzz-003, erasure-and-soak-003, fuzz-005, nightly-005-connectors, fuzz-006, nightly-006-routines, fuzz-007, nightly-007-desktop, nightly-stress-and-tsan, web-nightly-soak-and-a11y]
     if: failure()
     runs-on:
       - self-hosted

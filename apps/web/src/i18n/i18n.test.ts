@@ -56,6 +56,7 @@ const SAMPLE_ICU_VALUES: Readonly<Record<string, string | number>> = {
   auditRef: "aud_9f8e7d",
   timeZone: "UTC",
   locale: "en",
+  app: "github",
 };
 
 function hasBalancedBraces(template: string): boolean {

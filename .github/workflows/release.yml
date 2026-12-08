@@ -114,9 +114,52 @@ jobs:
           name: orcinusbot-release-bundle
           path: dist/
 
+  desktop-installers:
+    name: Desktop Installers & Codesign (${{ matrix.os }})
+    needs: [verify-gates]
+    strategy:
+      fail-fast: true
+      matrix:
+        include:
+          - os: windows-latest
+            target: x86_64-pc-windows-msvc
+            bundle: nsis-msi
+          - os: macos-14
+            target: aarch64-apple-darwin
+            bundle: dmg-vz-helper
+          - os: ubuntu-24.04
+            target: x86_64-unknown-linux-gnu
+            bundle: deb-tarball
+    runs-on: ${{ matrix.os }}
+    steps:
+      - uses: actions/checkout@v4
+      - uses: dtolnay/rust-toolchain@v1
+        with:
+          toolchain: "1.100"
+      - name: Verify fail-closed codesign & build desktop shell
+        env:
+          ORCINUS_UPDATE_CHANNEL: ${{ github.ref_type == 'tag' && 'stable' || 'beta' }}
+          ORCINUS_CODESIGN_MODE: ${{ github.ref_type == 'tag' && 'live' || 'test-cert' }}
+        run: |
+          cargo build --release -p orcinus-desktop
+          if [ "${{ runner.os }}" = "Linux" ]; then
+            ./scripts/package-linux-deb.sh target/release/orcinus-desktop 0.7.0 dist/desktop amd64
+          elif [ "${{ runner.os }}" = "Windows" ]; then
+            bash ./scripts/codesign-windows.sh target/release/orcinus-desktop.exe
+          fi
+
+  vm-matrix:
+    name: Clean-VM Installer Matrix
+    needs: [desktop-installers]
+    runs-on: ubuntu-24.04
+    steps:
+      - uses: actions/checkout@v4
+      - name: Run clean-VM packaging & fail-closed matrix checks
+        run: ./scripts/vm-matrix.sh --verify-local
+
   publish:
     name: Publish Release
-    needs: [verify-gates, build-and-attest]
+    needs: [verify-gates, build-and-attest, desktop-installers, vm-matrix]
     if: startsWith(github.ref, 'refs/tags/v') && github.event.inputs.dry_run != 'true'
     runs-on:
       - self-hosted

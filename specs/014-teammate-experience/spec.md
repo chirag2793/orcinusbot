@@ -36,6 +36,8 @@
 ### Edge Cases
 Several bots needing attention at once; long unattended run with thousands of steps; screen unavailable; notification permission denied; decision already taken elsewhere; untrusted text in activity lines; reconnect after sleep.
 
+*(2026-12-08)* Background tasks, stored activity, plain-language step labels and in-order replies were built in 004 (US11). This feature builds on them; its FR-002 is met for the tool names listed there.
+
 ## Requirements *(mandatory)*
 - **FR-001**: The main view MUST be the conversation; the computer panel MUST be openable beside it and MUST open when the bot starts using the computer, unless the user turned that off.
 - **FR-002**: Tool activity MUST be shown as plain-language steps built by the app from structured data, not from model-written text, with raw detail available.

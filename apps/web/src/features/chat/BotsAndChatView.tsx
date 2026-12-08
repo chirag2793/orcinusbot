@@ -1,7 +1,9 @@
 import * as React from "react";
-import { ArrowUp, Monitor, Settings2, Square, Wrench } from "lucide-react";
+import { ArrowUp, Monitor, Settings2, Square } from "lucide-react";
 import { FormattedMessage, useIntl } from "react-intl";
 import { ApiError } from "../../api/client";
+import { ActivityTimeline } from "../tasks/ActivityTimeline";
+import { BackgroundTasks } from "../tasks/BackgroundTasks";
 import {
   createInitialAgentEventState,
   reduceAgentEvent,
@@ -10,7 +12,7 @@ import {
   type RunStreamState,
   type ToolCallEntry,
 } from "../../api/eventReducer";
-import type { MessageView } from "../../api/types";
+import type { ActivityStep, MessageView, RunActivity } from "../../api/types";
 import { SafeMarkdown } from "../../components/SafeMarkdown";
 import { Badge, Banner, Button } from "../../components/ui";
 import { formatExplicitTimestamp } from "../../i18n";
@@ -34,11 +36,7 @@ function getMessageTimestamp(
   msg: MessageView,
   capturedTimestamps: ReadonlyMap<string, string>,
 ): string {
-  const maybe = msg as MessageView & { readonly created_at?: unknown };
-  if (typeof maybe.created_at === "string") {
-    return maybe.created_at;
-  }
-  return capturedTimestamps.get(msg.id) ?? new Date().toISOString();
+  return msg.created_at ?? capturedTimestamps.get(msg.id) ?? new Date().toISOString();
 }
 
 function isRunActive(state: RunStreamState["state"]): boolean {
@@ -66,6 +64,51 @@ function moodFor(state: RunStreamState["state"] | null): AvatarMood {
   }
 }
 
+/** One reply, from the live stream or from what the server stored. */
+interface RunTurn {
+  readonly runId: string;
+  readonly state: RunStreamState["state"];
+  readonly steps: readonly ActivityStep[];
+  readonly reply: string;
+  readonly tainted: boolean;
+  readonly error: string | null;
+}
+
+/** Text after the last tool call is the reply; earlier text stays in its place. */
+function liveTurn(run: RunStreamState, toolCalls: readonly ToolCallEntry[]): RunTurn {
+  const byId = new Map(toolCalls.map((entry) => [entry.callId, entry]));
+  const last = run.segments.at(-1);
+  const reply = last?.kind === "note" ? last.text : "";
+  const earlier = last?.kind === "note" ? run.segments.slice(0, -1) : run.segments;
+  const steps = earlier.flatMap<ActivityStep>((segment) => {
+    if (segment.kind === "note") {
+      return [{ kind: "note", text: segment.text }];
+    }
+    const entry = byId.get(segment.callId);
+    return entry
+      ? [
+          {
+            kind: "tool",
+            call_id: entry.callId,
+            tool: entry.tool,
+            args_redacted: entry.argsRedacted,
+            summary_redacted: entry.summaryRedacted,
+            tainted: entry.tainted,
+            status: entry.status,
+          },
+        ]
+      : [];
+  });
+  return {
+    runId: run.runId,
+    state: run.state,
+    steps,
+    reply,
+    tainted: run.tainted,
+    error: run.error,
+  };
+}
+
 type TimelineItem =
   | {
       readonly kind: "message";
@@ -76,8 +119,7 @@ type TimelineItem =
   | {
       readonly kind: "run";
       readonly key: string;
-      readonly run: RunStreamState;
-      readonly toolCalls: readonly ToolCallEntry[];
+      readonly run: RunTurn;
       readonly timestamp: string;
     };
 
@@ -155,38 +197,14 @@ const TimelineRunRow = React.memo(function TimelineRunRow({
   readonly item: Extract<TimelineItem, { kind: "run" }>;
   readonly timeZone: string;
 }): React.ReactElement {
-  const { run, toolCalls, timestamp } = item;
+  const { run, timestamp } = item;
   return (
     <article data-timeline-item="true" data-run-id={run.runId} className="turn turn--assistant">
       <span className="sr-only">assistant</span>
-      {toolCalls.map((entry) => (
-        <details key={entry.callId} className="tool-line">
-          <summary>
-            <Wrench size={14} aria-hidden="true" /> <span>{entry.tool}</span>{" "}
-            <span className="tool-line__status">{entry.status}</span>{" "}
-            {entry.tainted ? <TaintBadge /> : null}
-          </summary>
-          <div className="tool-line__detail">
-            <div>
-              <strong>
-                <FormattedMessage id="chat.toolArgsLabel" defaultMessage="Args (redacted):" />
-              </strong>{" "}
-              <code>{entry.argsRedacted}</code>
-            </div>
-            {entry.summaryRedacted !== null ? (
-              <div>
-                <strong>
-                  <FormattedMessage id="chat.toolResultLabel" defaultMessage="Result (redacted):" />
-                </strong>{" "}
-                <code>{entry.summaryRedacted}</code>
-              </div>
-            ) : null}
-          </div>
-        </details>
-      ))}
-      {run.text.length > 0 ? (
+      <ActivityTimeline steps={run.steps} />
+      {run.reply.length > 0 ? (
         <div className="turn__body">
-          <SafeMarkdown content={run.text} />
+          <SafeMarkdown content={run.reply} />
         </div>
       ) : null}
       <div className="turn__meta">
@@ -227,6 +245,12 @@ export function BotsAndChatView(): React.ReactElement {
 
   const [showComputer, setShowComputer] = React.useState(false);
   const [messages, setMessages] = React.useState<MessageView[]>([]);
+  const [storedRuns, setStoredRuns] = React.useState<{
+    readonly session: string;
+    readonly runs: readonly RunActivity[];
+  }>({ session: "", runs: [] });
+  const [reloadKey, setReloadKey] = React.useState(0);
+  const [taskRunIds, setTaskRunIds] = React.useState<readonly string[]>([]);
   const capturedTimestampsRef = React.useRef<Map<string, string>>(new Map());
   const runTimestampsRef = React.useRef<Map<string, string>>(new Map());
   const sentRef = React.useRef<Map<string, string>>(new Map());
@@ -271,15 +295,26 @@ export function BotsAndChatView(): React.ReactElement {
     };
   }, [ws]);
 
-  // Load messages & subscribe WS for selectedSessionId
+  // Subscribe WS for selectedSessionId
   React.useEffect(() => {
     // Keep only what was just sent to the session being opened.
     setMessages((prev) => prev.filter((m) => sentRef.current.get(m.id) === selectedSessionId));
+    setTaskRunIds([]);
+    if (!selectedSessionId) {
+      return;
+    }
+    ws.subscribe(selectedSessionId);
+    return () => {
+      ws.unsubscribe(selectedSessionId);
+    };
+  }, [selectedSessionId, ws]);
+
+  // Load stored messages and activity; again when a background task reports back
+  React.useEffect(() => {
     if (!selectedSessionId) {
       return;
     }
     let cancelled = false;
-    ws.subscribe(selectedSessionId);
 
     void api
       .listMessages(selectedSessionId)
@@ -305,11 +340,25 @@ export function BotsAndChatView(): React.ReactElement {
         }
       });
 
+    void api
+      .listSessionRuns(selectedSessionId)
+      .then((runs) => {
+        if (!cancelled && Array.isArray(runs)) {
+          setStoredRuns({ session: selectedSessionId, runs });
+        }
+      })
+      .catch(() => {
+        // Messages still show; only the stored activity is missing.
+      });
+
     return () => {
       cancelled = true;
-      ws.unsubscribe(selectedSessionId);
     };
-  }, [api, selectedSessionId, setError, ws]);
+  }, [api, reloadKey, selectedSessionId, setError]);
+
+  const handleTaskFinished = React.useCallback(() => {
+    setReloadKey((n) => n + 1);
+  }, []);
 
   // Subscribe to voice transcript events (never auto-sends)
   React.useEffect(() => {
@@ -404,11 +453,45 @@ export function BotsAndChatView(): React.ReactElement {
   const sessionEvents = selectedSessionId ? eventState.sessions[selectedSessionId] : undefined;
 
   const timelineItems = React.useMemo<readonly TimelineItem[]>(() => {
-    const runs = (sessionEvents?.runOrder ?? []).flatMap((id) => sessionEvents?.runs[id] ?? []);
-    // A stored reply that is also in the live stream would show twice.
-    const streamed = new Set(runs.map((r) => r.text).filter((text) => text.length > 0));
+    const live = (sessionEvents?.runOrder ?? []).flatMap((id) => sessionEvents?.runs[id] ?? []);
+    const stored = storedRuns.session === selectedSessionId ? storedRuns.runs : [];
+    const storedById = new Map(stored.map((r) => [r.run_id, r]));
+    const liveIds = new Set(live.map((r) => r.runId));
+
+    const turns: { turn: RunTurn; timestamp: string }[] = live.map((run) => ({
+      turn: liveTurn(run, selectToolCalls(eventState, selectedSessionId ?? "", run.runId)),
+      timestamp:
+        storedById.get(run.runId)?.created_at ??
+        runTimestampsRef.current.get(run.runId) ??
+        new Date().toISOString(),
+    }));
+    // Steps of replies the live stream no longer holds, for instance after a restart.
+    for (const run of stored) {
+      if (!liveIds.has(run.run_id) && run.steps.length > 0) {
+        turns.push({
+          turn: {
+            runId: run.run_id,
+            state: run.state,
+            steps: run.steps,
+            reply: run.reply ?? "",
+            tainted: run.tainted,
+            error: null,
+          },
+          timestamp: run.created_at,
+        });
+      }
+    }
+
+    // A stored reply that is also shown as part of a run would show twice.
+    const shown = new Set(turns.map((t) => t.turn.reply).filter((text) => text.length > 0));
+    for (const run of live) {
+      if (run.text.length > 0) {
+        shown.add(run.text);
+      }
+    }
     const items: TimelineItem[] = messages
-      .filter((m) => m.role !== "assistant" || !streamed.has(m.content))
+      // Tool results are shown inside the run that produced them.
+      .filter((m) => m.role !== "tool" && (m.role !== "assistant" || !shown.has(m.content)))
       .map((message) => ({
         kind: "message",
         key: `msg-${message.id}`,
@@ -416,17 +499,11 @@ export function BotsAndChatView(): React.ReactElement {
         timestamp: getMessageTimestamp(message, capturedTimestampsRef.current),
       }));
 
-    for (const run of runs) {
-      items.push({
-        kind: "run",
-        key: `run-${run.runId}`,
-        run,
-        toolCalls: selectToolCalls(eventState, selectedSessionId ?? "", run.runId),
-        timestamp: runTimestampsRef.current.get(run.runId) ?? new Date().toISOString(),
-      });
+    for (const { turn, timestamp } of turns) {
+      items.push({ kind: "run", key: `run-${turn.runId}`, run: turn, timestamp });
     }
-    return items;
-  }, [eventState, messages, selectedSessionId, sessionEvents]);
+    return items.sort((a, b) => Date.parse(a.timestamp) - Date.parse(b.timestamp));
+  }, [eventState, messages, selectedSessionId, sessionEvents, storedRuns]);
 
   // Follow new output while pinned to the bottom
   React.useEffect(() => {
@@ -438,6 +515,11 @@ export function BotsAndChatView(): React.ReactElement {
   const runStateKey = timelineItems
     .map((item) => (item.kind === "run" ? `${item.run.runId}:${item.run.state}` : ""))
     .join("");
+  // A task is started by a tool call, so a new call is a reason to look again.
+  const toolCallCount = timelineItems.reduce(
+    (n, item) => n + (item.kind === "run" ? item.run.steps.length : 0),
+    0,
+  );
   const activeRunId = timelineItems.reduce<string | null>(
     (found, item) => (item.kind === "run" && isRunActive(item.run.state) ? item.run.runId : found),
     null,
@@ -615,7 +697,19 @@ export function BotsAndChatView(): React.ReactElement {
             </Banner>
           ))}
           {selectedSessionId ? (
-            <InlineApprovals sessionId={selectedSessionId} refreshKey={runStateKey} />
+            <>
+              <InlineApprovals
+                sessionId={selectedSessionId}
+                refreshKey={runStateKey}
+                extraRunIds={taskRunIds}
+              />
+              <BackgroundTasks
+                sessionId={selectedSessionId}
+                refreshKey={`${runStateKey}:${String(toolCallCount)}`}
+                onFinished={handleTaskFinished}
+                onTasks={setTaskRunIds}
+              />
+            </>
           ) : null}
           {voiceNotice ? (
             <Banner variant="info" role="status">

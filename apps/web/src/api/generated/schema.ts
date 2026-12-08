@@ -758,6 +758,63 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/v1/sessions/{id}/tasks": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                id: components["parameters"]["ResourceId"];
+            };
+            cookie?: never;
+        };
+        /** Background tasks started from a conversation */
+        get: operations["listSessionTasks"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/v1/sessions/{id}/runs": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                id: components["parameters"]["ResourceId"];
+            };
+            cookie?: never;
+        };
+        /** What each reply in a conversation did */
+        get: operations["listSessionRuns"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/v1/runs/{id}/activity": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                id: components["parameters"]["ResourceId"];
+            };
+            cookie?: never;
+        };
+        /** What one run did, step by step */
+        get: operations["getRunActivity"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
 }
 export type webhooks = Record<string, never>;
 export interface components {
@@ -862,6 +919,8 @@ export interface components {
             role: components["schemas"]["MessageRole"];
             content: string;
             tainted: boolean;
+            /** Format: date-time */
+            created_at?: string;
         };
         PostMessageReq: {
             content: string;
@@ -1246,6 +1305,46 @@ export interface components {
         PolicyLockState: {
             lock: components["schemas"]["EnterprisePolicyLock"];
             settings: components["schemas"]["LocalSurfaceSettings"];
+        };
+        ActivityStep: {
+            /** @enum {string} */
+            kind: "note" | "tool";
+            text?: string;
+            call_id?: string;
+            tool?: string;
+            args_redacted?: string;
+            summary_redacted?: string | null;
+            tainted?: boolean;
+            /** @enum {string} */
+            status?: "pending" | "completed";
+            /** Format: date-time */
+            started_at?: string;
+            /** Format: date-time */
+            finished_at?: string | null;
+        };
+        RunActivity: {
+            /** Format: uuid */
+            run_id: string;
+            state: components["schemas"]["RunState"];
+            tainted: boolean;
+            /** Format: date-time */
+            created_at: string;
+            /** Format: date-time */
+            finished_at?: string | null;
+            steps: components["schemas"]["ActivityStep"][];
+            reply?: string | null;
+        };
+        BackgroundTask: {
+            /** Format: uuid */
+            run_id: string;
+            title: string;
+            instructions: string;
+            state: components["schemas"]["RunState"];
+            tainted: boolean;
+            /** Format: date-time */
+            created_at: string;
+            /** Format: date-time */
+            finished_at?: string | null;
         };
     };
     responses: {
@@ -2426,6 +2525,75 @@ export interface operations {
                     "application/json": components["schemas"]["PolicyLockState"];
                 };
             };
+        };
+    };
+    listSessionTasks: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                id: components["parameters"]["ResourceId"];
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Background tasks started from a conversation */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["BackgroundTask"][];
+                };
+            };
+            404: components["responses"]["ApiError"];
+        };
+    };
+    listSessionRuns: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                id: components["parameters"]["ResourceId"];
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description What each reply in a conversation did */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["RunActivity"][];
+                };
+            };
+            404: components["responses"]["ApiError"];
+        };
+    };
+    getRunActivity: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                id: components["parameters"]["ResourceId"];
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description What one run did, step by step */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["RunActivity"];
+                };
+            };
+            404: components["responses"]["ApiError"];
         };
     };
 }

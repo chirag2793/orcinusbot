@@ -15,6 +15,7 @@ driver = [
     "dep:bollard",
     "dep:bytes",
     "dep:chrono",
+    "dep:ed25519-dalek",
     "dep:hickory-resolver",
     "dep:regex",
     "dep:rustls",
@@ -28,6 +29,7 @@ bollard = { workspace = true, optional = true }
 bytes = { workspace = true, optional = true }
 chrono = { workspace = true, optional = true }
 ciborium.workspace = true
+ed25519-dalek = { workspace = true, optional = true }
 hex.workspace = true
 hickory-resolver = { workspace = true, optional = true }
 hmac.workspace = true

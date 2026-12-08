@@ -17,4 +17,9 @@ pub mod stream;
 pub mod telemetry;
 pub mod term;
 
+#[cfg(feature = "driver")]
+pub mod drivers;
+#[cfg(feature = "driver")]
+pub mod guest_catalog;
+
 pub const CORE_CRATE: &str = orcinus_core::CRATE_NAME;

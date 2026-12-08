@@ -1196,3 +1196,218 @@ impl fmt::Debug for TeachRecordingRecord {
             .finish()
     }
 }
+
+// --- 007-desktop-installers-voice records ---
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, Serialize, Deserialize)]
+#[serde(rename_all = "snake_case")]
+pub enum GuestOs {
+    Linux,
+    Windows,
+    Macos,
+}
+
+impl GuestOs {
+    #[must_use]
+    pub const fn as_db_str(self) -> &'static str {
+        match self {
+            Self::Linux => "linux",
+            Self::Windows => "windows",
+            Self::Macos => "macos",
+        }
+    }
+
+    pub fn from_db_str(raw: &str) -> Option<Self> {
+        match raw {
+            "linux" => Some(Self::Linux),
+            "windows" => Some(Self::Windows),
+            "macos" => Some(Self::Macos),
+            _ => None,
+        }
+    }
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, Serialize, Deserialize)]
+#[serde(rename_all = "snake_case")]
+pub enum GuestFormat {
+    Oci,
+    Wsl2Rootfs,
+    KernelDisk,
+}
+
+impl GuestFormat {
+    #[must_use]
+    pub const fn as_db_str(self) -> &'static str {
+        match self {
+            Self::Oci => "oci",
+            Self::Wsl2Rootfs => "wsl2_rootfs",
+            Self::KernelDisk => "kernel_disk",
+        }
+    }
+
+    pub fn from_db_str(raw: &str) -> Option<Self> {
+        match raw {
+            "oci" => Some(Self::Oci),
+            "wsl2_rootfs" => Some(Self::Wsl2Rootfs),
+            "kernel_disk" => Some(Self::KernelDisk),
+            _ => None,
+        }
+    }
+}
+
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub struct GuestImageRecord {
+    pub id: Uuid,
+    pub os: GuestOs,
+    pub version: String,
+    pub format: GuestFormat,
+    pub digest: [u8; 32],
+    pub signature: Vec<u8>,
+    pub capabilities: serde_json::Value,
+    pub local_path: Option<String>,
+    pub verified_at: Option<DateTime<Utc>>,
+}
+
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub struct AppSettingRecord {
+    pub org_id: OrgId,
+    pub key: String,
+    pub value: serde_json::Value,
+}
+
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub struct PolicyLockStateRecord {
+    pub org_id: OrgId,
+    pub lock: serde_json::Value,
+    pub signature: Vec<u8>,
+    pub fetched_at: DateTime<Utc>,
+    pub valid_until: DateTime<Utc>,
+}
+
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub struct SttModelRecord {
+    pub id: String,
+    pub size_bytes: i64,
+    pub sha256: [u8; 32],
+    pub local_path: Option<String>,
+    pub verified_at: Option<DateTime<Utc>>,
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, Serialize, Deserialize)]
+#[serde(rename_all = "snake_case")]
+pub enum ImportSource {
+    OnePassword,
+    Bitwarden,
+}
+
+impl ImportSource {
+    #[must_use]
+    pub const fn as_db_str(self) -> &'static str {
+        match self {
+            Self::OnePassword => "1password",
+            Self::Bitwarden => "bitwarden",
+        }
+    }
+
+    pub fn from_db_str(raw: &str) -> Option<Self> {
+        match raw {
+            "1password" => Some(Self::OnePassword),
+            "bitwarden" => Some(Self::Bitwarden),
+            _ => None,
+        }
+    }
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, Serialize, Deserialize)]
+#[serde(rename_all = "snake_case")]
+pub enum ImportMode {
+    Reference,
+    Copy,
+}
+
+impl ImportMode {
+    #[must_use]
+    pub const fn as_db_str(self) -> &'static str {
+        match self {
+            Self::Reference => "reference",
+            Self::Copy => "copy",
+        }
+    }
+
+    pub fn from_db_str(raw: &str) -> Option<Self> {
+        match raw {
+            "reference" => Some(Self::Reference),
+            "copy" => Some(Self::Copy),
+            _ => None,
+        }
+    }
+}
+
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub struct ImportSessionRecord {
+    pub id: Uuid,
+    pub org_id: OrgId,
+    pub source: ImportSource,
+    pub mode: ImportMode,
+    pub item_count: i32,
+    pub created_at: DateTime<Utc>,
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, Serialize, Deserialize)]
+#[serde(rename_all = "snake_case")]
+pub enum UpdateChannel {
+    Stable,
+    Beta,
+}
+
+impl UpdateChannel {
+    #[must_use]
+    pub const fn as_db_str(self) -> &'static str {
+        match self {
+            Self::Stable => "stable",
+            Self::Beta => "beta",
+        }
+    }
+
+    pub fn from_db_str(raw: &str) -> Option<Self> {
+        match raw {
+            "stable" => Some(Self::Stable),
+            "beta" => Some(Self::Beta),
+            _ => None,
+        }
+    }
+}
+
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub struct UpdateStateRecord {
+    pub channel: UpdateChannel,
+    pub last_manifest_version: String,
+    pub last_manifest_pub_date: DateTime<Utc>,
+    pub previous_bundle_path: Option<String>,
+}
+
+/// A piece of work a bot runs outside the conversation that asked for it (004 US11).
+/// The task has its own session; `title_enc` is sealed like message content.
+#[derive(Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub struct BackgroundTaskRecord {
+    pub run_id: Uuid,
+    pub org_id: OrgId,
+    pub parent_session_id: Uuid,
+    pub parent_run_id: Uuid,
+    pub task_session_id: Uuid,
+    pub title_enc: Vec<u8>,
+    pub created_at: DateTime<Utc>,
+    /// When the outcome was posted back into the parent conversation.
+    pub reported_at: Option<DateTime<Utc>>,
+}
+
+impl fmt::Debug for BackgroundTaskRecord {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        f.debug_struct("BackgroundTaskRecord")
+            .field("run_id", &self.run_id)
+            .field("parent_session_id", &self.parent_session_id)
+            .field("title_enc", &"[REDACTED]")
+            .field("reported_at", &self.reported_at)
+            .finish_non_exhaustive()
+    }
+}

@@ -1097,6 +1097,14 @@ impl ErasureRepo for PgOrgScope {
             .await
             .map_err(map_sqlx_error)?
             .rows_affected();
+        sqlx::query(
+            "DELETE FROM background_tasks WHERE parent_session_id IN
+             (SELECT id FROM sessions WHERE subject_id = $1)",
+        )
+        .bind(subject_id.as_uuid())
+        .execute(&mut *tx)
+        .await
+        .map_err(map_sqlx_error)?;
         let _mem = sqlx::query(
             "UPDATE memories SET tombstoned = true, status = 'deleted', embedding = NULL WHERE subject_id = $1",
         )

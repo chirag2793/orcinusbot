@@ -6,17 +6,19 @@ use orcinus_core::{ActorId, OrgId, OrgResidency, SubjectId, Waiver, ZdrStatus};
 use uuid::Uuid;
 
 use crate::{
-    ApprovalRecord, AuditRow, BotRecord, BotSkillAllowRecord, BotState, BudgetRecord, ChainStatus,
-    ConnectorBreakerState, ConnectorGrantRecord, ConnectorInstallRecord, ConnectorInstallState,
-    ConnectorListingRecord, ConnectorRateStateRecord, ConnectorReviewStatus,
+    ApprovalRecord, AuditRow, BackgroundTaskRecord, BotRecord, BotSkillAllowRecord, BotState,
+    BudgetRecord, ChainStatus, ConnectorBreakerState, ConnectorGrantRecord, ConnectorInstallRecord,
+    ConnectorInstallState, ConnectorListingRecord, ConnectorRateStateRecord, ConnectorReviewStatus,
     ConnectorToolRiskRecord, ConnectorTrust, ConnectorVisibility, ControlLeaseRecord,
     DekEnvelopeRecord, ErasureRequestRecord, EventDeliveryRecord, EventDeliveryState,
-    EventSubscriptionRecord, MediaArtifactRecord, MemoryRecord, MemoryStatus, MessageRole,
-    NewAudit, NewSecretRecord, PolicyRuleRecord, ProposalKind, ProposalRecord, ProposalState,
-    ProviderZdrPolicyRecord, ReceiptRecord, RetentionPolicyRecord, RoutineAutonomy, RoutineCatchup,
-    RoutineFireRecord, RoutineFireState, RoutineRecord, RunRecord, RunState, RunStepRecord,
-    SandboxRecord, SecretGrantRecord, SessionRecord, SkillVersionRecord, Store, StoreError,
-    SubjectKeyRecord, TeachRecordingRecord, TokenMapRecord, TrustRootRecord, UsageRecord, audit,
+    EventSubscriptionRecord, GuestFormat, GuestImageRecord, GuestOs, ImportMode,
+    ImportSessionRecord, ImportSource, MediaArtifactRecord, MemoryRecord, MemoryStatus,
+    MessageRole, NewAudit, NewSecretRecord, PolicyLockStateRecord, PolicyRuleRecord, ProposalKind,
+    ProposalRecord, ProposalState, ProviderZdrPolicyRecord, ReceiptRecord, RetentionPolicyRecord,
+    RoutineAutonomy, RoutineCatchup, RoutineFireRecord, RoutineFireState, RoutineRecord, RunRecord,
+    RunState, RunStepRecord, SandboxRecord, SecretGrantRecord, SessionRecord, SkillVersionRecord,
+    Store, StoreError, SttModelRecord, SubjectKeyRecord, TeachRecordingRecord, TokenMapRecord,
+    TrustRootRecord, UpdateChannel, UpdateStateRecord, UsageRecord, audit,
 };
 use chrono::Duration as ChronoDuration;
 use orcinus_core::SandboxId;
@@ -2108,5 +2110,252 @@ pub async fn run_all_006<S: Store + Sync>(store: &S, org_a: OrgId, org_b: OrgId)
             .await
             .unwrap()
             .is_none()
+    );
+}
+
+/// Shared contract suite covering Migration 007 desktop, guest image, STT model, import session,
+/// policy lock, app settings, and updater state repositories + cross-tenant isolation.
+pub async fn run_all_007(store: &dyn Store) {
+    let org_a = OrgId::new();
+    let org_b = OrgId::new();
+    store.ensure_org(org_a, OrgResidency::Eu).await.unwrap();
+    store.ensure_org(org_b, OrgResidency::Other).await.unwrap();
+
+    let scope_a = store.scope(org_a).await.unwrap();
+    let scope_b = store.scope(org_b).await.unwrap();
+    let now = Utc.with_ymd_and_hms(2026, 6, 1, 12, 0, 0).unwrap();
+
+    // Guest image catalog metadata
+    let img_id = Uuid::new_v4();
+    scope_a
+        .desktop()
+        .upsert_guest_image(GuestImageRecord {
+            id: img_id,
+            os: GuestOs::Macos,
+            version: "0.7.0".to_string(),
+            format: GuestFormat::KernelDisk,
+            digest: [0xABu8; 32],
+            signature: vec![0x01, 0x02, 0x03],
+            capabilities: serde_json::json!({"gpu": false, "memory_mib": 2048}),
+            local_path: Some("/var/lib/orcinus/guest/macos-0.7.0.img".to_string()),
+            verified_at: Some(now),
+        })
+        .await
+        .unwrap();
+    let got_img = scope_a
+        .desktop()
+        .get_guest_image(GuestOs::Macos, "0.7.0", GuestFormat::KernelDisk)
+        .await
+        .unwrap()
+        .expect("guest image stored");
+    assert_eq!(got_img.id, img_id);
+    assert_eq!(got_img.digest, [0xABu8; 32]);
+    assert_eq!(
+        scope_a.desktop().list_guest_images().await.unwrap().len(),
+        1
+    );
+
+    // Org-scoped app_settings
+    scope_a
+        .desktop()
+        .set_app_setting("hotkey", serde_json::json!({"combo": "Alt+Space"}))
+        .await
+        .unwrap();
+    let setting_a = scope_a
+        .desktop()
+        .get_app_setting("hotkey")
+        .await
+        .unwrap()
+        .expect("setting_a");
+    assert_eq!(setting_a.value["combo"], "Alt+Space");
+    assert_eq!(
+        scope_a.desktop().list_app_settings().await.unwrap().len(),
+        1
+    );
+    assert!(
+        scope_b
+            .desktop()
+            .get_app_setting("hotkey")
+            .await
+            .unwrap()
+            .is_none()
+    );
+    assert!(
+        scope_b
+            .desktop()
+            .list_app_settings()
+            .await
+            .unwrap()
+            .is_empty()
+    );
+
+    // Org-scoped policy_lock_state
+    scope_a
+        .desktop()
+        .upsert_policy_lock(PolicyLockStateRecord {
+            org_id: org_a,
+            lock: serde_json::json!({"disable_cloud_stt": true, "disable_local_pc": false}),
+            signature: vec![0x99; 64],
+            fetched_at: now,
+            valid_until: now + ChronoDuration::days(7),
+        })
+        .await
+        .unwrap();
+    assert!(scope_a.desktop().get_policy_lock().await.unwrap().is_some());
+    assert!(scope_b.desktop().get_policy_lock().await.unwrap().is_none());
+
+    // STT models metadata
+    scope_a
+        .desktop()
+        .upsert_stt_model(SttModelRecord {
+            id: "base.en".to_string(),
+            size_bytes: 147_964_211,
+            sha256: [0xCDu8; 32],
+            local_path: Some("/var/lib/orcinus/stt/ggml-base.en.bin".to_string()),
+            verified_at: Some(now),
+        })
+        .await
+        .unwrap();
+    let got_model = scope_a
+        .desktop()
+        .get_stt_model("base.en")
+        .await
+        .unwrap()
+        .expect("stt model stored");
+    assert_eq!(got_model.size_bytes, 147_964_211);
+    assert_eq!(scope_a.desktop().list_stt_models().await.unwrap().len(), 1);
+
+    // Org-scoped import_sessions (counts only, zero secrets)
+    let sess_id = Uuid::new_v4();
+    scope_a
+        .desktop()
+        .record_import_session(ImportSessionRecord {
+            id: sess_id,
+            org_id: org_a,
+            source: ImportSource::OnePassword,
+            mode: ImportMode::Reference,
+            item_count: 14,
+            created_at: now,
+        })
+        .await
+        .unwrap();
+    assert_eq!(
+        scope_a
+            .desktop()
+            .list_import_sessions()
+            .await
+            .unwrap()
+            .len(),
+        1
+    );
+    assert!(
+        scope_b
+            .desktop()
+            .list_import_sessions()
+            .await
+            .unwrap()
+            .is_empty()
+    );
+
+    // Singleton update_state (rollback pointer + monotonic metadata)
+    scope_a
+        .desktop()
+        .upsert_update_state(UpdateStateRecord {
+            channel: UpdateChannel::Stable,
+            last_manifest_version: "0.7.1".to_string(),
+            last_manifest_pub_date: now,
+            previous_bundle_path: Some("/opt/orcinus/prev-0.7.0".to_string()),
+        })
+        .await
+        .unwrap();
+    let upd = scope_a
+        .desktop()
+        .get_update_state()
+        .await
+        .unwrap()
+        .expect("update state stored");
+    assert_eq!(upd.channel, UpdateChannel::Stable);
+    assert_eq!(upd.last_manifest_version, "0.7.1");
+}
+
+/// Background tasks (004 US11): ordering, single reporter, tenant isolation, erasure.
+pub async fn run_all_004_tasks(store: &dyn Store) {
+    let org_a = OrgId::new();
+    let org_b = OrgId::new();
+    store.ensure_org(org_a, OrgResidency::Eu).await.unwrap();
+    store.ensure_org(org_b, OrgResidency::Eu).await.unwrap();
+    let a = store.scope(org_a).await.unwrap();
+    let b = store.scope(org_b).await.unwrap();
+    let now = Utc.with_ymd_and_hms(2026, 6, 1, 12, 0, 0).unwrap();
+    let parent = Uuid::new_v4();
+    let task = |at| BackgroundTaskRecord {
+        run_id: Uuid::new_v4(),
+        org_id: org_a,
+        parent_session_id: parent,
+        parent_run_id: Uuid::new_v4(),
+        task_session_id: Uuid::new_v4(),
+        title_enc: vec![1, 2, 3],
+        created_at: at,
+        reported_at: None,
+    };
+    let first = task(now);
+    let second = task(now + chrono::Duration::seconds(1));
+    a.background_tasks().insert(second.clone()).await.unwrap();
+    a.background_tasks().insert(first.clone()).await.unwrap();
+    assert!(a.background_tasks().insert(first.clone()).await.is_err());
+
+    assert_eq!(
+        a.background_tasks().list_by_parent(parent).await.unwrap(),
+        vec![first.clone(), second.clone()]
+    );
+    assert_eq!(
+        a.background_tasks().get(first.run_id).await.unwrap(),
+        Some(first.clone())
+    );
+    let mut sessions = a.background_tasks().task_session_ids().await.unwrap();
+    sessions.sort();
+    let mut expected = vec![first.task_session_id, second.task_session_id];
+    expected.sort();
+    assert_eq!(sessions, expected);
+
+    assert!(
+        b.background_tasks()
+            .get(first.run_id)
+            .await
+            .unwrap()
+            .is_none()
+    );
+    assert!(
+        b.background_tasks()
+            .list_by_parent(parent)
+            .await
+            .unwrap()
+            .is_empty()
+    );
+    assert!(
+        b.background_tasks()
+            .task_session_ids()
+            .await
+            .unwrap()
+            .is_empty()
+    );
+    assert!(
+        !b.background_tasks()
+            .mark_reported(first.run_id, now)
+            .await
+            .unwrap()
+    );
+
+    assert!(
+        a.background_tasks()
+            .mark_reported(first.run_id, now)
+            .await
+            .unwrap()
+    );
+    assert!(
+        !a.background_tasks()
+            .mark_reported(first.run_id, now)
+            .await
+            .unwrap()
     );
 }

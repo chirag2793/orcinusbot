@@ -570,4 +570,77 @@ describe("BotsAndChatView", () => {
     expect(harness.spies.postMessage).not.toHaveBeenCalled();
     expect(screen.getByText(/voice transcript inserted/i)).toBeInTheDocument();
   });
+
+  it("restores a reply's steps from storage and hides raw tool messages (FR-014)", async () => {
+    const at = (s: number) => `2026-01-10T12:00:0${String(s)}Z`;
+    const harness = createTestHarness({
+      messages: [
+        { id: "m1", seq: 1, role: "user", content: "check it", tainted: false, created_at: at(0) },
+        {
+          id: "m2",
+          seq: 2,
+          role: "tool",
+          content: "raw tool text",
+          tainted: true,
+          created_at: at(2),
+        },
+        {
+          id: "m3",
+          seq: 3,
+          role: "assistant",
+          content: "All good.",
+          tainted: false,
+          created_at: at(3),
+        },
+      ],
+    });
+    vi.spyOn(harness.api, "listSessionRuns").mockResolvedValue([
+      {
+        run_id: "run-old",
+        state: "completed",
+        tainted: false,
+        created_at: at(1),
+        steps: [
+          { kind: "note", text: "Looking now." },
+          { kind: "tool", call_id: "c1", tool: "read_file", status: "completed" },
+        ],
+        reply: "All good.",
+      },
+    ]);
+    renderChatView(harness, { initialBotId: BOT_1.id, initialSessionId: SESSION_1.id });
+
+    expect(await screen.findByText("Reviewing files")).toBeTruthy();
+    expect(screen.getByText("Looking now.")).toBeTruthy();
+    await waitFor(() => {
+      expect(screen.getAllByText("All good.")).toHaveLength(1);
+    });
+    expect(screen.queryByText("raw tool text")).toBeNull();
+  });
+
+  it("keeps what the bot says and does in order while streaming", async () => {
+    const harness = createTestHarness();
+    const { container } = renderChatView(harness, {
+      initialBotId: BOT_1.id,
+      initialSessionId: SESSION_1.id,
+    });
+    await waitFor(() => {
+      expect(harness.sockets.length).toBeGreaterThan(0);
+    });
+    const socket = harness.sockets[0] as MockWebSocket;
+    const base = { session_id: SESSION_1.id };
+    act(() => {
+      socket.simulateOpen();
+      socket.simulateMessage({ ...base, event_seq: 1, delta: { run_id: "r1", text: "First. " } });
+      socket.simulateMessage({
+        ...base,
+        event_seq: 2,
+        tool_call: { run_id: "r1", call_id: "c1", tool: "shell_exec", args_redacted: "{}" },
+      });
+      socket.simulateMessage({ ...base, event_seq: 3, delta: { run_id: "r1", text: "Second." } });
+    });
+    await screen.findByText("Running a command");
+    const turn = container.querySelector('[data-run-id="r1"]')?.textContent ?? "";
+    expect(turn.indexOf("First.")).toBeLessThan(turn.indexOf("Running a command"));
+    expect(turn.indexOf("Running a command")).toBeLessThan(turn.indexOf("Second."));
+  });
 });

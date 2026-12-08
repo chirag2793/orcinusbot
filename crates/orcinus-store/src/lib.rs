@@ -17,19 +17,21 @@ use zeroize::Zeroizing;
 
 pub use error::StoreError;
 pub use models::{
-    ApprovalRecord, AuditRow, BotRecord, BotSkillAllowRecord, BotState, BudgetRecord,
-    BudgetReservationRecord, ChainKeyRotationPolicy, ChainReport, ChainStatus,
-    ConnectorBreakerState, ConnectorGrantRecord, ConnectorInstallRecord, ConnectorInstallState,
-    ConnectorListingRecord, ConnectorRateStateRecord, ConnectorReviewStatus,
+    AppSettingRecord, ApprovalRecord, AuditRow, BackgroundTaskRecord, BotRecord,
+    BotSkillAllowRecord, BotState, BudgetRecord, BudgetReservationRecord, ChainKeyRotationPolicy,
+    ChainReport, ChainStatus, ConnectorBreakerState, ConnectorGrantRecord, ConnectorInstallRecord,
+    ConnectorInstallState, ConnectorListingRecord, ConnectorRateStateRecord, ConnectorReviewStatus,
     ConnectorToolRiskRecord, ConnectorTrust, ConnectorVisibility, ControlLeaseRecord,
     DekEnvelopeRecord, ErasureRequestRecord, EventDeliveryRecord, EventDeliveryState,
-    EventSubscriptionRecord, MediaArtifactRecord, MemoryRecord, MemoryStatus, MessageRecord,
-    MessageRole, NewAudit, NewSecretRecord, OrganizationRecord, PolicyRuleRecord, ProposalKind,
-    ProposalRecord, ProposalState, ProviderConnectionRecord, ProviderZdrPolicyRecord,
-    ReceiptRecord, RetentionPolicyRecord, RoutineAutonomy, RoutineCatchup, RoutineFireRecord,
-    RoutineFireState, RoutineRecord, RunRecord, RunState, RunStepRecord, SandboxRecord,
-    SecretGrantRecord, SecretMetadataRecord, SessionRecord, SkillRecord, SkillVersionRecord,
-    SubjectKeyRecord, TeachRecordingRecord, TokenMapRecord, TrustRootRecord, UsageRecord,
+    EventSubscriptionRecord, GuestFormat, GuestImageRecord, GuestOs, ImportMode,
+    ImportSessionRecord, ImportSource, MediaArtifactRecord, MemoryRecord, MemoryStatus,
+    MessageRecord, MessageRole, NewAudit, NewSecretRecord, OrganizationRecord,
+    PolicyLockStateRecord, PolicyRuleRecord, ProposalKind, ProposalRecord, ProposalState,
+    ProviderConnectionRecord, ProviderZdrPolicyRecord, ReceiptRecord, RetentionPolicyRecord,
+    RoutineAutonomy, RoutineCatchup, RoutineFireRecord, RoutineFireState, RoutineRecord, RunRecord,
+    RunState, RunStepRecord, SandboxRecord, SecretGrantRecord, SecretMetadataRecord, SessionRecord,
+    SkillRecord, SkillVersionRecord, SttModelRecord, SubjectKeyRecord, TeachRecordingRecord,
+    TokenMapRecord, TrustRootRecord, UpdateChannel, UpdateStateRecord, UsageRecord,
     WebhookDeliveryRecord,
 };
 
@@ -83,6 +85,8 @@ pub trait OrgScope: Send + Sync {
     fn receipts(&self) -> &dyn ReceiptRepo;
     fn events(&self) -> &dyn EventRepo;
     fn proposals(&self) -> &dyn ProposalRepo;
+    fn desktop(&self) -> &dyn DesktopRepo;
+    fn background_tasks(&self) -> &dyn BackgroundTaskRepo;
 }
 
 #[async_trait]
@@ -660,4 +664,43 @@ pub trait ProposalRepo: Send + Sync {
         id: Uuid,
     ) -> Result<Option<TeachRecordingRecord>, StoreError>;
     async fn purge_expired_teach_recordings(&self, now: DateTime<Utc>) -> Result<u64, StoreError>;
+}
+
+#[async_trait]
+pub trait BackgroundTaskRepo: Send + Sync {
+    async fn insert(&self, rec: BackgroundTaskRecord) -> Result<(), StoreError>;
+    async fn get(&self, run_id: Uuid) -> Result<Option<BackgroundTaskRecord>, StoreError>;
+    /// Tasks started from one conversation, oldest first.
+    async fn list_by_parent(
+        &self,
+        parent_session_id: Uuid,
+    ) -> Result<Vec<BackgroundTaskRecord>, StoreError>;
+    /// Sessions that belong to tasks and so are not conversations of their own.
+    async fn task_session_ids(&self) -> Result<Vec<Uuid>, StoreError>;
+    /// Returns `true` for the one caller that gets to report the outcome.
+    async fn mark_reported(&self, run_id: Uuid, at: DateTime<Utc>) -> Result<bool, StoreError>;
+}
+
+#[async_trait]
+pub trait DesktopRepo: Send + Sync {
+    async fn upsert_guest_image(&self, rec: GuestImageRecord) -> Result<(), StoreError>;
+    async fn get_guest_image(
+        &self,
+        os: GuestOs,
+        version: &str,
+        format: GuestFormat,
+    ) -> Result<Option<GuestImageRecord>, StoreError>;
+    async fn list_guest_images(&self) -> Result<Vec<GuestImageRecord>, StoreError>;
+    async fn set_app_setting(&self, key: &str, value: serde_json::Value) -> Result<(), StoreError>;
+    async fn get_app_setting(&self, key: &str) -> Result<Option<AppSettingRecord>, StoreError>;
+    async fn list_app_settings(&self) -> Result<Vec<AppSettingRecord>, StoreError>;
+    async fn upsert_policy_lock(&self, rec: PolicyLockStateRecord) -> Result<(), StoreError>;
+    async fn get_policy_lock(&self) -> Result<Option<PolicyLockStateRecord>, StoreError>;
+    async fn upsert_stt_model(&self, rec: SttModelRecord) -> Result<(), StoreError>;
+    async fn get_stt_model(&self, id: &str) -> Result<Option<SttModelRecord>, StoreError>;
+    async fn list_stt_models(&self) -> Result<Vec<SttModelRecord>, StoreError>;
+    async fn record_import_session(&self, rec: ImportSessionRecord) -> Result<(), StoreError>;
+    async fn list_import_sessions(&self) -> Result<Vec<ImportSessionRecord>, StoreError>;
+    async fn upsert_update_state(&self, rec: UpdateStateRecord) -> Result<(), StoreError>;
+    async fn get_update_state(&self) -> Result<Option<UpdateStateRecord>, StoreError>;
 }

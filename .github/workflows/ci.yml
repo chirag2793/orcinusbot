@@ -61,7 +61,7 @@ jobs:
         run: |
           cargo install --locked cargo-hack || true
           if command -v cargo-hack >/dev/null 2>&1; then
-            cargo hack check --locked --each-feature --exclude-all-features -p orcinus-sandbox -p orcinus-vault -p orcinus-approvals -p orcinus-mcp -p orcinus-mcp-first -p orcinus-search -p orcinus-mcp-kit -p server-hosted -p server-local
+            cargo hack check --locked --each-feature --exclude-all-features -p orcinus-sandbox -p orcinus-vault -p orcinus-approvals -p orcinus-mcp -p orcinus-mcp-first -p orcinus-search -p orcinus-mcp-kit -p server-hosted -p server-local -p orcinus-desktop -p orcinus-stt -p orcinus-import -p orcinus-redactor
           fi
 
   portable-matrix:
@@ -80,6 +80,23 @@ jobs:
         run: |
           cargo check --locked -p orcinus-core -p orcinus-llm -p orcinus-agent -p orcinus-store -p orcinus-store-pg -p orcinus-store-sqlite -p orcinus-vault -p orcinus-approvals -p orcinus-tools -p orcinus-scheduler -p orcinus-receipts -p orcinus-memory -p orcinus-skills -p orcinus-forecast -p orcinus-teach -p orcinus-mcp -p orcinus-mcp-first -p orcinus-search -p orcinus-mcp-kit
           cargo test --locked -p orcinus-core -p orcinus-llm -p orcinus-store -p orcinus-approvals -p orcinus-tools -p orcinus-scheduler -p orcinus-receipts -p orcinus-memory -p orcinus-skills -p orcinus-forecast -p orcinus-teach -p orcinus-mcp -p orcinus-mcp-first -p orcinus-search -p orcinus-mcp-kit
+
+  # 007 T043: hosted runners, because the self-hosted pool is Linux only.
+  desktop-007-cross-platform:
+    name: 007 Portable Suites (${{ matrix.os }})
+    strategy:
+      fail-fast: false
+      matrix:
+        os: [ubuntu-latest, macos-latest, windows-latest]
+    runs-on: ${{ matrix.os }}
+    steps:
+      - uses: actions/checkout@v4
+      - uses: dtolnay/rust-toolchain@master
+        with:
+          toolchain: "1.100.1"
+      - uses: Swatinem/rust-cache@v2
+      - name: Test the 007 crates
+        run: cargo test --locked -p orcinus-desktop -p orcinus-stt -p orcinus-import -p orcinus-redactor -p orcinus-sandbox
 
   test-workspace:
     name: Workspace Tests
@@ -114,6 +131,12 @@ jobs:
         run: |
           cargo test --locked -p orcinus-mcp -p orcinus-search -p orcinus-mcp-first -p orcinus-mcp-kit
           cargo test --locked -p orcinus-tests --test security -- fuzz_005 egress_005 leak_canaries_005 failure_injection_005
+      - name: desktop-007-conformance
+        run: |
+          cargo test --locked -p orcinus-desktop -p orcinus-stt -p orcinus-import -p orcinus-redactor
+          cargo test --locked -p orcinus-sandbox --test drivers_007_contract
+          cargo test --locked -p orcinus-tests --test security -- fuzz_007 leak_canaries_007 failure_injection_007
+          ./scripts/vm-matrix.sh --verify-local
       - name: Check benchmark regression threshold (<=20%)
         run: ./scripts/check-bench.sh
 
@@ -144,6 +167,9 @@ jobs:
             targets: "manifest_parse oauth_redirect tool_desc mcp_message"
           - crate: orcinus-scheduler
             targets: "webhook_payload cron_expr skill_bundle receipt_json app_event teach_recording"
+          - crate: desktop-app
+            fuzz_dir: apps/desktop/fuzz
+            targets: "update_manifest guest_catalog import_cli ipc_message"
     steps:
       - uses: actions/checkout@v4
       # cargo-fuzz needs nightly (sanitizer flags); the workspace itself stays on the pinned stable.
@@ -155,13 +181,14 @@ jobs:
           tool: cargo-fuzz
       - uses: Swatinem/rust-cache@v2
         with:
-          workspaces: crates/${{ matrix.crate }}/fuzz
+          workspaces: ${{ matrix.fuzz_dir || format('crates/{0}/fuzz', matrix.crate) }}
       - name: Fuzz each target for 30 s (smoke; the long runs are nightly)
         run: |
+          FDIR="${{ matrix.fuzz_dir || format('crates/{0}/fuzz', matrix.crate) }}"
           for t in ${{ matrix.targets }}; do
             # cargo-fuzz has no --manifest-path; --fuzz-dir selects the crate. --target is explicit
             # because prebuilt cargo-fuzz binaries default to their own (musl) triple.
-            cargo fuzz run --fuzz-dir crates/${{ matrix.crate }}/fuzz --target x86_64-unknown-linux-gnu "$t" -- -max_total_time=30 || exit 1
+            cargo fuzz run --fuzz-dir "$FDIR" --target x86_64-unknown-linux-gnu "$t" -- -max_total_time=30 || exit 1
           done
 
   flaky-quarantine:
