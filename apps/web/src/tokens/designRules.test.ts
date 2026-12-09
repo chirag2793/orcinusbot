@@ -1,3 +1,4 @@
+/* eslint-disable security/detect-non-literal-fs-filename -- Walks the repo's own source tree; no user input. */
 import { readdirSync, readFileSync, statSync } from "node:fs";
 import { join } from "node:path";
 import { describe, expect, it } from "vitest";

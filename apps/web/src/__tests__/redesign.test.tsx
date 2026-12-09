@@ -1,3 +1,4 @@
+/* eslint-disable security/detect-non-literal-fs-filename, security/detect-non-literal-regexp -- Reads the repo's own stylesheet and builds a pattern per theme name; no user input. */
 import { readFileSync } from "node:fs";
 import { resolve } from "node:path";
 import { createMemoryHistory } from "@tanstack/react-router";
