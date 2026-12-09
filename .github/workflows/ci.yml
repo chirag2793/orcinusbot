@@ -335,14 +335,16 @@ jobs:
         run: pnpm --dir apps/web install --frozen-lockfile
       - name: Install Playwright browsers
         run: pnpm --dir apps/web exec playwright install --with-deps chromium firefox webkit
+      # The mock API server serves apps/web/dist, so the bundle must exist before the tests run;
+      # Lighthouse below reuses the same build.
+      - name: Build production bundle
+        working-directory: apps/web
+        run: pnpm exec vite build
       - name: Run Playwright E2E across Chromium, Firefox, and WebKit
         working-directory: apps/web
         env:
           PLAYWRIGHT_ALL_BROWSERS: "1"
         run: PLAYWRIGHT_ALL_BROWSERS=1 pnpm run test:e2e
-      - name: Build production bundle for Lighthouse CI
-        working-directory: apps/web
-        run: pnpm exec vite build
       - name: Run Lighthouse CI budgets
         working-directory: apps/web
         run: pnpm dlx @lhci/cli@0.14.x autorun --config=lighthouserc.json
