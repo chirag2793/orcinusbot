@@ -1,0 +1,5 @@
+name = "triage"
+version_label = "1.0.0"
+description = "Triage invoices"
+instructions = "Read invoice summary"
+grant_tools = ["shell.exec"]

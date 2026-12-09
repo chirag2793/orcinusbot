@@ -3,6 +3,9 @@
 mod repo_002;
 mod repo_003;
 mod repo_005;
+mod repo_006;
+mod repo_007;
+mod repo_tasks;
 mod tls;
 
 use std::collections::BTreeMap;
@@ -15,12 +18,13 @@ use orcinus_core::{ActorId, OrgId, OrgResidency, SubjectId, Waiver, ZdrStatus};
 use orcinus_store::audit::{self, AuditKeyWrapper, GENESIS_PREV_HASH};
 use orcinus_store::migrations::{self, migration_checksum};
 use orcinus_store::{
-    ApprovalRepo, AuditRepo, AuditRow, BotRepo, BudgetRepo, ChainReport, ConnectorCatalogRepo,
-    ConnectorGrantRepo, ConnectorInstallRepo, DekEnvelopeRepo, ErasureRepo, LeaseRepo,
-    MediaArtifactRepo, MessageRepo, NewAudit, OrgScope, OrganizationRecord, PolicyRuleRepo,
-    ProviderConnectionRepo, ProviderPolicyRepo, ProviderZdrPolicyRecord, RetentionPolicyRecord,
-    RetentionRepo, RunRepo, SandboxRepo, SecretGrantRepo, SecretRepo, SessionRepo, StepRepo, Store,
-    StoreError, SubjectKeyRecord, SubjectKeyRepo, TokenMapRepo, UsageRepo,
+    ApprovalRepo, AuditRepo, AuditRow, BackgroundTaskRepo, BotRepo, BudgetRepo, ChainReport,
+    ConnectorCatalogRepo, ConnectorGrantRepo, ConnectorInstallRepo, DekEnvelopeRepo, DesktopRepo,
+    ErasureRepo, EventRepo, LeaseRepo, MediaArtifactRepo, MemoryRepo, MessageRepo, NewAudit,
+    OrgScope, OrganizationRecord, PolicyRuleRepo, ProposalRepo, ProviderConnectionRepo,
+    ProviderPolicyRepo, ProviderZdrPolicyRecord, ReceiptRepo, RetentionPolicyRecord, RetentionRepo,
+    RoutineRepo, RunRepo, SandboxRepo, SecretGrantRepo, SecretRepo, SessionRepo, SkillRepo,
+    StepRepo, Store, StoreError, SubjectKeyRecord, SubjectKeyRepo, TokenMapRepo, UsageRepo,
 };
 use sqlx::postgres::{PgConnectOptions, PgPoolOptions, PgSslMode};
 use sqlx::{Executor, PgPool, Postgres, Row, Transaction};
@@ -410,6 +414,38 @@ impl OrgScope for PgOrgScope {
     }
 
     fn connector_grants(&self) -> &dyn ConnectorGrantRepo {
+        self
+    }
+
+    fn routines(&self) -> &dyn RoutineRepo {
+        self
+    }
+
+    fn memories(&self) -> &dyn MemoryRepo {
+        self
+    }
+
+    fn skills(&self) -> &dyn SkillRepo {
+        self
+    }
+
+    fn receipts(&self) -> &dyn ReceiptRepo {
+        self
+    }
+
+    fn events(&self) -> &dyn EventRepo {
+        self
+    }
+
+    fn proposals(&self) -> &dyn ProposalRepo {
+        self
+    }
+
+    fn desktop(&self) -> &dyn DesktopRepo {
+        self
+    }
+
+    fn background_tasks(&self) -> &dyn BackgroundTaskRepo {
         self
     }
 }

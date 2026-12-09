@@ -42,7 +42,12 @@ apps/web/
 - **R11 Layout (redesign)**: conversation-first: one sidebar (conversations, then Chat/Approvals/Live View/Routines and a collapsed Manage group), a centred chat column, and an optional computer panel. Bot and session state lives in `features/chat/workspace.tsx` so the sidebar and chat share it. No top bar.
 - **R12 Visual identity (redesign)**: orca and ocean palette expressed only as CSS tokens, see [design.md](design.md). Original inline SVG mark; no new fonts or dependencies.
 
+- **R13 Background tasks** *(2026-12-08)*: a task is an ordinary run in a session of its own, linked by a `background_tasks` row, so governance needs no second code path. The bot starts one with the `start_background_task` tool; ids derive from the step, so a repeated step finds the same task. The task cannot see the parent conversation. Its step limit is 24 (a chat reply has 8).
+- **R14 Activity** *(2026-12-08)*: read from the stored run steps, not from the in-memory event log. The task list and window poll every 2 s while something runs.
+- **R15 SQLite writers** *(2026-12-08)*: read-then-write transactions start `IMMEDIATE`. Deferred ones failed with "database is locked" when two runs wrote at once.
+
 ## 4. Contracts
+`GET /v1/sessions/{id}/tasks`, `GET /v1/sessions/{id}/runs`, `GET /v1/runs/{id}/activity`; cancel through `POST /v1/runs/{id}/cancel`.
 Consumes server OpenAPI (REST) and WS event schema (002/003); UI route map; component contracts documented in Storybook; `platform.ts` interface for shells; e2e fixtures API (`/test/*` endpoints only in test builds).
 
 ## 5. Quickstart

@@ -57,12 +57,14 @@ use uuid::Uuid;
 use crate::agent_loop::{
     GovernanceContext, RunConfig, ToolExecutor, ToolOutput, execute_or_resume_run_governed,
 };
+use crate::automation::{Automation, receipts, run_context, scheduler};
 use crate::checkpoint::StepIntent;
 use crate::connector_dispatch::ConnectorDispatchContext;
 use crate::context::AgentEvent;
 use crate::error::AgentError;
 use crate::lease::{ControlLeaseService, DEFAULT_LEASE_TTL_SECS};
 use crate::sandbox::{SandboxManager, SandboxTools};
+use crate::tasks;
 use crate::ws::{WsClientFrame, WsHub, WsServerFrame, parse_ws_client_frame};
 
 #[derive(Debug, Clone)]
@@ -129,6 +131,8 @@ pub struct GovernanceHandles {
     pub manifest_envelopes: Arc<Mutex<HashMap<Uuid, SignedManifestEnvelope>>>,
     pub connector_dispatch: Option<Arc<ConnectorDispatchContext>>,
     pub sandboxes: Option<Arc<SandboxManager>>,
+    /// Receipt and webhook keys, and the memory index.
+    pub automation: Arc<Automation>,
 }
 
 impl GovernanceHandles {
@@ -156,6 +160,7 @@ impl GovernanceHandles {
             manifest_envelopes: Arc::new(Mutex::new(HashMap::new())),
             connector_dispatch: None,
             sandboxes: None,
+            automation: Arc::new(Automation::ephemeral()),
         }
     }
 
@@ -404,6 +409,7 @@ pub struct MessageView {
     pub role: MessageRole,
     pub content: String,
     pub tainted: bool,
+    pub created_at: DateTime<Utc>,
 }
 
 #[derive(Debug, Deserialize)]
@@ -428,36 +434,36 @@ struct LeaseDeleteQuery {
     lease_id: Option<Uuid>,
 }
 
-struct ApiError {
+pub(crate) struct ApiError {
     status: StatusCode,
     message: String,
 }
 
 impl ApiError {
-    fn new(status: StatusCode, message: impl Into<String>) -> Self {
+    pub(crate) fn new(status: StatusCode, message: impl Into<String>) -> Self {
         Self {
             status,
             message: message.into(),
         }
     }
 
-    fn unauthorized() -> Self {
+    pub(crate) fn unauthorized() -> Self {
         Self::new(StatusCode::UNAUTHORIZED, "unauthorized")
     }
 
-    fn forbidden(msg: impl Into<String>) -> Self {
+    pub(crate) fn forbidden(msg: impl Into<String>) -> Self {
         Self::new(StatusCode::FORBIDDEN, msg)
     }
 
-    fn not_found(msg: impl Into<String>) -> Self {
+    pub(crate) fn not_found(msg: impl Into<String>) -> Self {
         Self::new(StatusCode::NOT_FOUND, msg)
     }
 
-    fn bad_request(msg: impl Into<String>) -> Self {
+    pub(crate) fn bad_request(msg: impl Into<String>) -> Self {
         Self::new(StatusCode::BAD_REQUEST, msg)
     }
 
-    fn internal(msg: impl Into<String>) -> Self {
+    pub(crate) fn internal(msg: impl Into<String>) -> Self {
         Self::new(StatusCode::INTERNAL_SERVER_ERROR, msg)
     }
 }
@@ -492,7 +498,7 @@ impl IntoResponse for ApiError {
 
 #[must_use]
 pub fn openapi_spec() -> serde_json::Value {
-    json!({
+    let mut spec = json!({
         "openapi": "3.1.0",
         "info": {
             "title": "OrcinusBot Control API",
@@ -605,7 +611,19 @@ pub fn openapi_spec() -> serde_json::Value {
                 "get": {"summary": "Authenticated WebSocket stream with monotonic replay"}
             }
         }
-    })
+    });
+    if let (Some(paths), serde_json::Value::Object(more)) = (
+        spec["paths"].as_object_mut(),
+        crate::automation::api::openapi_paths(),
+    ) {
+        paths.extend(more);
+    }
+    if let (Some(paths), serde_json::Value::Object(more)) =
+        (spec["paths"].as_object_mut(), tasks::openapi_paths())
+    {
+        paths.extend(more);
+    }
+    spec
 }
 
 pub fn build_api_router(state: ApiState) -> Router {
@@ -673,6 +691,8 @@ fn build_api_router_with_gov(state: ApiState, gov: Arc<GovernanceHandles>) -> Ro
         .route("/v1/bots/{id}/grants", post(grant_bot_connector_handler))
         .route("/v1/policy/lock", get(get_policy_lock))
         .route("/v1/ws", get(ws_upgrade))
+        .merge(crate::automation::api::routes())
+        .merge(tasks::routes())
         .layer(Extension(gov))
         .with_state(state)
 }
@@ -754,9 +774,7 @@ impl ToolExecutor for NoopToolExecutor {
 #[must_use]
 pub fn verifier_from_env(edition: Edition) -> Arc<dyn AuthVerifier> {
     let mut verifier = StaticTokenVerifier::new();
-    if let Ok(token) = std::env::var("ORCINUS_API_TOKEN")
-        && !token.trim().is_empty()
-    {
+    if let Some(token) = crate::runtime::secret_env("ORCINUS_API_TOKEN") {
         let org_id = token_org_id(edition);
         verifier.insert(
             token,
@@ -770,7 +788,7 @@ pub fn verifier_from_env(edition: Edition) -> Arc<dyn AuthVerifier> {
     Arc::new(verifier)
 }
 
-fn token_org_id(edition: Edition) -> OrgId {
+pub(crate) fn token_org_id(edition: Edition) -> OrgId {
     std::env::var("ORCINUS_ORG_ID")
         .ok()
         .and_then(|raw| Uuid::parse_str(raw.trim()).ok())
@@ -782,7 +800,7 @@ fn token_org_id(edition: Edition) -> OrgId {
 
 /// The single token owner keeps the same subject across restarts, so their sessions,
 /// grants and erasure requests still refer to them.
-fn owner_subject(org_id: OrgId) -> SubjectId {
+pub(crate) fn owner_subject(org_id: OrgId) -> SubjectId {
     let mut input = b"orcinus-owner-subject-v1".to_vec();
     input.extend_from_slice(org_id.as_uuid().as_bytes());
     let digest = <Sha256 as sha2::Digest>::digest(&input);
@@ -813,6 +831,7 @@ fn runtime(
     let mut gov = GovernanceHandles::new(true);
     gov.vault = Arc::clone(&keys.vault);
     gov.signer = keys.signer;
+    gov.automation = Arc::new(Automation::derive(&keys.automation_seed));
     gov.connector_dispatch = Some(Arc::new(crate::runtime::connector_dispatch(
         edition, keys.vault,
     )));
@@ -931,18 +950,19 @@ pub async fn build_runtime_router(
     let runtime = runtime(store, edition, keys)?;
     replay_erasures(&runtime).await?;
     let Runtime { state, gov } = runtime;
-    if std::env::var("ORCINUS_API_TOKEN").map_or(true, |t| t.trim().is_empty()) {
+    if crate::runtime::secret_env("ORCINUS_API_TOKEN").is_none() {
         tracing::warn!("ORCINUS_API_TOKEN is not set: nobody can sign in");
     }
     crate::runtime::spawn_maintenance(Arc::clone(&state.store));
     tokio::spawn(recovery_loop(state.clone(), Arc::clone(&gov)));
+    tokio::spawn(scheduler::run_loop(state.clone(), Arc::clone(&gov)));
     let auth = Arc::clone(&state.auth);
     let api = build_governed_api_router(state, gov);
     let web_dir = std::env::var_os("ORCINUS_WEB_DIR").map(std::path::PathBuf::from);
     Ok(crate::web::with_web(api, auth, edition, web_dir).layer(TraceLayer::new_for_http()))
 }
 
-/// The `worker` process: recovers abandoned runs until it is stopped. The server does the
+/// The `worker` process: runs due routines and recovers abandoned runs until stopped. The server does the
 /// same, so a worker adds capacity and covers for a server that is down.
 pub async fn run_worker(
     store: Arc<dyn Store>,
@@ -954,7 +974,8 @@ pub async fn run_worker(
     let Runtime { state, gov } = runtime;
     tracing::info!("worker started");
     tokio::select! {
-        () = recovery_loop(state, gov) => Ok(()),
+        () = recovery_loop(state.clone(), Arc::clone(&gov)) => Ok(()),
+        () = scheduler::run_loop(state, gov) => Ok(()),
         stopped = tokio::signal::ctrl_c() => stopped.map_err(|e| e.to_string()),
     }
 }
@@ -1022,7 +1043,7 @@ fn extract_bearer(headers: &HeaderMap) -> Option<&str> {
         .filter(|t| !t.is_empty())
 }
 
-async fn authenticate(
+pub(crate) async fn authenticate(
     state: &ApiState,
     headers: &HeaderMap,
 ) -> Result<(AuthPrincipal, Box<dyn OrgScope>), ApiError> {
@@ -1044,7 +1065,7 @@ fn metadata_hmac(org_id: OrgId, actor: ActorId, detail: &str) -> [u8; 32] {
     mac.finalize().into_bytes().into()
 }
 
-async fn append_audit(
+pub(crate) async fn append_audit(
     scope: &dyn OrgScope,
     principal: &AuthPrincipal,
     action_class: &str,
@@ -1198,7 +1219,11 @@ async fn list_sessions(
     if scope.bots().get(bot_id).await?.is_none() {
         return Err(ApiError::not_found("bot not found"));
     }
-    Ok(Json(scope.sessions().list_by_bot(bot_id, 200, 0).await?))
+    // A task's session is not a conversation of its own.
+    let task_sessions = scope.background_tasks().task_session_ids().await?;
+    let mut sessions = scope.sessions().list_by_bot(bot_id, 200, 0).await?;
+    sessions.retain(|s| !task_sessions.contains(&s.id));
+    Ok(Json(sessions))
 }
 
 async fn create_session(
@@ -1262,6 +1287,7 @@ async fn list_messages(
             role: m.role,
             content: String::from_utf8_lossy(&plain).into_owned(),
             tainted: m.tainted,
+            created_at: m.created_at,
         });
     }
     Ok(Json(out))
@@ -1277,7 +1303,7 @@ impl Drop for WorkerSlotGuard {
     }
 }
 
-async fn spawn_run_execution(
+pub(crate) async fn spawn_run_execution(
     state: ApiState,
     gov: Arc<GovernanceHandles>,
     principal: AuthPrincipal,
@@ -1318,19 +1344,64 @@ async fn spawn_run_execution(
 
         let outcome = match state.store.scope(principal.org_id).await {
             Ok(bg_scope) => {
-                let bot_id = bg_scope
-                    .sessions()
-                    .get(session_id)
-                    .await
-                    .ok()
-                    .flatten()
-                    .map(|s| s.bot_id);
-                let sandbox = gov.sandboxes.clone().zip(bot_id);
-                let tools: Arc<dyn ToolExecutor> = match &sandbox {
+                let session = bg_scope.sessions().get(session_id).await.ok().flatten();
+                let sandbox = gov
+                    .sandboxes
+                    .clone()
+                    .zip(session.as_ref().map(|s| s.bot_id));
+                let mut tools: Arc<dyn ToolExecutor> = match &sandbox {
                     Some((manager, bot_id)) => {
                         Arc::new(SandboxTools::new(Arc::clone(manager), *bot_id))
                     }
                     None => Arc::clone(&state.tools),
+                };
+                if enforce_policy && let Some(session) = &session {
+                    tools = Arc::new(run_context::MemoryTools {
+                        inner: tools,
+                        store: Arc::clone(&state.store),
+                        gov: Arc::clone(&gov),
+                        org_id: principal.org_id,
+                        bot_id: session.bot_id,
+                        subject_id: session.subject_id,
+                        run_id,
+                    });
+                }
+                let is_task = bg_scope
+                    .background_tasks()
+                    .get(run_id)
+                    .await
+                    .ok()
+                    .flatten()
+                    .is_some();
+                // No nesting, and nothing unattended starts more unattended work.
+                let from_routine = bg_scope
+                    .routines()
+                    .get_fire_by_run(run_id)
+                    .await
+                    .ok()
+                    .flatten()
+                    .is_some();
+                if enforce_policy
+                    && !is_task
+                    && !from_routine
+                    && let Some(session) = &session
+                {
+                    tools = Arc::new(tasks::TaskTools {
+                        inner: tools,
+                        state: state.clone(),
+                        gov: Arc::clone(&gov),
+                        principal: principal.clone(),
+                        session: session.clone(),
+                        run_id,
+                        model: model_owned.clone(),
+                    });
+                }
+                let base_prompt = bot_system_prompt(bg_scope.as_ref(), session_id).await;
+                let context =
+                    run_context::prepare(bg_scope.as_ref(), &gov, run_id, base_prompt).await;
+                let (system_prompt, unattended, mut refused) = match context {
+                    Ok(c) => (c.system_prompt, c.routine.is_some(), None),
+                    Err(err) => (None, false, Some(err)),
                 };
                 let cfg = RunConfig {
                     worker_id: gov.worker_id.clone(),
@@ -1340,8 +1411,8 @@ async fn spawn_run_execution(
                         now: Utc::now(),
                     },
                     model: model_owned,
-                    system_prompt: bot_system_prompt(bg_scope.as_ref(), session_id).await,
-                    max_steps: 8,
+                    system_prompt,
+                    max_steps: if is_task { tasks::TASK_MAX_STEPS } else { 8 },
                     sandbox_id: sandbox.as_ref().map(|(_, id)| SandboxId::from_uuid(*id)),
                 };
                 let mut gov_ctx = if enforce_policy {
@@ -1352,6 +1423,9 @@ async fn spawn_run_execution(
                 };
                 if let Some(cd) = connector_dispatch {
                     gov_ctx = gov_ctx.with_connector_dispatch(cd);
+                }
+                if unattended {
+                    gov_ctx.approval_ttl_secs = run_context::ROUTINE_APPROVAL_TTL_SECS;
                 }
                 let execution = execute_or_resume_run_governed(
                     &*bg_scope,
@@ -1366,9 +1440,14 @@ async fn spawn_run_execution(
                 );
                 // Losing the lease drops the execution without touching the run, because
                 // another executor now owns it.
-                tokio::select! {
-                    done = execution => done,
-                    () = keep_lease(&*bg_scope, run_id, &cfg.worker_id) => Ok(RunState::Running),
+                match refused.take() {
+                    // A skill that fails its digest check stops the run before the model
+                    // sees anything.
+                    Some(err) => Err(err),
+                    None => tokio::select! {
+                        done = execution => done,
+                        () = keep_lease(&*bg_scope, run_id, &cfg.worker_id) => Ok(RunState::Running),
+                    },
                 }
             }
             Err(e) => Err(AgentError::Store(e)),
@@ -1385,10 +1464,29 @@ async fn spawn_run_execution(
         drop(tx);
         let _ = forwarder.await;
         state.run_cancels.lock().await.remove(&run_id);
+        if let Ok(scope) = state.store.scope(principal.org_id).await {
+            receipts::settle_quietly(scope.as_ref(), &gov.automation, run_id).await;
+            tasks::report_quietly(scope.as_ref(), run_id).await;
+        }
     });
 }
 
-const RUN_LEASE_SECS: i64 = 30;
+pub(crate) const RUN_LEASE_SECS: i64 = 30;
+
+/// [`spawn_run_execution`] behind a boxed future, so a running task can start another
+/// without the compiler having to expand the type into itself.
+pub(crate) fn spawn_run_boxed(
+    state: ApiState,
+    gov: Arc<GovernanceHandles>,
+    principal: AuthPrincipal,
+    session_id: Uuid,
+    run_id: Uuid,
+    model: String,
+) -> std::pin::Pin<Box<dyn std::future::Future<Output = ()> + Send>> {
+    Box::pin(spawn_run_execution(
+        state, gov, principal, session_id, run_id, model,
+    ))
+}
 
 /// Renews the lease until it is lost. A finished run no longer accepts a claim, so this
 /// only returns while the execution it races is still going if someone else took over.
@@ -1569,22 +1667,35 @@ async fn get_run(
 
 async fn cancel_run(
     State(state): State<ApiState>,
+    Extension(gov): Extension<Arc<GovernanceHandles>>,
     headers: HeaderMap,
     Path(run_id): Path<Uuid>,
 ) -> Result<Json<RunRecord>, ApiError> {
     let (principal, scope) = authenticate(&state, &headers).await?;
+    let run = stop_run(&state, &gov, &*scope, run_id).await?;
+    append_audit(&*scope, &principal, "run.cancel", &run_id.to_string()).await?;
+    Ok(Json(run))
+}
+
+pub(crate) async fn stop_run(
+    state: &ApiState,
+    gov: &GovernanceHandles,
+    scope: &dyn OrgScope,
+    run_id: Uuid,
+) -> Result<RunRecord, ApiError> {
     let mut run = scope
         .runs()
         .get(run_id)
         .await?
         .ok_or_else(|| ApiError::not_found("run not found"))?;
-    if let Some(token) = state.run_cancels.lock().await.get(&run_id) {
-        token.cancel();
-    }
-    if !matches!(
-        run.state,
-        RunState::Completed | RunState::Failed | RunState::Cancelled
-    ) {
+    let executing = match state.run_cancels.lock().await.get(&run_id) {
+        Some(token) => {
+            token.cancel();
+            true
+        }
+        None => false,
+    };
+    if !receipts::is_finished(run.state) {
         let now = Utc::now();
         scope
             .runs()
@@ -1604,8 +1715,12 @@ async fn cancel_run(
             )
             .await;
     }
-    append_audit(&*scope, &principal, "run.cancel", &run_id.to_string()).await?;
-    Ok(Json(run))
+    // An executor writes the receipt itself, after its last step is recorded.
+    if !executing {
+        receipts::settle_quietly(scope, &gov.automation, run_id).await;
+        tasks::report_quietly(scope, run_id).await;
+    }
+    Ok(run)
 }
 
 async fn list_usage(
@@ -1813,6 +1928,15 @@ async fn request_erasure(
         VaultError::BackendUnavailable(msg) => ApiError::new(StatusCode::SERVICE_UNAVAILABLE, msg),
         other => ApiError::internal(other.to_string()),
     })?;
+    scope
+        .memories()
+        .tombstone_by_subject(target_subject)
+        .await?;
+    gov.automation
+        .memory
+        .lock()
+        .await
+        .purge_subject(target_subject);
     Ok((StatusCode::ACCEPTED, Json(receipt)))
 }
 
@@ -1922,6 +2046,7 @@ async fn decide_approval(
                 .runs()
                 .update_state(run.id, RunState::Cancelled, run.tainted, Some(Utc::now()))
                 .await?;
+            receipts::settle_quietly(&*scope, &gov.automation, run.id).await;
         }
     }
 

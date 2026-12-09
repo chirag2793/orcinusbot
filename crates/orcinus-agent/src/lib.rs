@@ -1,5 +1,6 @@
 pub mod agent_loop;
 pub mod api;
+pub mod automation;
 pub mod checkpoint;
 pub mod connector_dispatch;
 pub mod context;
@@ -8,6 +9,7 @@ pub mod lease;
 pub mod runtime;
 pub mod sandbox;
 pub mod scheduler_hooks;
+pub(crate) mod tasks;
 pub mod web;
 pub mod ws;
 
@@ -20,6 +22,7 @@ pub use api::{
     PolicyLockState, StaticTokenVerifier, build_api_router, build_default_server_router,
     build_governed_api_router, build_runtime_router, openapi_spec, run_worker, verifier_from_env,
 };
+pub use automation::{Automation, run_due_work};
 pub use checkpoint::{RecoveryAction, StepIntent, StepKind, StepResult, classify_step_on_resume};
 pub use connector_dispatch::{
     ConnectorAuthOutcome, ConnectorDispatchContext, ConnectorToolExecutor, DispatchTarget,

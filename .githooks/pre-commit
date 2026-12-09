@@ -50,7 +50,7 @@ fi
 
 # 6. Web (when apps/web exists): lint staged TS/JS.
 if printf '%s\n' "${STAGED[@]}" | grep -qE '^apps/web/.*\.(ts|tsx|js|jsx)$' && [ -d apps/web/node_modules ]; then
-  (cd apps/web && pnpm exec eslint --max-warnings 0 $(printf '%s\n' "${STAGED[@]}" | grep -E '^apps/web/.*\.(ts|tsx|js|jsx)$' | sed 's#^apps/web/##')) \
+  (cd apps/web && pnpm exec eslint --max-warnings 0 --no-warn-ignored $(printf '%s\n' "${STAGED[@]}" | grep -E '^apps/web/.*\.(ts|tsx|js|jsx)$' | sed 's#^apps/web/##')) \
     || fail "eslint failed on staged web files."
 fi
 echo "pre-commit: OK"

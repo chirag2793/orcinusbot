@@ -57,7 +57,7 @@ async fn sqlite_fresh_install_contract_checksum_and_rollback() {
 
     store.migrate().await.unwrap();
     store.migrate().await.unwrap();
-    assert_eq!(MAX_SCHEMA_VERSION, 4);
+    const { assert!(MAX_SCHEMA_VERSION >= 4) };
 
     for table in TABLES_005 {
         let count: i64 =
@@ -370,7 +370,7 @@ async fn pg_v001_v002_v003_to_v005_upgrade_rls_and_rollback() {
         .await
         .unwrap();
     let versions: Vec<i32> = rows.into_iter().map(|r| r.get("version")).collect();
-    assert_eq!(versions, vec![1, 2, 3, 4]);
+    assert!(versions.starts_with(&[1, 2, 3, 4]));
 
     let org_a = OrgId::new();
     let org_b = OrgId::new();

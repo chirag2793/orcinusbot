@@ -1345,6 +1345,90 @@
           }
         }
       }
+    },
+    "/v1/sessions/{id}/tasks": {
+      "parameters": [
+        {
+          "$ref": "#/components/parameters/ResourceId"
+        }
+      ],
+      "get": {
+        "operationId": "listSessionTasks",
+        "summary": "Background tasks started from a conversation",
+        "responses": {
+          "200": {
+            "description": "Background tasks started from a conversation",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "array",
+                  "items": {
+                    "$ref": "#/components/schemas/BackgroundTask"
+                  }
+                }
+              }
+            }
+          },
+          "404": {
+            "$ref": "#/components/responses/ApiError"
+          }
+        }
+      }
+    },
+    "/v1/sessions/{id}/runs": {
+      "parameters": [
+        {
+          "$ref": "#/components/parameters/ResourceId"
+        }
+      ],
+      "get": {
+        "operationId": "listSessionRuns",
+        "summary": "What each reply in a conversation did",
+        "responses": {
+          "200": {
+            "description": "What each reply in a conversation did",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "array",
+                  "items": {
+                    "$ref": "#/components/schemas/RunActivity"
+                  }
+                }
+              }
+            }
+          },
+          "404": {
+            "$ref": "#/components/responses/ApiError"
+          }
+        }
+      }
+    },
+    "/v1/runs/{id}/activity": {
+      "parameters": [
+        {
+          "$ref": "#/components/parameters/ResourceId"
+        }
+      ],
+      "get": {
+        "operationId": "getRunActivity",
+        "summary": "What one run did, step by step",
+        "responses": {
+          "200": {
+            "description": "What one run did, step by step",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/RunActivity"
+                }
+              }
+            }
+          },
+          "404": {
+            "$ref": "#/components/responses/ApiError"
+          }
+        }
+      }
     }
   },
   "components": {
@@ -1672,6 +1756,10 @@
           },
           "tainted": {
             "type": "boolean"
+          },
+          "created_at": {
+            "type": "string",
+            "format": "date-time"
           }
         }
       },
@@ -2357,7 +2445,7 @@
       },
       "RoutineTriggerKind": {
         "type": "string",
-        "enum": ["cron", "webhook", "manual"]
+        "enum": ["cron", "webhook", "manual", "event"]
       },
       "RoutineView": {
         "type": "object",
@@ -2814,6 +2902,109 @@
           },
           "settings": {
             "$ref": "#/components/schemas/LocalSurfaceSettings"
+          }
+        }
+      },
+      "ActivityStep": {
+        "type": "object",
+        "required": ["kind"],
+        "properties": {
+          "kind": {
+            "type": "string",
+            "enum": ["note", "tool"]
+          },
+          "text": {
+            "type": "string"
+          },
+          "call_id": {
+            "type": "string"
+          },
+          "tool": {
+            "type": "string"
+          },
+          "args_redacted": {
+            "type": "string"
+          },
+          "summary_redacted": {
+            "type": ["string", "null"]
+          },
+          "tainted": {
+            "type": "boolean"
+          },
+          "status": {
+            "type": "string",
+            "enum": ["pending", "completed"]
+          },
+          "started_at": {
+            "type": "string",
+            "format": "date-time"
+          },
+          "finished_at": {
+            "type": ["string", "null"],
+            "format": "date-time"
+          }
+        }
+      },
+      "RunActivity": {
+        "type": "object",
+        "required": ["run_id", "state", "tainted", "created_at", "steps"],
+        "properties": {
+          "run_id": {
+            "type": "string",
+            "format": "uuid"
+          },
+          "state": {
+            "$ref": "#/components/schemas/RunState"
+          },
+          "tainted": {
+            "type": "boolean"
+          },
+          "created_at": {
+            "type": "string",
+            "format": "date-time"
+          },
+          "finished_at": {
+            "type": ["string", "null"],
+            "format": "date-time"
+          },
+          "steps": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/ActivityStep"
+            }
+          },
+          "reply": {
+            "type": ["string", "null"]
+          }
+        }
+      },
+      "BackgroundTask": {
+        "type": "object",
+        "required": ["run_id", "title", "instructions", "state", "tainted", "created_at"],
+        "properties": {
+          "run_id": {
+            "type": "string",
+            "format": "uuid"
+          },
+          "title": {
+            "type": "string"
+          },
+          "instructions": {
+            "type": "string"
+          },
+          "state": {
+            "$ref": "#/components/schemas/RunState"
+          },
+          "tainted": {
+            "type": "boolean"
+          },
+          "created_at": {
+            "type": "string",
+            "format": "date-time"
+          },
+          "finished_at": {
+            "type": ["string", "null"],
+            "format": "date-time"
           }
         }
       }

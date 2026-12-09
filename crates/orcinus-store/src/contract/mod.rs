@@ -6,14 +6,19 @@ use orcinus_core::{ActorId, OrgId, OrgResidency, SubjectId, Waiver, ZdrStatus};
 use uuid::Uuid;
 
 use crate::{
-    ApprovalRecord, AuditRow, BotRecord, BotState, BudgetRecord, ChainStatus,
-    ConnectorBreakerState, ConnectorGrantRecord, ConnectorInstallRecord, ConnectorInstallState,
-    ConnectorListingRecord, ConnectorRateStateRecord, ConnectorReviewStatus,
+    ApprovalRecord, AuditRow, BackgroundTaskRecord, BotRecord, BotSkillAllowRecord, BotState,
+    BudgetRecord, ChainStatus, ConnectorBreakerState, ConnectorGrantRecord, ConnectorInstallRecord,
+    ConnectorInstallState, ConnectorListingRecord, ConnectorRateStateRecord, ConnectorReviewStatus,
     ConnectorToolRiskRecord, ConnectorTrust, ConnectorVisibility, ControlLeaseRecord,
-    DekEnvelopeRecord, ErasureRequestRecord, MediaArtifactRecord, MessageRole, NewAudit,
-    NewSecretRecord, PolicyRuleRecord, ProviderZdrPolicyRecord, RetentionPolicyRecord, RunRecord,
-    RunState, RunStepRecord, SandboxRecord, SecretGrantRecord, SessionRecord, Store, StoreError,
-    SubjectKeyRecord, TokenMapRecord, TrustRootRecord, UsageRecord, audit,
+    DekEnvelopeRecord, ErasureRequestRecord, EventDeliveryRecord, EventDeliveryState,
+    EventSubscriptionRecord, GuestFormat, GuestImageRecord, GuestOs, ImportMode,
+    ImportSessionRecord, ImportSource, MediaArtifactRecord, MemoryRecord, MemoryStatus,
+    MessageRole, NewAudit, NewSecretRecord, PolicyLockStateRecord, PolicyRuleRecord, ProposalKind,
+    ProposalRecord, ProposalState, ProviderZdrPolicyRecord, ReceiptRecord, RetentionPolicyRecord,
+    RoutineAutonomy, RoutineCatchup, RoutineFireRecord, RoutineFireState, RoutineRecord, RunRecord,
+    RunState, RunStepRecord, SandboxRecord, SecretGrantRecord, SessionRecord, SkillVersionRecord,
+    Store, StoreError, SttModelRecord, SubjectKeyRecord, TeachRecordingRecord, TokenMapRecord,
+    TrustRootRecord, UpdateChannel, UpdateStateRecord, UsageRecord, audit,
 };
 use chrono::Duration as ChronoDuration;
 use orcinus_core::SandboxId;
@@ -1491,5 +1496,866 @@ where
             .unwrap()
             .len(),
         1
+    );
+}
+
+/// Runs shared contract verification for 006 tables (routines, fires, webhooks, memories,
+/// skills, receipts, events, proposals, teach_recordings) and cross-tenant org isolation.
+pub async fn run_all_006<S: Store + Sync>(store: &S, org_a: OrgId, org_b: OrgId) {
+    store.migrate().await.expect("migrate 006");
+    store.ensure_org(org_a, OrgResidency::Eu).await.unwrap();
+    store.ensure_org(org_b, OrgResidency::Other).await.unwrap();
+
+    let scope_a = store.scope(org_a).await.unwrap();
+    let scope_b = store.scope(org_b).await.unwrap();
+    let now = audit::normalize_timestamp(Utc::now());
+    let sub_a = SubjectId::new();
+    let bot_id = Uuid::new_v4();
+
+    scope_a
+        .bots()
+        .upsert(BotRecord {
+            id: bot_id,
+            org_id: org_a,
+            name: "routine-bot".into(),
+            owner_subject: sub_a,
+            config: serde_json::json!({}),
+            state: BotState::Active,
+            created_at: now,
+            updated_at: now,
+        })
+        .await
+        .unwrap();
+
+    let sess_id = Uuid::new_v4();
+    scope_a
+        .sessions()
+        .create(SessionRecord {
+            id: sess_id,
+            org_id: org_a,
+            bot_id,
+            subject_id: sub_a,
+            title: Some("routine".into()),
+            created_at: now,
+        })
+        .await
+        .unwrap();
+
+    let run_id = Uuid::new_v4();
+    scope_a
+        .runs()
+        .create(RunRecord {
+            id: run_id,
+            org_id: org_a,
+            session_id: sess_id,
+            bot_id,
+            state: RunState::Queued,
+            claimed_by: None,
+            claim_expires_at: None,
+            tainted: false,
+            created_at: now,
+            finished_at: None,
+        })
+        .await
+        .unwrap();
+
+    let dek_id = Uuid::new_v4();
+    scope_a
+        .dek_envelopes()
+        .upsert(DekEnvelopeRecord {
+            key_id: dek_id,
+            org_id: org_a,
+            scope: "subject".into(),
+            subject_id: Some(sub_a),
+            wrapped_dek: vec![1, 2, 3, 4],
+            kek_ref: "local-kek".into(),
+            state: "active".into(),
+            created_at: now,
+            shredded_at: None,
+        })
+        .await
+        .unwrap();
+
+    // Routines + exactly-once fires + lease claim + webhook idempotency
+    let routine_id = Uuid::new_v4();
+    scope_a
+        .routines()
+        .upsert(RoutineRecord {
+            id: routine_id,
+            org_id: org_a,
+            bot_id,
+            name: "daily-digest".into(),
+            trigger: serde_json::json!({"kind": "cron", "expr": "0 9 * * *"}),
+            tz: "UTC".into(),
+            prompt: "Summarize updates".into(),
+            skill_ids: vec![],
+            autonomy: RoutineAutonomy::Supervised,
+            catchup: RoutineCatchup::RunOnce,
+            catchup_max: 1,
+            max_concurrent: 1,
+            retry: serde_json::json!({"max": 3, "backoff_s": [30, 120, 600]}),
+            budget_id: None,
+            enabled: true,
+            version: 1,
+            created_at: now,
+        })
+        .await
+        .unwrap();
+
+    let due = now - ChronoDuration::seconds(5);
+    let fire = RoutineFireRecord {
+        routine_id,
+        org_id: org_a,
+        due_at: due,
+        run_id: None,
+        state: RoutineFireState::Pending,
+        attempt: 0,
+        claimed_by: None,
+        claim_expires_at: None,
+        next_attempt_at: None,
+    };
+    assert!(scope_a.routines().record_fire(fire.clone()).await.unwrap());
+    assert!(!scope_a.routines().record_fire(fire).await.unwrap());
+
+    let claimed = scope_a
+        .routines()
+        .claim_next_fire("worker-1", now, 60)
+        .await
+        .unwrap()
+        .expect("fire claimed");
+    assert_eq!(claimed.routine_id, routine_id);
+    assert_eq!(claimed.claimed_by.as_deref(), Some("worker-1"));
+    assert!(
+        scope_a
+            .routines()
+            .claim_next_fire("worker-2", now, 60)
+            .await
+            .unwrap()
+            .is_none()
+    );
+    assert!(
+        scope_a
+            .routines()
+            .mark_fire_started(routine_id, due, "worker-1", run_id)
+            .await
+            .unwrap()
+    );
+    assert_eq!(
+        scope_a
+            .routines()
+            .count_active_runs_for_routine(routine_id)
+            .await
+            .unwrap(),
+        1
+    );
+    assert!(
+        scope_a
+            .routines()
+            .record_webhook_delivery(routine_id, "wh-key-1", now)
+            .await
+            .unwrap()
+    );
+    assert!(
+        !scope_a
+            .routines()
+            .record_webhook_delivery(routine_id, "wh-key-1", now)
+            .await
+            .unwrap()
+    );
+
+    // Memories + promote + edit + subject isolation
+    let mem_id = Uuid::new_v4();
+    scope_a
+        .memories()
+        .insert(MemoryRecord {
+            id: mem_id,
+            org_id: org_a,
+            bot_id,
+            subject_id: Some(sub_a),
+            content_enc: b"enc-fact".to_vec(),
+            key_id: dek_id,
+            embedding: Some(vec![0, 0, 128, 63]),
+            status: MemoryStatus::Pending,
+            source_run: Some(run_id),
+            tainted_source: true,
+            version: 1,
+            created_at: now,
+            tombstoned: false,
+        })
+        .await
+        .unwrap();
+    assert!(scope_a.memories().promote_pending(mem_id).await.unwrap());
+    assert!(
+        scope_a
+            .memories()
+            .update_content(mem_id, b"enc-fact-v2".to_vec(), None, 2)
+            .await
+            .unwrap()
+    );
+    assert!(
+        !scope_a
+            .memories()
+            .update_content(mem_id, b"stale".to_vec(), None, 2)
+            .await
+            .unwrap()
+    );
+
+    // Skills + immutable version + allowlist
+    let skill_id = Uuid::new_v4();
+    let skill = scope_a
+        .skills()
+        .create_or_get_skill(skill_id, "triage-mail")
+        .await
+        .unwrap();
+    let ver_id = Uuid::new_v4();
+    scope_a
+        .skills()
+        .publish_version(SkillVersionRecord {
+            id: ver_id,
+            skill_id: skill.id,
+            org_id: org_a,
+            version: 1,
+            digest: [0xABu8; 32],
+            content_ref: "sha256:abab".into(),
+            permissions_declared: serde_json::json!({"note": "advisory only"}),
+            created_by: sub_a,
+            created_at: now,
+        })
+        .await
+        .unwrap();
+    scope_a
+        .skills()
+        .allow_bot_skill(BotSkillAllowRecord {
+            bot_id,
+            org_id: org_a,
+            skill_id: skill.id,
+            pinned_version_id: ver_id,
+        })
+        .await
+        .unwrap();
+    assert_eq!(
+        scope_a
+            .skills()
+            .list_bot_allowed_skills(bot_id)
+            .await
+            .unwrap()
+            .len(),
+        1
+    );
+
+    // Receipts
+    let receipt_id = Uuid::new_v4();
+    scope_a
+        .receipts()
+        .insert(ReceiptRecord {
+            id: receipt_id,
+            org_id: org_a,
+            run_id,
+            entries_hash: [0x11u8; 32],
+            final_hash: [0x22u8; 32],
+            signature: vec![0x33u8; 64],
+            key_id: "key-1".into(),
+            algo: "ed25519".into(),
+            body: serde_json::json!({"run_id": run_id}),
+            created_at: now,
+        })
+        .await
+        .unwrap();
+    assert!(
+        scope_a
+            .receipts()
+            .get_by_run(run_id)
+            .await
+            .unwrap()
+            .is_some()
+    );
+
+    // Event subscriptions + deliveries
+    let sub_id = Uuid::new_v4();
+    scope_a
+        .events()
+        .upsert_subscription(EventSubscriptionRecord {
+            id: sub_id,
+            org_id: org_a,
+            routine_id,
+            connector: "slack".into(),
+            event_kind: "mention".into(),
+            filter: serde_json::json!({"channel": "#ops"}),
+            cursor: Some("cur-1".into()),
+            max_per_hour: 10,
+            enabled: true,
+        })
+        .await
+        .unwrap();
+    assert!(
+        scope_a
+            .events()
+            .record_delivery(EventDeliveryRecord {
+                subscription_id: sub_id,
+                org_id: org_a,
+                event_id: "evt-1".into(),
+                run_id: Some(run_id),
+                state: EventDeliveryState::Started,
+                received_at: now,
+            })
+            .await
+            .unwrap()
+    );
+    assert!(
+        !scope_a
+            .events()
+            .record_delivery(EventDeliveryRecord {
+                subscription_id: sub_id,
+                org_id: org_a,
+                event_id: "evt-1".into(),
+                run_id: Some(run_id),
+                state: EventDeliveryState::Started,
+                received_at: now,
+            })
+            .await
+            .unwrap()
+    );
+
+    // Proposals + teach recordings
+    let prop_id = Uuid::new_v4();
+    scope_a
+        .proposals()
+        .create_proposal(ProposalRecord {
+            id: prop_id,
+            org_id: org_a,
+            kind: ProposalKind::TeachSkill,
+            target_id: bot_id,
+            diff_enc: b"diff".to_vec(),
+            evidence: serde_json::json!({"steps": 2}),
+            tainted: false,
+            state: ProposalState::Open,
+            decided_by: None,
+            decided_at: None,
+            created_at: now,
+        })
+        .await
+        .unwrap();
+    scope_a
+        .proposals()
+        .create_teach_recording(TeachRecordingRecord {
+            id: Uuid::new_v4(),
+            org_id: org_a,
+            bot_id,
+            recorded_by: sub_a,
+            events_enc: b"events".to_vec(),
+            key_id: dek_id,
+            proposal_id: Some(prop_id),
+            expires_at: now + ChronoDuration::days(7),
+            created_at: now,
+        })
+        .await
+        .unwrap();
+    assert!(
+        scope_a
+            .proposals()
+            .decide_proposal(prop_id, ProposalState::Approved, sub_a, now)
+            .await
+            .unwrap()
+    );
+
+    // Every remaining 006 method, so both backends are held to the same behaviour.
+    let routines = scope_a.routines();
+    assert_eq!(
+        routines
+            .get_fire_by_run(run_id)
+            .await
+            .unwrap()
+            .unwrap()
+            .due_at,
+        due
+    );
+    assert!(
+        routines
+            .get_fire_by_run(Uuid::new_v4())
+            .await
+            .unwrap()
+            .is_none()
+    );
+    assert_eq!(
+        routines
+            .list_fires_by_run_state(RunState::Queued)
+            .await
+            .unwrap()
+            .len(),
+        1
+    );
+    assert!(
+        routines
+            .list_fires_by_run_state(RunState::Failed)
+            .await
+            .unwrap()
+            .is_empty()
+    );
+    assert_eq!(
+        routines.latest_fire_due(routine_id).await.unwrap(),
+        Some(due)
+    );
+    assert!(
+        routines
+            .latest_fire_due(Uuid::new_v4())
+            .await
+            .unwrap()
+            .is_none()
+    );
+    let later = now + ChronoDuration::seconds(60);
+    assert!(
+        routines
+            .schedule_fire_retry(routine_id, due, "worker-1", 1, later)
+            .await
+            .unwrap()
+    );
+    let retrying = &routines.list_fires(routine_id).await.unwrap()[0];
+    assert_eq!(
+        (retrying.attempt, retrying.next_attempt_at),
+        (1, Some(later))
+    );
+    assert!(routines.mark_fire_failed(routine_id, due, 2).await.unwrap());
+    assert!(routines.mark_fire_skipped(routine_id, due).await.unwrap());
+    assert_eq!(
+        routines.list_fires(routine_id).await.unwrap()[0].state,
+        RoutineFireState::Skipped
+    );
+    assert!(routines.set_enabled(routine_id, false).await.unwrap());
+    assert!(routines.list(true).await.unwrap().is_empty());
+    assert_eq!(routines.list(false).await.unwrap().len(), 1);
+
+    let memories = scope_a.memories();
+    assert_eq!(
+        memories
+            .list_by_bot(bot_id, Some(MemoryStatus::Active))
+            .await
+            .unwrap()
+            .len(),
+        1
+    );
+    assert_eq!(memories.list_by_bot(bot_id, None).await.unwrap().len(), 1);
+    assert!(memories.supersede(mem_id).await.unwrap());
+    assert!(memories.mark_deleted(mem_id).await.unwrap());
+    memories.tombstone_by_subject(sub_a).await.unwrap();
+
+    let skills = scope_a.skills();
+    assert_eq!(skills.list_skills().await.unwrap()[0].name, "triage-mail");
+    assert_eq!(
+        skills
+            .get_skill_by_name("triage-mail")
+            .await
+            .unwrap()
+            .unwrap()
+            .id,
+        skill.id
+    );
+    assert!(skills.get_skill_by_name("missing").await.unwrap().is_none());
+    assert_eq!(
+        skills.get_version(ver_id).await.unwrap().unwrap().digest,
+        [0xABu8; 32]
+    );
+    assert_eq!(skills.list_versions(skill.id).await.unwrap().len(), 1);
+    assert!(skills.revoke_bot_skill(bot_id, skill.id).await.unwrap());
+    assert!(
+        skills
+            .list_bot_allowed_skills(bot_id)
+            .await
+            .unwrap()
+            .is_empty()
+    );
+
+    assert_eq!(scope_a.receipts().list().await.unwrap().len(), 1);
+
+    let events = scope_a.events();
+    assert_eq!(
+        events
+            .get_subscription(sub_id)
+            .await
+            .unwrap()
+            .unwrap()
+            .connector,
+        "slack"
+    );
+    assert_eq!(events.list_subscriptions(true).await.unwrap().len(), 1);
+    assert_eq!(events.list_subscriptions(false).await.unwrap().len(), 1);
+    assert!(events.update_cursor(sub_id, Some("cur-2")).await.unwrap());
+    assert_eq!(
+        events
+            .get_subscription(sub_id)
+            .await
+            .unwrap()
+            .unwrap()
+            .cursor
+            .as_deref(),
+        Some("cur-2")
+    );
+    assert!(events.has_delivery(sub_id, "evt-1").await.unwrap());
+    assert!(!events.has_delivery(sub_id, "evt-2").await.unwrap());
+    assert_eq!(
+        events
+            .count_started_since(sub_id, now - ChronoDuration::hours(1))
+            .await
+            .unwrap(),
+        1
+    );
+    assert_eq!(events.list_deliveries(sub_id, None).await.unwrap().len(), 1);
+    assert!(
+        events
+            .list_deliveries(sub_id, Some(later))
+            .await
+            .unwrap()
+            .is_empty()
+    );
+
+    let proposals = scope_a.proposals();
+    assert_eq!(
+        proposals
+            .get_proposal(prop_id)
+            .await
+            .unwrap()
+            .unwrap()
+            .state,
+        ProposalState::Approved
+    );
+    for (kind, state, found) in [
+        (
+            Some(ProposalKind::TeachSkill),
+            Some(ProposalState::Approved),
+            1,
+        ),
+        (Some(ProposalKind::TeachSkill), None, 1),
+        (None, Some(ProposalState::Open), 0),
+        (None, None, 1),
+    ] {
+        assert_eq!(
+            proposals.list_proposals(kind, state).await.unwrap().len(),
+            found
+        );
+    }
+    let recording_id = Uuid::new_v4();
+    proposals
+        .create_teach_recording(TeachRecordingRecord {
+            id: recording_id,
+            org_id: org_a,
+            bot_id,
+            recorded_by: sub_a,
+            events_enc: b"old".to_vec(),
+            key_id: dek_id,
+            proposal_id: None,
+            expires_at: now - ChronoDuration::days(1),
+            created_at: now - ChronoDuration::days(8),
+        })
+        .await
+        .unwrap();
+    assert!(
+        proposals
+            .get_teach_recording(recording_id)
+            .await
+            .unwrap()
+            .is_some()
+    );
+    assert_eq!(
+        proposals.purge_expired_teach_recordings(now).await.unwrap(),
+        1
+    );
+    assert!(
+        proposals
+            .get_teach_recording(recording_id)
+            .await
+            .unwrap()
+            .is_none()
+    );
+
+    // Cross-tenant isolation: org_b cannot see any org_a 006 rows
+    assert!(scope_b.routines().get(routine_id).await.unwrap().is_none());
+    assert!(scope_b.routines().list(false).await.unwrap().is_empty());
+    assert!(
+        scope_b
+            .routines()
+            .get_fire_by_run(run_id)
+            .await
+            .unwrap()
+            .is_none()
+    );
+    assert!(scope_b.skills().list_skills().await.unwrap().is_empty());
+    assert!(scope_b.memories().get(mem_id).await.unwrap().is_none());
+    assert!(
+        scope_b
+            .skills()
+            .get_version(ver_id)
+            .await
+            .unwrap()
+            .is_none()
+    );
+    assert!(
+        scope_b
+            .receipts()
+            .get_by_run(run_id)
+            .await
+            .unwrap()
+            .is_none()
+    );
+    assert!(
+        scope_b
+            .events()
+            .get_subscription(sub_id)
+            .await
+            .unwrap()
+            .is_none()
+    );
+    assert!(
+        scope_b
+            .proposals()
+            .get_proposal(prop_id)
+            .await
+            .unwrap()
+            .is_none()
+    );
+}
+
+/// Shared contract suite covering Migration 007 desktop, guest image, STT model, import session,
+/// policy lock, app settings, and updater state repositories + cross-tenant isolation.
+pub async fn run_all_007(store: &dyn Store) {
+    let org_a = OrgId::new();
+    let org_b = OrgId::new();
+    store.ensure_org(org_a, OrgResidency::Eu).await.unwrap();
+    store.ensure_org(org_b, OrgResidency::Other).await.unwrap();
+
+    let scope_a = store.scope(org_a).await.unwrap();
+    let scope_b = store.scope(org_b).await.unwrap();
+    let now = Utc.with_ymd_and_hms(2026, 6, 1, 12, 0, 0).unwrap();
+
+    // Guest image catalog metadata
+    let img_id = Uuid::new_v4();
+    scope_a
+        .desktop()
+        .upsert_guest_image(GuestImageRecord {
+            id: img_id,
+            os: GuestOs::Macos,
+            version: "0.7.0".to_string(),
+            format: GuestFormat::KernelDisk,
+            digest: [0xABu8; 32],
+            signature: vec![0x01, 0x02, 0x03],
+            capabilities: serde_json::json!({"gpu": false, "memory_mib": 2048}),
+            local_path: Some("/var/lib/orcinus/guest/macos-0.7.0.img".to_string()),
+            verified_at: Some(now),
+        })
+        .await
+        .unwrap();
+    let got_img = scope_a
+        .desktop()
+        .get_guest_image(GuestOs::Macos, "0.7.0", GuestFormat::KernelDisk)
+        .await
+        .unwrap()
+        .expect("guest image stored");
+    assert_eq!(got_img.id, img_id);
+    assert_eq!(got_img.digest, [0xABu8; 32]);
+    assert_eq!(
+        scope_a.desktop().list_guest_images().await.unwrap().len(),
+        1
+    );
+
+    // Org-scoped app_settings
+    scope_a
+        .desktop()
+        .set_app_setting("hotkey", serde_json::json!({"combo": "Alt+Space"}))
+        .await
+        .unwrap();
+    let setting_a = scope_a
+        .desktop()
+        .get_app_setting("hotkey")
+        .await
+        .unwrap()
+        .expect("setting_a");
+    assert_eq!(setting_a.value["combo"], "Alt+Space");
+    assert_eq!(
+        scope_a.desktop().list_app_settings().await.unwrap().len(),
+        1
+    );
+    assert!(
+        scope_b
+            .desktop()
+            .get_app_setting("hotkey")
+            .await
+            .unwrap()
+            .is_none()
+    );
+    assert!(
+        scope_b
+            .desktop()
+            .list_app_settings()
+            .await
+            .unwrap()
+            .is_empty()
+    );
+
+    // Org-scoped policy_lock_state
+    scope_a
+        .desktop()
+        .upsert_policy_lock(PolicyLockStateRecord {
+            org_id: org_a,
+            lock: serde_json::json!({"disable_cloud_stt": true, "disable_local_pc": false}),
+            signature: vec![0x99; 64],
+            fetched_at: now,
+            valid_until: now + ChronoDuration::days(7),
+        })
+        .await
+        .unwrap();
+    assert!(scope_a.desktop().get_policy_lock().await.unwrap().is_some());
+    assert!(scope_b.desktop().get_policy_lock().await.unwrap().is_none());
+
+    // STT models metadata
+    scope_a
+        .desktop()
+        .upsert_stt_model(SttModelRecord {
+            id: "base.en".to_string(),
+            size_bytes: 147_964_211,
+            sha256: [0xCDu8; 32],
+            local_path: Some("/var/lib/orcinus/stt/ggml-base.en.bin".to_string()),
+            verified_at: Some(now),
+        })
+        .await
+        .unwrap();
+    let got_model = scope_a
+        .desktop()
+        .get_stt_model("base.en")
+        .await
+        .unwrap()
+        .expect("stt model stored");
+    assert_eq!(got_model.size_bytes, 147_964_211);
+    assert_eq!(scope_a.desktop().list_stt_models().await.unwrap().len(), 1);
+
+    // Org-scoped import_sessions (counts only, zero secrets)
+    let sess_id = Uuid::new_v4();
+    scope_a
+        .desktop()
+        .record_import_session(ImportSessionRecord {
+            id: sess_id,
+            org_id: org_a,
+            source: ImportSource::OnePassword,
+            mode: ImportMode::Reference,
+            item_count: 14,
+            created_at: now,
+        })
+        .await
+        .unwrap();
+    assert_eq!(
+        scope_a
+            .desktop()
+            .list_import_sessions()
+            .await
+            .unwrap()
+            .len(),
+        1
+    );
+    assert!(
+        scope_b
+            .desktop()
+            .list_import_sessions()
+            .await
+            .unwrap()
+            .is_empty()
+    );
+
+    // Singleton update_state (rollback pointer + monotonic metadata)
+    scope_a
+        .desktop()
+        .upsert_update_state(UpdateStateRecord {
+            channel: UpdateChannel::Stable,
+            last_manifest_version: "0.7.1".to_string(),
+            last_manifest_pub_date: now,
+            previous_bundle_path: Some("/opt/orcinus/prev-0.7.0".to_string()),
+        })
+        .await
+        .unwrap();
+    let upd = scope_a
+        .desktop()
+        .get_update_state()
+        .await
+        .unwrap()
+        .expect("update state stored");
+    assert_eq!(upd.channel, UpdateChannel::Stable);
+    assert_eq!(upd.last_manifest_version, "0.7.1");
+}
+
+/// Background tasks (004 US11): ordering, single reporter, tenant isolation, erasure.
+pub async fn run_all_004_tasks(store: &dyn Store) {
+    let org_a = OrgId::new();
+    let org_b = OrgId::new();
+    store.ensure_org(org_a, OrgResidency::Eu).await.unwrap();
+    store.ensure_org(org_b, OrgResidency::Eu).await.unwrap();
+    let a = store.scope(org_a).await.unwrap();
+    let b = store.scope(org_b).await.unwrap();
+    let now = Utc.with_ymd_and_hms(2026, 6, 1, 12, 0, 0).unwrap();
+    let parent = Uuid::new_v4();
+    let task = |at| BackgroundTaskRecord {
+        run_id: Uuid::new_v4(),
+        org_id: org_a,
+        parent_session_id: parent,
+        parent_run_id: Uuid::new_v4(),
+        task_session_id: Uuid::new_v4(),
+        title_enc: vec![1, 2, 3],
+        created_at: at,
+        reported_at: None,
+    };
+    let first = task(now);
+    let second = task(now + chrono::Duration::seconds(1));
+    a.background_tasks().insert(second.clone()).await.unwrap();
+    a.background_tasks().insert(first.clone()).await.unwrap();
+    assert!(a.background_tasks().insert(first.clone()).await.is_err());
+
+    assert_eq!(
+        a.background_tasks().list_by_parent(parent).await.unwrap(),
+        vec![first.clone(), second.clone()]
+    );
+    assert_eq!(
+        a.background_tasks().get(first.run_id).await.unwrap(),
+        Some(first.clone())
+    );
+    let mut sessions = a.background_tasks().task_session_ids().await.unwrap();
+    sessions.sort();
+    let mut expected = vec![first.task_session_id, second.task_session_id];
+    expected.sort();
+    assert_eq!(sessions, expected);
+
+    assert!(
+        b.background_tasks()
+            .get(first.run_id)
+            .await
+            .unwrap()
+            .is_none()
+    );
+    assert!(
+        b.background_tasks()
+            .list_by_parent(parent)
+            .await
+            .unwrap()
+            .is_empty()
+    );
+    assert!(
+        b.background_tasks()
+            .task_session_ids()
+            .await
+            .unwrap()
+            .is_empty()
+    );
+    assert!(
+        !b.background_tasks()
+            .mark_reported(first.run_id, now)
+            .await
+            .unwrap()
+    );
+
+    assert!(
+        a.background_tasks()
+            .mark_reported(first.run_id, now)
+            .await
+            .unwrap()
+    );
+    assert!(
+        !a.background_tasks()
+            .mark_reported(first.run_id, now)
+            .await
+            .unwrap()
     );
 }

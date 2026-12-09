@@ -3,7 +3,7 @@ use sha2::{Digest, Sha256};
 use crate::error::StoreError;
 
 /// Highest schema migration version understood by this binary.
-pub const MAX_SCHEMA_VERSION: u32 = 4;
+pub const MAX_SCHEMA_VERSION: u32 = 7;
 
 /// Embedded forward-only SQL migration for both Postgres and SQLite.
 #[derive(Debug, Clone, Copy)]
@@ -14,7 +14,7 @@ pub struct Migration {
     pub sqlite_sql: &'static str,
 }
 
-static MIGRATIONS: [Migration; 4] = [
+static MIGRATIONS: [Migration; 7] = [
     Migration {
         version: 1,
         name: "001_privacy_audit",
@@ -38,6 +38,24 @@ static MIGRATIONS: [Migration; 4] = [
         name: "005_connectors",
         pg_sql: include_str!("schema/pg/005_connectors.sql"),
         sqlite_sql: include_str!("schema/sqlite/005_connectors.sql"),
+    },
+    Migration {
+        version: 5,
+        name: "006_routines_memory_skills",
+        pg_sql: include_str!("schema/pg/006_routines_memory_skills.sql"),
+        sqlite_sql: include_str!("schema/sqlite/006_routines_memory_skills.sql"),
+    },
+    Migration {
+        version: 6,
+        name: "007_desktop",
+        pg_sql: include_str!("schema/pg/007_desktop.sql"),
+        sqlite_sql: include_str!("schema/sqlite/007_desktop.sql"),
+    },
+    Migration {
+        version: 7,
+        name: "004_background_tasks",
+        pg_sql: include_str!("schema/pg/004_background_tasks.sql"),
+        sqlite_sql: include_str!("schema/sqlite/004_background_tasks.sql"),
     },
 ];
 
@@ -98,25 +116,36 @@ mod tests {
 
     #[test]
     fn pending_migrations_validates_versions_and_checksums() {
-        assert_eq!(migrations().len(), 4);
+        assert_eq!(migrations().len(), 7);
         let p_pg = pending_migrations(&[], true).unwrap();
-        assert_eq!(p_pg.len(), 4);
+        assert_eq!(p_pg.len(), 7);
         let p_sq = pending_migrations(&[], false).unwrap();
-        assert_eq!(p_sq.len(), 4);
+        assert_eq!(p_sq.len(), 7);
 
         let sum_pg = migration_checksum(migrations()[0].pg_sql).to_vec();
         let sum_pg_2 = migration_checksum(migrations()[1].pg_sql).to_vec();
         let sum_pg_3 = migration_checksum(migrations()[2].pg_sql).to_vec();
         let sum_pg_4 = migration_checksum(migrations()[3].pg_sql).to_vec();
+        let sum_pg_5 = migration_checksum(migrations()[4].pg_sql).to_vec();
+        let sum_pg_6 = migration_checksum(migrations()[5].pg_sql).to_vec();
+        let sum_pg_7 = migration_checksum(migrations()[6].pg_sql).to_vec();
         assert_eq!(
             pending_migrations(&[(1, sum_pg.clone())], true)
                 .unwrap()
                 .len(),
-            3
+            6
         );
         assert!(
             pending_migrations(
-                &[(1, sum_pg), (2, sum_pg_2), (3, sum_pg_3), (4, sum_pg_4),],
+                &[
+                    (1, sum_pg),
+                    (2, sum_pg_2),
+                    (3, sum_pg_3),
+                    (4, sum_pg_4),
+                    (5, sum_pg_5),
+                    (6, sum_pg_6),
+                    (7, sum_pg_7),
+                ],
                 true
             )
             .unwrap()

@@ -773,3 +773,641 @@ pub struct TrustRootRecord {
     pub valid_from: DateTime<Utc>,
     pub revoked_at: Option<DateTime<Utc>>,
 }
+
+// --- 006-routines-memory-skills records ---
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, Default, Serialize, Deserialize)]
+#[serde(rename_all = "snake_case")]
+pub enum RoutineAutonomy {
+    #[default]
+    Supervised,
+    Autonomous,
+}
+
+impl RoutineAutonomy {
+    #[must_use]
+    pub const fn as_db_str(self) -> &'static str {
+        match self {
+            Self::Supervised => "supervised",
+            Self::Autonomous => "autonomous",
+        }
+    }
+
+    pub fn from_db_str(raw: &str) -> Option<Self> {
+        match raw {
+            "supervised" => Some(Self::Supervised),
+            "autonomous" => Some(Self::Autonomous),
+            _ => None,
+        }
+    }
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, Default, Serialize, Deserialize)]
+#[serde(rename_all = "snake_case")]
+pub enum RoutineCatchup {
+    Skip,
+    #[default]
+    RunOnce,
+    RunAll,
+}
+
+impl RoutineCatchup {
+    #[must_use]
+    pub const fn as_db_str(self) -> &'static str {
+        match self {
+            Self::Skip => "skip",
+            Self::RunOnce => "run_once",
+            Self::RunAll => "run_all",
+        }
+    }
+
+    pub fn from_db_str(raw: &str) -> Option<Self> {
+        match raw {
+            "skip" => Some(Self::Skip),
+            "run_once" => Some(Self::RunOnce),
+            "run_all" => Some(Self::RunAll),
+            _ => None,
+        }
+    }
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, Serialize, Deserialize)]
+#[serde(rename_all = "snake_case")]
+pub enum RoutineFireState {
+    Pending,
+    Started,
+    Skipped,
+    Failed,
+}
+
+impl RoutineFireState {
+    #[must_use]
+    pub const fn as_db_str(self) -> &'static str {
+        match self {
+            Self::Pending => "pending",
+            Self::Started => "started",
+            Self::Skipped => "skipped",
+            Self::Failed => "failed",
+        }
+    }
+
+    pub fn from_db_str(raw: &str) -> Option<Self> {
+        match raw {
+            "pending" => Some(Self::Pending),
+            "started" => Some(Self::Started),
+            "skipped" => Some(Self::Skipped),
+            "failed" => Some(Self::Failed),
+            _ => None,
+        }
+    }
+}
+
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub struct RoutineRecord {
+    pub id: Uuid,
+    pub org_id: OrgId,
+    pub bot_id: Uuid,
+    pub name: String,
+    pub trigger: serde_json::Value,
+    pub tz: String,
+    pub prompt: String,
+    pub skill_ids: Vec<Uuid>,
+    pub autonomy: RoutineAutonomy,
+    pub catchup: RoutineCatchup,
+    pub catchup_max: i32,
+    pub max_concurrent: i32,
+    pub retry: serde_json::Value,
+    pub budget_id: Option<Uuid>,
+    pub enabled: bool,
+    pub version: i32,
+    pub created_at: DateTime<Utc>,
+}
+
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub struct RoutineFireRecord {
+    pub routine_id: Uuid,
+    pub org_id: OrgId,
+    pub due_at: DateTime<Utc>,
+    pub run_id: Option<Uuid>,
+    pub state: RoutineFireState,
+    pub attempt: i32,
+    pub claimed_by: Option<String>,
+    pub claim_expires_at: Option<DateTime<Utc>>,
+    pub next_attempt_at: Option<DateTime<Utc>>,
+}
+
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub struct WebhookDeliveryRecord {
+    pub routine_id: Uuid,
+    pub org_id: OrgId,
+    pub idempotency_key: String,
+    pub received_at: DateTime<Utc>,
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, Serialize, Deserialize)]
+#[serde(rename_all = "snake_case")]
+pub enum MemoryStatus {
+    Active,
+    Pending,
+    Superseded,
+    Deleted,
+}
+
+impl MemoryStatus {
+    #[must_use]
+    pub const fn as_db_str(self) -> &'static str {
+        match self {
+            Self::Active => "active",
+            Self::Pending => "pending",
+            Self::Superseded => "superseded",
+            Self::Deleted => "deleted",
+        }
+    }
+
+    pub fn from_db_str(raw: &str) -> Option<Self> {
+        match raw {
+            "active" => Some(Self::Active),
+            "pending" => Some(Self::Pending),
+            "superseded" => Some(Self::Superseded),
+            "deleted" => Some(Self::Deleted),
+            _ => None,
+        }
+    }
+}
+
+#[derive(Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub struct MemoryRecord {
+    pub id: Uuid,
+    pub org_id: OrgId,
+    pub bot_id: Uuid,
+    pub subject_id: Option<SubjectId>,
+    pub content_enc: Vec<u8>,
+    pub key_id: Uuid,
+    pub embedding: Option<Vec<u8>>,
+    pub status: MemoryStatus,
+    pub source_run: Option<Uuid>,
+    pub tainted_source: bool,
+    pub version: i32,
+    pub created_at: DateTime<Utc>,
+    pub tombstoned: bool,
+}
+
+impl fmt::Debug for MemoryRecord {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        f.debug_struct("MemoryRecord")
+            .field("id", &self.id)
+            .field("org_id", &self.org_id)
+            .field("bot_id", &self.bot_id)
+            .field("subject_id", &self.subject_id)
+            .field("content_enc", &"[REDACTED]")
+            .field("key_id", &self.key_id)
+            .field("embedding_bytes", &self.embedding.as_ref().map(Vec::len))
+            .field("status", &self.status)
+            .field("source_run", &self.source_run)
+            .field("tainted_source", &self.tainted_source)
+            .field("version", &self.version)
+            .field("tombstoned", &self.tombstoned)
+            .finish()
+    }
+}
+
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub struct SkillRecord {
+    pub id: Uuid,
+    pub org_id: OrgId,
+    pub name: String,
+}
+
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub struct SkillVersionRecord {
+    pub id: Uuid,
+    pub skill_id: Uuid,
+    pub org_id: OrgId,
+    pub version: i32,
+    pub digest: [u8; 32],
+    pub content_ref: String,
+    pub permissions_declared: serde_json::Value,
+    pub created_by: SubjectId,
+    pub created_at: DateTime<Utc>,
+}
+
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub struct BotSkillAllowRecord {
+    pub bot_id: Uuid,
+    pub org_id: OrgId,
+    pub skill_id: Uuid,
+    pub pinned_version_id: Uuid,
+}
+
+#[derive(Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub struct ReceiptRecord {
+    pub id: Uuid,
+    pub org_id: OrgId,
+    pub run_id: Uuid,
+    pub entries_hash: [u8; 32],
+    pub final_hash: [u8; 32],
+    pub signature: Vec<u8>,
+    pub key_id: String,
+    pub algo: String,
+    pub body: serde_json::Value,
+    pub created_at: DateTime<Utc>,
+}
+
+impl fmt::Debug for ReceiptRecord {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        f.debug_struct("ReceiptRecord")
+            .field("id", &self.id)
+            .field("org_id", &self.org_id)
+            .field("run_id", &self.run_id)
+            .field("key_id", &self.key_id)
+            .field("algo", &self.algo)
+            .field("created_at", &self.created_at)
+            .finish()
+    }
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, Serialize, Deserialize)]
+#[serde(rename_all = "snake_case")]
+pub enum EventDeliveryState {
+    Started,
+    Batched,
+    Dropped,
+}
+
+impl EventDeliveryState {
+    #[must_use]
+    pub const fn as_db_str(self) -> &'static str {
+        match self {
+            Self::Started => "started",
+            Self::Batched => "batched",
+            Self::Dropped => "dropped",
+        }
+    }
+
+    pub fn from_db_str(raw: &str) -> Option<Self> {
+        match raw {
+            "started" => Some(Self::Started),
+            "batched" => Some(Self::Batched),
+            "dropped" => Some(Self::Dropped),
+            _ => None,
+        }
+    }
+}
+
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub struct EventSubscriptionRecord {
+    pub id: Uuid,
+    pub org_id: OrgId,
+    pub routine_id: Uuid,
+    pub connector: String,
+    pub event_kind: String,
+    pub filter: serde_json::Value,
+    pub cursor: Option<String>,
+    pub max_per_hour: i32,
+    pub enabled: bool,
+}
+
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub struct EventDeliveryRecord {
+    pub subscription_id: Uuid,
+    pub org_id: OrgId,
+    pub event_id: String,
+    pub run_id: Option<Uuid>,
+    pub state: EventDeliveryState,
+    pub received_at: DateTime<Utc>,
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, Serialize, Deserialize)]
+#[serde(rename_all = "snake_case")]
+pub enum ProposalKind {
+    WikiEdit,
+    SkillUpdate,
+    TeachSkill,
+    TrustRule,
+}
+
+impl ProposalKind {
+    #[must_use]
+    pub const fn as_db_str(self) -> &'static str {
+        match self {
+            Self::WikiEdit => "wiki_edit",
+            Self::SkillUpdate => "skill_update",
+            Self::TeachSkill => "teach_skill",
+            Self::TrustRule => "trust_rule",
+        }
+    }
+
+    pub fn from_db_str(raw: &str) -> Option<Self> {
+        match raw {
+            "wiki_edit" => Some(Self::WikiEdit),
+            "skill_update" => Some(Self::SkillUpdate),
+            "teach_skill" => Some(Self::TeachSkill),
+            "trust_rule" => Some(Self::TrustRule),
+            _ => None,
+        }
+    }
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, Serialize, Deserialize)]
+#[serde(rename_all = "snake_case")]
+pub enum ProposalState {
+    Open,
+    Approved,
+    Rejected,
+    Superseded,
+}
+
+impl ProposalState {
+    #[must_use]
+    pub const fn as_db_str(self) -> &'static str {
+        match self {
+            Self::Open => "open",
+            Self::Approved => "approved",
+            Self::Rejected => "rejected",
+            Self::Superseded => "superseded",
+        }
+    }
+
+    pub fn from_db_str(raw: &str) -> Option<Self> {
+        match raw {
+            "open" => Some(Self::Open),
+            "approved" => Some(Self::Approved),
+            "rejected" => Some(Self::Rejected),
+            "superseded" => Some(Self::Superseded),
+            _ => None,
+        }
+    }
+}
+
+#[derive(Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub struct ProposalRecord {
+    pub id: Uuid,
+    pub org_id: OrgId,
+    pub kind: ProposalKind,
+    pub target_id: Uuid,
+    pub diff_enc: Vec<u8>,
+    pub evidence: serde_json::Value,
+    pub tainted: bool,
+    pub state: ProposalState,
+    pub decided_by: Option<SubjectId>,
+    pub decided_at: Option<DateTime<Utc>>,
+    pub created_at: DateTime<Utc>,
+}
+
+impl fmt::Debug for ProposalRecord {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        f.debug_struct("ProposalRecord")
+            .field("id", &self.id)
+            .field("org_id", &self.org_id)
+            .field("kind", &self.kind)
+            .field("target_id", &self.target_id)
+            .field("diff_enc", &"[REDACTED]")
+            .field("tainted", &self.tainted)
+            .field("state", &self.state)
+            .field("created_at", &self.created_at)
+            .finish()
+    }
+}
+
+#[derive(Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub struct TeachRecordingRecord {
+    pub id: Uuid,
+    pub org_id: OrgId,
+    pub bot_id: Uuid,
+    pub recorded_by: SubjectId,
+    pub events_enc: Vec<u8>,
+    pub key_id: Uuid,
+    pub proposal_id: Option<Uuid>,
+    pub expires_at: DateTime<Utc>,
+    pub created_at: DateTime<Utc>,
+}
+
+impl fmt::Debug for TeachRecordingRecord {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        f.debug_struct("TeachRecordingRecord")
+            .field("id", &self.id)
+            .field("org_id", &self.org_id)
+            .field("bot_id", &self.bot_id)
+            .field("recorded_by", &self.recorded_by)
+            .field("events_enc", &"[REDACTED]")
+            .field("key_id", &self.key_id)
+            .field("proposal_id", &self.proposal_id)
+            .field("expires_at", &self.expires_at)
+            .finish()
+    }
+}
+
+// --- 007-desktop-installers-voice records ---
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, Serialize, Deserialize)]
+#[serde(rename_all = "snake_case")]
+pub enum GuestOs {
+    Linux,
+    Windows,
+    Macos,
+}
+
+impl GuestOs {
+    #[must_use]
+    pub const fn as_db_str(self) -> &'static str {
+        match self {
+            Self::Linux => "linux",
+            Self::Windows => "windows",
+            Self::Macos => "macos",
+        }
+    }
+
+    pub fn from_db_str(raw: &str) -> Option<Self> {
+        match raw {
+            "linux" => Some(Self::Linux),
+            "windows" => Some(Self::Windows),
+            "macos" => Some(Self::Macos),
+            _ => None,
+        }
+    }
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, Serialize, Deserialize)]
+#[serde(rename_all = "snake_case")]
+pub enum GuestFormat {
+    Oci,
+    Wsl2Rootfs,
+    KernelDisk,
+}
+
+impl GuestFormat {
+    #[must_use]
+    pub const fn as_db_str(self) -> &'static str {
+        match self {
+            Self::Oci => "oci",
+            Self::Wsl2Rootfs => "wsl2_rootfs",
+            Self::KernelDisk => "kernel_disk",
+        }
+    }
+
+    pub fn from_db_str(raw: &str) -> Option<Self> {
+        match raw {
+            "oci" => Some(Self::Oci),
+            "wsl2_rootfs" => Some(Self::Wsl2Rootfs),
+            "kernel_disk" => Some(Self::KernelDisk),
+            _ => None,
+        }
+    }
+}
+
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub struct GuestImageRecord {
+    pub id: Uuid,
+    pub os: GuestOs,
+    pub version: String,
+    pub format: GuestFormat,
+    pub digest: [u8; 32],
+    pub signature: Vec<u8>,
+    pub capabilities: serde_json::Value,
+    pub local_path: Option<String>,
+    pub verified_at: Option<DateTime<Utc>>,
+}
+
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub struct AppSettingRecord {
+    pub org_id: OrgId,
+    pub key: String,
+    pub value: serde_json::Value,
+}
+
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub struct PolicyLockStateRecord {
+    pub org_id: OrgId,
+    pub lock: serde_json::Value,
+    pub signature: Vec<u8>,
+    pub fetched_at: DateTime<Utc>,
+    pub valid_until: DateTime<Utc>,
+}
+
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub struct SttModelRecord {
+    pub id: String,
+    pub size_bytes: i64,
+    pub sha256: [u8; 32],
+    pub local_path: Option<String>,
+    pub verified_at: Option<DateTime<Utc>>,
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, Serialize, Deserialize)]
+#[serde(rename_all = "snake_case")]
+pub enum ImportSource {
+    OnePassword,
+    Bitwarden,
+}
+
+impl ImportSource {
+    #[must_use]
+    pub const fn as_db_str(self) -> &'static str {
+        match self {
+            Self::OnePassword => "1password",
+            Self::Bitwarden => "bitwarden",
+        }
+    }
+
+    pub fn from_db_str(raw: &str) -> Option<Self> {
+        match raw {
+            "1password" => Some(Self::OnePassword),
+            "bitwarden" => Some(Self::Bitwarden),
+            _ => None,
+        }
+    }
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, Serialize, Deserialize)]
+#[serde(rename_all = "snake_case")]
+pub enum ImportMode {
+    Reference,
+    Copy,
+}
+
+impl ImportMode {
+    #[must_use]
+    pub const fn as_db_str(self) -> &'static str {
+        match self {
+            Self::Reference => "reference",
+            Self::Copy => "copy",
+        }
+    }
+
+    pub fn from_db_str(raw: &str) -> Option<Self> {
+        match raw {
+            "reference" => Some(Self::Reference),
+            "copy" => Some(Self::Copy),
+            _ => None,
+        }
+    }
+}
+
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub struct ImportSessionRecord {
+    pub id: Uuid,
+    pub org_id: OrgId,
+    pub source: ImportSource,
+    pub mode: ImportMode,
+    pub item_count: i32,
+    pub created_at: DateTime<Utc>,
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, Serialize, Deserialize)]
+#[serde(rename_all = "snake_case")]
+pub enum UpdateChannel {
+    Stable,
+    Beta,
+}
+
+impl UpdateChannel {
+    #[must_use]
+    pub const fn as_db_str(self) -> &'static str {
+        match self {
+            Self::Stable => "stable",
+            Self::Beta => "beta",
+        }
+    }
+
+    pub fn from_db_str(raw: &str) -> Option<Self> {
+        match raw {
+            "stable" => Some(Self::Stable),
+            "beta" => Some(Self::Beta),
+            _ => None,
+        }
+    }
+}
+
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub struct UpdateStateRecord {
+    pub channel: UpdateChannel,
+    pub last_manifest_version: String,
+    pub last_manifest_pub_date: DateTime<Utc>,
+    pub previous_bundle_path: Option<String>,
+}
+
+/// A piece of work a bot runs outside the conversation that asked for it (004 US11).
+/// The task has its own session; `title_enc` is sealed like message content.
+#[derive(Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub struct BackgroundTaskRecord {
+    pub run_id: Uuid,
+    pub org_id: OrgId,
+    pub parent_session_id: Uuid,
+    pub parent_run_id: Uuid,
+    pub task_session_id: Uuid,
+    pub title_enc: Vec<u8>,
+    pub created_at: DateTime<Utc>,
+    /// When the outcome was posted back into the parent conversation.
+    pub reported_at: Option<DateTime<Utc>>,
+}
+
+impl fmt::Debug for BackgroundTaskRecord {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        f.debug_struct("BackgroundTaskRecord")
+            .field("run_id", &self.run_id)
+            .field("parent_session_id", &self.parent_session_id)
+            .field("title_enc", &"[REDACTED]")
+            .field("reported_at", &self.reported_at)
+            .finish_non_exhaustive()
+    }
+}

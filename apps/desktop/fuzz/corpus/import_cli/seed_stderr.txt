@@ -1,0 +1,1 @@
+error: could not read op://Vault/Item/credential; not signed in

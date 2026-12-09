@@ -28,6 +28,30 @@
     "erasure_latency": {
       "point_estimate_ns": 10227834.43,
       "unit": "ns"
+    },
+    "receipt_verify": {
+      "point_estimate_ns": 41173.72,
+      "unit": "ns"
+    },
+    "memory_recall_10k": {
+      "point_estimate_ns": 112810000.0,
+      "unit": "ns"
+    },
+    "memory_recall_100k": {
+      "point_estimate_ns": 1120800000.0,
+      "unit": "ns"
+    },
+    "routine_claim_cycle": {
+      "point_estimate_ns": 5101766.32,
+      "unit": "ns"
+    },
+    "redactor_hosted_scrub": {
+      "point_estimate_ns": 1801.66,
+      "unit": "ns"
+    },
+    "stt_vad_and_wer": {
+      "point_estimate_ns": 24673.73,
+      "unit": "ns"
     }
   }
 }

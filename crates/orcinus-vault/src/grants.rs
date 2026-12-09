@@ -87,6 +87,19 @@ impl VaultService {
         &self.kek_ref
     }
 
+    pub async fn unwrap_envelope(
+        &self,
+        rec: &DekEnvelopeRecord,
+    ) -> Result<PlaintextDek, VaultError> {
+        if rec.state != DekState::Active.as_db_str() {
+            return Err(VaultError::KeyShredded(rec.key_id));
+        }
+        let ctx = dek_context(rec.org_id, &rec.scope, rec.subject_id, rec.key_id);
+        self.backend
+            .unwrap_dek(&rec.kek_ref, &rec.wrapped_dek, &ctx)
+            .await
+    }
+
     pub async fn ensure_dek(
         &self,
         scope: &dyn OrgScope,

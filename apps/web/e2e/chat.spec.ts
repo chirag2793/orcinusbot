@@ -1,3 +1,4 @@
+import AxeBuilder from "@axe-core/playwright";
 import { expect, test } from "@playwright/test";
 import { VOICE_TRANSCRIPT_DOM_EVENT } from "../src/platform.ts";
 import { openApp, navigateViaNav, resetE2eServer, openSidebar } from "./helpers.ts";
@@ -146,5 +147,28 @@ test.describe("US2: Bots & Streaming Chat (T007)", () => {
     await expect(messageBox).toHaveValue("Summarize today's audit log");
     // Confirm the transcript was NOT auto-sent.
     await expect(page.getByText(/here is your streamed reply\./i)).not.toBeVisible();
+  });
+
+  test("hands work to a background task, shows its activity and cancels it (US11)", async ({
+    page,
+  }) => {
+    await openApp(page);
+    await navigateViaNav(page, /chat/i);
+    await page
+      .getByRole("textbox", { name: /message input/i })
+      .fill("Check the containers in the background");
+    await page.getByRole("button", { name: /send/i }).click();
+
+    const pill = page.getByRole("button", { name: /1 task running in the background/i });
+    await pill.click();
+    await page.getByRole("button", { name: /check container updates/i }).click();
+    const dialog = page.getByRole("dialog");
+    await expect(dialog.getByText("Reviewing files")).toBeVisible();
+    await expect(dialog.getByText("Found the compose file.")).toBeVisible();
+    const results = await new AxeBuilder({ page }).include(".task-dialog").analyze();
+    expect(results.violations).toEqual([]);
+
+    await dialog.getByRole("button", { name: "Cancel task" }).click();
+    await expect(dialog.getByRole("button", { name: "Cancel task" })).toHaveCount(0);
   });
 });

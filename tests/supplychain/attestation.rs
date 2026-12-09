@@ -20,7 +20,9 @@ fn release_workflow_requires_gates_before_attestation_sboms_and_publish() {
     assert!(release.contains("cargo sbom --output-format cyclone_dx_json_1_4"));
     assert!(release.contains("spdx-json"));
     assert!(release.contains("needs: [verify-gates]"));
-    assert!(release.contains("needs: [verify-gates, build-and-attest]"));
+    assert!(
+        release.contains("needs: [verify-gates, build-and-attest, desktop-installers, vm-matrix]")
+    );
     assert!(release.contains("cosign sign"));
     assert!(signing_doc.contains("gh attestation verify"));
 }

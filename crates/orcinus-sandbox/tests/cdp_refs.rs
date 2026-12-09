@@ -1,3 +1,6 @@
+// Drives the real guest over a Unix domain socket.
+#![cfg(unix)]
+
 use std::path::PathBuf;
 
 use orcinus_core::{OrgId, SandboxId};

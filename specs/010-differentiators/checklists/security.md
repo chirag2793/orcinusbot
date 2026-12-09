@@ -4,7 +4,7 @@
 
 - [x] CHK001 Are trust boundaries and transports stated (TLS 1.3 / UDS / vsock / signed requests as applicable)? [plan.md Constitution Check]
 - [x] CHK002 Are untrusted inputs identified and tied to fuzz/adversarial tests? [Phase Z T022, spec edge cases]
-- [x] CHK003 Are secret/PII leak paths covered by canaries? [Phase Z T028: secrets captured in checkpoints and recordings]
+- [x] CHK003 Are secret/PII leak paths covered by canaries? [Phase Z T028: secrets captured in checkpoints]
 - [x] CHK004 Does the design fail closed on errors and outages? [plan.md decisions; Phase Z T025]
 - [x] CHK005 Are new dependencies and artifacts covered by supply-chain gates? [Phase Z T029]
 - [x] CHK006 Are audit events for security-relevant actions specified (zero PII)? [plan.md Constitution VIII row]

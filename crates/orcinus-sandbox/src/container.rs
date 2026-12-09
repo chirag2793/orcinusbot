@@ -16,15 +16,6 @@ use crate::egress::{EgressProxy, HickoryDnsResolver};
 use crate::host_channel::{HostChannelListener, HostChannelSession};
 use crate::protocol::{ExecResult, HealthResult};
 
-const FORBIDDEN_SECRET_ENV_PATTERNS: &[&str] = &[
-    "API_KEY",
-    "SECRET",
-    "TOKEN",
-    "PASSWORD",
-    "PRIVATE_KEY",
-    "CREDENTIAL",
-];
-
 struct ManagedSandbox {
     spec: SandboxSpec,
     container_name: String,
@@ -53,16 +44,7 @@ impl ContainerDriver {
 
     /// Validates that no LLM keys or connector tokens are passed into sandbox `Exec` env.
     pub fn validate_no_secret_env(env: &BTreeMap<String, String>) -> Result<(), DriverError> {
-        for key in env.keys() {
-            let upper = key.to_ascii_uppercase();
-            if FORBIDDEN_SECRET_ENV_PATTERNS
-                .iter()
-                .any(|pat| upper.contains(pat))
-            {
-                return Err(DriverError::SecretEnvRejected(key.clone()));
-            }
-        }
-        Ok(())
+        crate::driver::validate_no_secret_env(env)
     }
 
     /// Builds the hardened OCI container configuration (non-root, cap-drop ALL,
@@ -386,6 +368,8 @@ mod tests {
         }
     }
 
+    // Needs a local Docker daemon: present on the Linux CI runners, absent on hosted macOS.
+    #[cfg(target_os = "linux")]
     #[tokio::test]
     async fn container_driver_reports_not_found_and_disconnected_without_side_effects() {
         let driver = ContainerDriver::connect_local_defaults().unwrap();

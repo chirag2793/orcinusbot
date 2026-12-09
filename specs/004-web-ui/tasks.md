@@ -85,5 +85,15 @@ These contradict items marked done above.
 - [ ] T053 The UI polls `/v1/approvals` (4 s in chat, 10 s elsewhere); the real auth service must not count these polls as activity for idle expiry, or the polls should become a WebSocket event
 - [ ] T054 Restore login before any non-testing use: set `LOGIN_ENABLED` (and `SSO_LOGIN_ENABLED` once `/auth/oidc/*` exists), un-skip the journeys in `e2e/auth.spec.ts`. Needs T045
 
+## Phase J — Background work you can watch (US11, added 2026-12-08)
+- [X] T057 Tests: store contract on both databases; task lifecycle, limit, taint and redaction through the real router; task views and chat order in the web app
+- [X] T058 `background_tasks` table (schema 7), repositories, erasure
+- [X] T059 `start_background_task` tool, outcome reporting, task and activity endpoints
+- [X] T060 Pill, task list, task window with plain-language steps and Cancel; inline approvals for task runs
+- [X] T061 Chat keeps what was said and done in order, and restores it from storage
+- [X] T062 Show what the model asked for in live traces, not arguments with private values restored
+- [X] T063 Fix SQLite "database is locked" between concurrent runs
+- [X] T064 Playwright journey with axe (mock API, like the other journeys; see T046)
+
 ## Traceability
-FR-001 T017, T022 · FR-002 T012–T014 · FR-003 T003, T007, T023 · FR-004 T014, T018 · FR-005 T004, T006 · FR-006 T004 · FR-007 T005, T007, T010, T012, T014, T019, T021–T023, T026 · SC-001 T021 · SC-002 T019 · SC-003 T023 · SC-004 T022 · SC-005 T024 · FR-008 T038, T040 · FR-009 T042 · FR-010 T038, T040 · FR-011 T038, T039 · SC-006 T041, T044 · SC-007 T040, T044
+FR-001 T017, T022 · FR-002 T012–T014 · FR-003 T003, T007, T023 · FR-004 T014, T018 · FR-005 T004, T006 · FR-006 T004 · FR-007 T005, T007, T010, T012, T014, T019, T021–T023, T026 · SC-001 T021 · SC-002 T019 · SC-003 T023 · SC-004 T022 · SC-005 T024 · FR-008 T038, T040 · FR-009 T042 · FR-010 T038, T040 · FR-011 T038, T039 · SC-006 T041, T044 · SC-007 T040, T044 · FR-012 T057–T059 · FR-013 T057, T059 · FR-014 T059, T061 · FR-015 T060 · FR-016 T059, T062 · FR-017 T057, T059 · SC-008 T060, T064

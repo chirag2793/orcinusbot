@@ -34,6 +34,8 @@ use crate::connector_dispatch::ConnectorDispatchContext;
 pub struct RuntimeKeys {
     pub vault: Arc<VaultService>,
     pub signer: Arc<ApprovalSigner>,
+    /// Key material for receipt signing and webhook secrets.
+    pub automation_seed: Zeroizing<[u8; 32]>,
     /// Where erasure records go in the local edition.
     pub tombstone_file: Option<PathBuf>,
     /// Where bot workspaces go when the sandbox is switched on (local edition).
@@ -47,10 +49,36 @@ fn env(name: &str) -> Option<String> {
         .filter(|v| !v.is_empty())
 }
 
+/// A secret setting: the variable itself, or the file named by `<NAME>_FILE`, which is
+/// how a service manager passes credentials without putting them in the environment.
+pub fn secret_env(name: &str) -> Option<String> {
+    if let Some(value) = env(name) {
+        return Some(value);
+    }
+    let path = env(&format!("{name}_FILE"))?;
+    match std::fs::read_to_string(&path) {
+        Ok(text) => Some(text.trim().to_string()).filter(|v| !v.is_empty()),
+        Err(err) => {
+            tracing::warn!(%name, %err, "could not read the secret file");
+            None
+        }
+    }
+}
+
 /// `reqwest` is built without a TLS provider, so one must be installed before any client.
 pub fn install_crypto_provider() {
     #[allow(deprecated)] // the same provider the model adapters use
     let _ = rustls::crypto::ring::default_provider().install_default();
+}
+
+fn automation_seed(material: &[u8; 32]) -> Zeroizing<[u8; 32]> {
+    Zeroizing::new(
+        Sha256::new()
+            .chain_update(b"orcinus-automation-v1")
+            .chain_update(material)
+            .finalize()
+            .into(),
+    )
 }
 
 fn signer_from(material: &[u8; 32]) -> Result<ApprovalSigner, String> {
@@ -65,6 +93,7 @@ fn signer_from(material: &[u8; 32]) -> Result<ApprovalSigner, String> {
 /// Local edition: vault and signing keys derived from one persistent 32-byte key.
 pub fn local_keys(kek: Zeroizing<[u8; 32]>) -> Result<RuntimeKeys, String> {
     let signer = signer_from(&kek)?;
+    let seed = automation_seed(&kek);
     let backend =
         LocalKeychainBackend::new(LocalKeySource::RawKek(kek)).map_err(|e| e.to_string())?;
     Ok(RuntimeKeys {
@@ -73,6 +102,7 @@ pub fn local_keys(kek: Zeroizing<[u8; 32]>) -> Result<RuntimeKeys, String> {
             "local://persistent-kek",
         )),
         signer: Arc::new(signer),
+        automation_seed: seed,
         tombstone_file: None,
         sandbox_dir: None,
     })
@@ -102,6 +132,7 @@ pub fn hosted_keys_from_env() -> Result<RuntimeKeys, String> {
     Ok(RuntimeKeys {
         vault: Arc::new(VaultService::new(backend, key_id)),
         signer: Arc::new(signer_from(&seed)?),
+        automation_seed: automation_seed(&seed),
         tombstone_file: None,
         sandbox_dir: None,
     })
@@ -137,7 +168,7 @@ pub fn provider_from_env() -> Result<Option<ConfiguredProvider>, String> {
         .or_else(|| default_url.map(str::to_string))
         .ok_or("ORCINUS_LLM_BASE_URL must be set for openai-compat")?;
     let cfg = AdapterConfig {
-        api_key: env("ORCINUS_LLM_API_KEY").map(SecretString::from),
+        api_key: secret_env("ORCINUS_LLM_API_KEY").map(SecretString::from),
         base_url,
         // A key supplied by the operator has unverified data retention. The residency
         // check uses this, so an EU organisation stays blocked without a waiver.

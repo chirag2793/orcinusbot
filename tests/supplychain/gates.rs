@@ -27,8 +27,7 @@ fn ci_workflow_enforces_all_blocking_supply_chain_and_quality_gates() {
         "gitleaks git --redact",
         "semgrep-action",
         "git verify-commit",
-        "- self-hosted",
-        "- rust",
+        "runs-on: ubuntu-24.04",
     ] {
         assert!(
             ci.contains(required),

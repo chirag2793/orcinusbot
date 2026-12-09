@@ -20,12 +20,15 @@ export interface InlineApprovalsProps {
   readonly sessionId: string;
   /** Changes when a run changes state, to look for new approvals at once. */
   readonly refreshKey: string;
+  /** Runs working for this conversation elsewhere, such as background tasks. */
+  readonly extraRunIds?: readonly string[];
 }
 
 /** Pending approvals for the open conversation. "Always" stays in the inbox (FR-009). */
 export function InlineApprovals({
   sessionId,
   refreshKey,
+  extraRunIds = [],
 }: InlineApprovalsProps): React.ReactElement | null {
   const intl = useIntl();
   const { api, timeZone } = useOrcinusApp();
@@ -76,7 +79,9 @@ export function InlineApprovals({
     }
   };
 
-  const mine = pending.filter((a) => runSessions.get(a.run_id) === sessionId);
+  const mine = pending.filter(
+    (a) => runSessions.get(a.run_id) === sessionId || extraRunIds.includes(a.run_id),
+  );
 
   return (
     <>

@@ -80,6 +80,8 @@ node_modules/
 .next/
 .parcel-cache/
 dist/
+# The packaging sources, not a build output.
+!/dist/
 build/
 coverage/
 storybook-static/

@@ -1251,6 +1251,17 @@ source = "registry+https://github.com/rust-lang/crates.io-index"
 checksum = "790eea4361631c5e7d22598ecd5723ff611904e3344ce8720784c93e3d83d40b"
 
 [[package]]
+name = "croner"
+version = "5.0.1"
+source = "registry+https://github.com/rust-lang/crates.io-index"
+checksum = "ecc2cf2521b1ad228da5c87b135855eb146b4aed7a2da389afc682c540e5d515"
+dependencies = [
+ "chrono",
+ "jiff 1.1.0",
+ "serde",
+]
+
+[[package]]
 name = "crossbeam-channel"
 version = "0.5.17"
 source = "registry+https://github.com/rust-lang/crates.io-index"
@@ -3289,6 +3300,7 @@ version = "0.1.0"
 dependencies = [
  "async-trait",
  "axum",
+ "base64 0.22.1",
  "chrono",
  "criterion",
  "ed25519-dalek",
@@ -3298,14 +3310,21 @@ dependencies = [
  "http",
  "orcinus-approvals",
  "orcinus-core",
+ "orcinus-forecast",
  "orcinus-llm",
  "orcinus-mcp",
  "orcinus-mcp-first",
+ "orcinus-memory",
+ "orcinus-receipts",
+ "orcinus-redactor",
  "orcinus-sandbox",
  "orcinus-scheduler",
  "orcinus-search",
+ "orcinus-skills",
  "orcinus-store",
  "orcinus-store-sqlite",
+ "orcinus-stt",
+ "orcinus-teach",
  "orcinus-tools",
  "orcinus-vault",
  "proptest",
@@ -3366,6 +3385,47 @@ dependencies = [
 ]
 
 [[package]]
+name = "orcinus-desktop"
+version = "0.1.0"
+dependencies = [
+ "chrono",
+ "ed25519-dalek",
+ "hex",
+ "orcinus-core",
+ "orcinus-store",
+ "orcinus-store-sqlite",
+ "rand 0.8.8",
+ "serde",
+ "serde_json",
+ "sha2 0.10.9",
+ "subtle",
+ "tempfile",
+ "thiserror 2.0.21",
+ "tokio",
+ "tracing",
+ "tracing-subscriber",
+ "uuid",
+ "zeroize",
+]
+
+[[package]]
+name = "orcinus-forecast"
+version = "0.1.0"
+dependencies = [
+ "chrono",
+ "orcinus-core",
+ "orcinus-store",
+ "orcinus-store-sqlite",
+ "serde",
+ "serde_json",
+ "tempfile",
+ "thiserror 2.0.21",
+ "tokio",
+ "uuid",
+ "zeroize",
+]
+
+[[package]]
 name = "orcinus-guest"
 version = "0.1.0"
 dependencies = [
@@ -3379,6 +3439,23 @@ dependencies = [
  "tokio",
  "tracing",
  "tracing-subscriber",
+ "zeroize",
+]
+
+[[package]]
+name = "orcinus-import"
+version = "0.1.0"
+dependencies = [
+ "chrono",
+ "orcinus-core",
+ "orcinus-store",
+ "orcinus-store-sqlite",
+ "serde",
+ "serde_json",
+ "tempfile",
+ "thiserror 2.0.21",
+ "tokio",
+ "uuid",
  "zeroize",
 ]
 
@@ -3507,6 +3584,61 @@ dependencies = [
 ]
 
 [[package]]
+name = "orcinus-memory"
+version = "0.1.0"
+dependencies = [
+ "async-trait",
+ "chrono",
+ "orcinus-core",
+ "orcinus-scheduler",
+ "orcinus-store",
+ "orcinus-store-sqlite",
+ "orcinus-vault",
+ "serde",
+ "serde_json",
+ "sha2 0.10.9",
+ "tempfile",
+ "thiserror 2.0.21",
+ "tokio",
+ "uuid",
+ "zeroize",
+]
+
+[[package]]
+name = "orcinus-receipts"
+version = "0.1.0"
+dependencies = [
+ "base64 0.22.1",
+ "chrono",
+ "ciborium",
+ "ed25519-dalek",
+ "hex",
+ "orcinus-core",
+ "orcinus-store",
+ "orcinus-store-sqlite",
+ "rand 0.8.8",
+ "serde",
+ "serde_json",
+ "sha2 0.10.9",
+ "tempfile",
+ "thiserror 2.0.21",
+ "tokio",
+ "uuid",
+ "zeroize",
+]
+
+[[package]]
+name = "orcinus-redactor"
+version = "0.1.0"
+dependencies = [
+ "orcinus-tools",
+ "regex",
+ "serde",
+ "thiserror 2.0.21",
+ "url",
+]
+
+[[package]]
 name = "orcinus-sandbox"
 version = "0.1.0"
 dependencies = [
@@ -3515,6 +3647,7 @@ dependencies = [
  "bytes",
  "chrono",
  "ciborium",
+ "ed25519-dalek",
  "hex",
  "hickory-resolver",
  "hmac 0.12.1",
@@ -3544,11 +3677,18 @@ version = "0.1.0"
 dependencies = [
  "async-trait",
  "chrono",
+ "croner",
+ "hex",
+ "hmac 0.12.1",
+ "jiff 0.2.46",
  "orcinus-core",
  "orcinus-store",
  "orcinus-store-sqlite",
+ "proptest",
  "serde",
  "serde_json",
+ "sha2 0.10.9",
+ "subtle",
  "tempfile",
  "thiserror 2.0.21",
  "tokio",
@@ -3572,6 +3712,28 @@ dependencies = [
  "tokio",
  "url",
  "webpki-roots 1.0.12",
+]
+
+[[package]]
+name = "orcinus-skills"
+version = "0.1.0"
+dependencies = [
+ "async-trait",
+ "chrono",
+ "ciborium",
+ "orcinus-core",
+ "orcinus-store",
+ "orcinus-store-sqlite",
+ "proptest",
+ "serde",
+ "serde_json",
+ "sha2 0.10.9",
+ "tempfile",
+ "thiserror 2.0.21",
+ "tokio",
+ "toml",
+ "uuid",
+ "zeroize",
 ]
 
 [[package]]
@@ -3641,28 +3803,71 @@ dependencies = [
 ]
 
 [[package]]
+name = "orcinus-stt"
+version = "0.1.0"
+dependencies = [
+ "orcinus-core",
+ "serde",
+ "sha2 0.10.9",
+ "tempfile",
+ "thiserror 2.0.21",
+ "zeroize",
+]
+
+[[package]]
+name = "orcinus-teach"
+version = "0.1.0"
+dependencies = [
+ "async-trait",
+ "chrono",
+ "orcinus-core",
+ "orcinus-skills",
+ "orcinus-store",
+ "orcinus-store-sqlite",
+ "orcinus-vault",
+ "serde",
+ "serde_json",
+ "sha2 0.10.9",
+ "tempfile",
+ "thiserror 2.0.21",
+ "tokio",
+ "uuid",
+ "zeroize",
+]
+
+[[package]]
 name = "orcinus-tests"
 version = "0.1.0"
 dependencies = [
  "async-trait",
  "axum",
  "chrono",
+ "ed25519-dalek",
  "futures-util",
  "hex",
  "orcinus-agent",
  "orcinus-approvals",
  "orcinus-core",
+ "orcinus-desktop",
+ "orcinus-forecast",
  "orcinus-guest",
+ "orcinus-import",
  "orcinus-llm",
  "orcinus-mcp",
  "orcinus-mcp-first",
  "orcinus-mcp-kit",
+ "orcinus-memory",
+ "orcinus-receipts",
+ "orcinus-redactor",
  "orcinus-sandbox",
  "orcinus-scheduler",
  "orcinus-search",
+ "orcinus-skills",
  "orcinus-store",
  "orcinus-store-pg",
  "orcinus-store-sqlite",
+ "orcinus-stt",
+ "orcinus-teach",
  "orcinus-tools",
  "orcinus-vault",
  "proptest",
@@ -3673,6 +3878,7 @@ dependencies = [
  "rustls",
  "secrecy",
  "serde_json",
+ "sha2 0.10.9",
  "sqlx",
  "tempfile",
  "testcontainers",

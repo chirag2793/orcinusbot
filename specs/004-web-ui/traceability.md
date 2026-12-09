@@ -17,6 +17,12 @@ Read by `scripts/check-traceability.sh` (001 T069 pattern). Every FR/SC must lis
 | FR-009 | Inline approvals use the inbox signing path and expiry rules; "Always" only in the inbox. | T038, T042 | `apps/web/src/__tests__/redesign.test.tsx`, `apps/web/src/features/approvals/approvals.test.tsx` |
 | FR-010 | Navigation closed below 48rem; always visible with no menu button above. | T038, T040 | `apps/web/src/__tests__/redesign.test.tsx`, `apps/web/e2e/quality.spec.ts` |
 | FR-011 | Token text/background pairs meet 4.5:1 in every theme. | T038, T039 | `apps/web/src/__tests__/redesign.test.tsx` |
+| FR-012 | Background tasks under the same governance; no nesting; three at once. | T057–T059 | `crates/orcinus-agent/tests/tasks_api.rs`, `tests/contract/tasks_004.rs` |
+| FR-013 | Tasks from untrusted content stay untrusted. | T057, T059 | `crates/orcinus-agent/tests/tasks_api.rs` |
+| FR-014 | Activity readable after reload, in order. | T059, T061 | `crates/orcinus-agent/tests/tasks_api.rs`, `apps/web/src/features/chat/chat.test.tsx` |
+| FR-015 | Step labels from structured data. | T060 | `apps/web/src/features/tasks/tasks.test.tsx` |
+| FR-016 | Activity never shows restored private values. | T059, T062 | `crates/orcinus-agent/tests/tasks_api.rs` |
+| FR-017 | Outcome posted exactly once. | T057, T059 | `crates/orcinus-agent/tests/tasks_api.rs`, `tests/contract/tasks_004.rs` |
 
 ## Success criteria
 
@@ -29,11 +35,12 @@ Read by `scripts/check-traceability.sh` (001 T069 pattern). Every FR/SC must lis
 | SC-005 | A new user creates a bot and gets a first result in under 5 minutes. | T024, T025 | `apps/web/e2e/quality.spec.ts`, `apps/web/e2e/chat.spec.ts`, `apps/web/src/features/chat/chat.test.tsx`, `apps/web/src/platform.test.ts` |
 | SC-006 | Composer and send visible at 1366x768 without page scroll. | T041, T044 | `apps/web/e2e/redesign.spec.ts` |
 | SC-007 | At 360 px content starts in the first screenful. | T040, T044 | `apps/web/e2e/redesign.spec.ts` |
+| SC-008 | Start, watch, cancel and read background work; accessible task window. | T060, T064 | `apps/web/e2e/chat.spec.ts`, `apps/web/src/features/tasks/tasks.test.tsx` |
 
 ## Added by Phase Z (test hardening)
 Tasks T027–T037 apply cross-cutting to all rows:
 - Property/fuzz (`T027`): `apps/web/src/components/__tests__/SafeMarkdown.test.tsx`, `apps/web/src/api/__tests__/eventReducer.test.ts`, `apps/web/src/security/csp.test.ts`, `apps/web/src/security/canary.test.ts`
-- Migrations (`T028`): N/A (Web UI introduces zero new relational tables; verified immutable against historic fixtures in `tests/contract/migrations_004.rs`)
+- Migrations (`T028`): one table, `background_tasks` (`tests/contract/tasks_004.rs`, `tests/contract/migrations_004.rs`)
 - Performance (`T029`): `apps/web/lighthouserc.json`, `apps/web/scripts/bench-web.mjs`, `tests/bench/web_baselines.json`
 - Failure injection (`T030`): `apps/web/src/api/__tests__/wsClient.test.ts`, `apps/web/src/api/__tests__/client.test.ts`, `apps/web/e2e/quality.spec.ts`
 - Nightly & cross-platform (`T031`, `T032`): `.github/workflows/ci.yml`, `.github/workflows/nightly.yml`, `apps/web/playwright.config.ts`

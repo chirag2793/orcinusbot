@@ -40,9 +40,8 @@ async fn run() -> Result<(), Box<dyn std::error::Error>> {
     let tombstone_file = db_path.with_extension("tombstones.json");
     let sandbox_dir = db_path.with_extension("sandboxes");
     let vault_salt_path = db_path.with_extension("vault.salt");
-    let passphrase = std::env::var("ORCINUS_DB_PASSPHRASE")
-        .ok()
-        .map(SecretString::from);
+    let passphrase =
+        orcinus_agent::runtime::secret_env("ORCINUS_DB_PASSPHRASE").map(SecretString::from);
     let passphrase_for_vault = passphrase.clone();
     let store = Arc::new(
         SqliteStore::open(SqliteStoreConfig {

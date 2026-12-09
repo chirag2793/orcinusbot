@@ -336,7 +336,11 @@ impl MessageRepo for SqliteOrgScope {
         tainted: bool,
     ) -> Result<MessageRecord, StoreError> {
         let _guard = self.append_lock.lock().await;
-        let mut tx = self.pool.begin().await.map_err(map_sqlx_error)?;
+        let mut tx = self
+            .pool
+            .begin_with("BEGIN IMMEDIATE")
+            .await
+            .map_err(map_sqlx_error)?;
         let last_seq: Option<i64> = sqlx::query_scalar(
             "SELECT MAX(seq) FROM messages WHERE org_id = ?1 AND session_id = ?2",
         )
@@ -476,7 +480,11 @@ impl RunRepo for SqliteOrgScope {
         let _guard = self.append_lock.lock().await;
         let now_str = audit::format_timestamp_rfc3339(now);
         let exp_str = audit::format_timestamp_rfc3339(now + Duration::seconds(lease_ttl_secs));
-        let mut tx = self.pool.begin().await.map_err(map_sqlx_error)?;
+        let mut tx = self
+            .pool
+            .begin_with("BEGIN IMMEDIATE")
+            .await
+            .map_err(map_sqlx_error)?;
 
         let candidate: Option<Vec<u8>> = sqlx::query_scalar(
             "SELECT id FROM runs
@@ -913,7 +921,11 @@ impl LeaseRepo for SqliteOrgScope {
         let now_s = audit::format_timestamp_rfc3339(now);
         let exp_s = audit::format_timestamp_rfc3339(expires_at);
 
-        let mut tx = self.pool.begin().await.map_err(map_sqlx_error)?;
+        let mut tx = self
+            .pool
+            .begin_with("BEGIN IMMEDIATE")
+            .await
+            .map_err(map_sqlx_error)?;
         sqlx::query(
             "UPDATE control_leases SET released_at = ?1, release_reason = 'expired'
              WHERE org_id = ?2 AND sandbox_id = ?3 AND released_at IS NULL AND expires_at <= ?1",
@@ -968,7 +980,11 @@ impl LeaseRepo for SqliteOrgScope {
         let now_s = audit::format_timestamp_rfc3339(now);
         let exp_s = audit::format_timestamp_rfc3339(expires_at);
 
-        let mut tx = self.pool.begin().await.map_err(map_sqlx_error)?;
+        let mut tx = self
+            .pool
+            .begin_with("BEGIN IMMEDIATE")
+            .await
+            .map_err(map_sqlx_error)?;
         let res = sqlx::query(
             "UPDATE control_leases
              SET heartbeat_at = ?1, expires_at = ?2
