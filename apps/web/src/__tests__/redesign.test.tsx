@@ -208,7 +208,7 @@ describe("chat-first workspace (US9)", () => {
     expect(within(region).getByText("Send the weekly report")).toBeInTheDocument();
     expect(within(region).queryByRole("button", { name: /always/i })).not.toBeInTheDocument();
     await user.click(within(region).getByRole("button", { name: "Approve once" }));
-    expect(await screen.findByText(/approval recorded.*a1b2c3/i)).toBeInTheDocument();
+    expect(await screen.findByText(/approved\. reference a1b2c3/i)).toBeInTheDocument();
     const decide = requests.find((r) => r.url.endsWith("/decide"));
     expect(JSON.parse(decide?.body ?? "{}")).toMatchObject({
       approve: true,

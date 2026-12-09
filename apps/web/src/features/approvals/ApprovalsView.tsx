@@ -470,7 +470,7 @@ export function ApprovalsView(): React.ReactElement {
                             <Badge variant="taint">
                               {intl.formatMessage({
                                 id: "approvals.taintedBadge",
-                                defaultMessage: "Tainted input",
+                                defaultMessage: "Untrusted content",
                               })}
                             </Badge>
                           ) : null}
@@ -533,7 +533,7 @@ export function ApprovalsView(): React.ReactElement {
                     <Badge variant="taint">
                       {intl.formatMessage({
                         id: "approvals.taintedBadge",
-                        defaultMessage: "Tainted input",
+                        defaultMessage: "Untrusted content",
                       })}
                     </Badge>
                   ) : null}
@@ -546,7 +546,7 @@ export function ApprovalsView(): React.ReactElement {
                     variant="warning"
                     title={intl.formatMessage({
                       id: "approvals.taintedBadge",
-                      defaultMessage: "Tainted input",
+                      defaultMessage: "Untrusted content",
                     })}
                   >
                     {intl.formatMessage({

@@ -63,6 +63,35 @@ pub async fn build_completion_request(
     tools: Vec<ToolDefinition>,
     extra_messages: &[ChatMessage],
 ) -> Result<CompletionRequest, AgentError> {
+    build_steered_request(
+        scope,
+        session_id,
+        None,
+        model,
+        system,
+        tools,
+        extra_messages,
+    )
+    .await
+}
+
+/// Marks a message the user sent while the bot was already working on an earlier one.
+pub const STEER_MARKER: &str = "[New message from the user, sent while you were working. \
+                                Take it into account now, and change course if it matters.]";
+
+/// Like [`build_completion_request`], but a user message created after `steer_after` is not
+/// placed with the older history. It goes after the run's own steps, marked as new, so the bot
+/// reads it as something said while it was working and can change course without starting over.
+pub async fn build_steered_request(
+    scope: &dyn OrgScope,
+    session_id: Uuid,
+    steer_after: Option<chrono::DateTime<chrono::Utc>>,
+    model: String,
+    system: Option<String>,
+    tools: Vec<ToolDefinition>,
+    extra_messages: &[ChatMessage],
+) -> Result<CompletionRequest, AgentError> {
+    let mut steering = Vec::new();
     let mut persisted = Vec::new();
     let mut after_seq = 0u64;
     loop {
@@ -75,8 +104,24 @@ pub async fn build_completion_request(
         }
         after_seq = page.last().map_or(after_seq, |m| m.seq);
         for m in page {
+            // Interim tool output is stored without the id of the call it answers, and a
+            // `tool` message with no call to answer is rejected by the provider (HTTP 422).
+            // Within a run the tool exchange is rebuilt, with ids, from the run's recorded
+            // steps; across runs the assistant's reply is what carries the result forward.
+            if m.role == MessageRole::Tool {
+                continue;
+            }
             let plain = scope.unseal_interim(&m.content_enc)?;
             let text = String::from_utf8_lossy(&plain).to_string();
+            if m.role == MessageRole::User && steer_after.is_some_and(|t| m.created_at > t) {
+                steering.push(ChatMessage {
+                    role: map_role(m.role),
+                    content: format!("{STEER_MARKER}\n{text}"),
+                    tool_call_id: None,
+                    tool_calls: Vec::new(),
+                });
+                continue;
+            }
             persisted.push(ChatMessage {
                 role: map_role(m.role),
                 content: text,
@@ -86,6 +131,7 @@ pub async fn build_completion_request(
         }
     }
     persisted.extend_from_slice(extra_messages);
+    persisted.extend(steering);
     Ok(CompletionRequest {
         model,
         system,
@@ -95,4 +141,100 @@ pub async fn build_completion_request(
         temperature: Some(0.0),
         enable_vision: false,
     })
+}
+
+/// How many of the most recent tool outputs are sent to the model in full.
+pub const KEEP_RECENT_TOOL_OUTPUTS: usize = 3;
+/// Older tool outputs are cut to this many characters.
+pub const OLD_TOOL_OUTPUT_CHARS: usize = 600;
+const SHORTENED_MARKER: &str = "[older tool output shortened";
+
+/// Shortens tool outputs older than the last `keep_recent`, because every step re-sends the
+/// whole history and a page snapshot from five steps ago is rarely needed again: the model can
+/// look again. Messages that are not tool outputs are never touched.
+pub fn compact_old_tool_outputs(
+    messages: &mut [ChatMessage],
+    keep_recent: usize,
+    max_chars: usize,
+) {
+    let tool_positions: Vec<usize> = messages
+        .iter()
+        .enumerate()
+        .filter(|(_, m)| m.role == Role::Tool)
+        .map(|(i, _)| i)
+        .collect();
+    let old = tool_positions.len().saturating_sub(keep_recent);
+    for &i in &tool_positions[..old] {
+        let total = messages[i].content.chars().count();
+        if total <= max_chars || messages[i].content.contains(SHORTENED_MARKER) {
+            continue;
+        }
+        let cut: String = messages[i].content.chars().take(max_chars).collect();
+        messages[i].content = format!(
+            "{cut}\n{SHORTENED_MARKER}: {max_chars} of {total} characters kept; repeat the call if you need it again]",
+        );
+    }
+}
+
+#[cfg(test)]
+mod compaction_tests {
+    use super::*;
+
+    fn tool(id: &str, body: String) -> ChatMessage {
+        ChatMessage {
+            role: Role::Tool,
+            content: body,
+            tool_call_id: Some(id.into()),
+            tool_calls: Vec::new(),
+        }
+    }
+
+    fn user(text: &str) -> ChatMessage {
+        ChatMessage {
+            role: Role::User,
+            content: text.into(),
+            tool_call_id: None,
+            tool_calls: Vec::new(),
+        }
+    }
+
+    #[test]
+    fn only_the_older_tool_outputs_are_shortened() {
+        let mut msgs = vec![user(&"u".repeat(5000))];
+        for i in 0..6 {
+            msgs.push(tool(&format!("c{i}"), format!("{i}").repeat(5000)));
+        }
+        compact_old_tool_outputs(&mut msgs, 3, 600);
+        // The three oldest are cut, the three newest are whole, the user message is untouched.
+        for m in &msgs[1..4] {
+            assert!(m.content.chars().count() < 800, "{}", m.content.len());
+            assert!(m.content.contains("older tool output shortened"));
+        }
+        for m in &msgs[4..] {
+            assert_eq!(m.content.chars().count(), 5000);
+        }
+        assert_eq!(msgs[0].content.chars().count(), 5000);
+    }
+
+    #[test]
+    fn short_outputs_and_ids_are_left_alone_and_it_is_safe_to_repeat() {
+        let mut msgs = vec![
+            tool("a", "ok".into()),
+            tool("b", "x".repeat(5000)),
+            tool("c", "y".into()),
+        ];
+        compact_old_tool_outputs(&mut msgs, 1, 600);
+        assert_eq!(msgs[0].content, "ok");
+        assert_eq!(msgs[0].tool_call_id.as_deref(), Some("a"));
+        let once = msgs[1].content.clone();
+        compact_old_tool_outputs(&mut msgs, 1, 600);
+        assert_eq!(msgs[1].content, once, "running it again changes nothing");
+    }
+
+    #[test]
+    fn cutting_never_splits_a_multibyte_character() {
+        let mut msgs = vec![tool("a", "日本語".repeat(1000)), tool("b", "z".into())];
+        compact_old_tool_outputs(&mut msgs, 1, 601);
+        assert!(msgs[0].content.starts_with("日"));
+    }
 }

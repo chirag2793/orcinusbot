@@ -1,7 +1,7 @@
 import { act, fireEvent, render, screen, waitFor, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import axe from "axe-core";
-import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
+import { afterEach, beforeEach, describe, expect, it, vi, beforeAll } from "vitest";
 import { ApiError, createApiClient } from "../../api/client";
 import type {
   BotRecord,
@@ -18,6 +18,7 @@ import {
   type PlatformCapabilities,
   type VoiceTranscriptListener,
 } from "../../platform";
+import { setInterfaceMode } from "../../state/interfaceMode";
 import { OrcinusAppProvider } from "../../state/sessionStore";
 import { BotsAndChatView } from "./BotsAndChatView";
 import { ConversationList } from "./ConversationList";
@@ -244,14 +245,72 @@ function renderChatView(
 }
 
 describe("BotsAndChatView", () => {
+  beforeAll(() => {
+    // Radix Select needs these in jsdom.
+    if (typeof HTMLElement.prototype.hasPointerCapture !== "function") {
+      HTMLElement.prototype.hasPointerCapture = () => false;
+    }
+    if (typeof HTMLElement.prototype.releasePointerCapture !== "function") {
+      HTMLElement.prototype.releasePointerCapture = vi.fn();
+    }
+    if (typeof HTMLElement.prototype.scrollIntoView !== "function") {
+      HTMLElement.prototype.scrollIntoView = vi.fn();
+    }
+  });
+
   beforeEach(() => {
     resetPlatformAdapterForTest();
   });
 
   afterEach(() => {
+    setInterfaceMode("simple");
     resetPlatformAdapterForTest();
     vi.useRealTimers();
     vi.restoreAllMocks();
+  });
+
+  it("offers the models detected from the provider and starts a new bot on its default", async () => {
+    const user = userEvent.setup();
+    const harness = createTestHarness();
+    vi.spyOn(harness.api, "listModels").mockResolvedValue({
+      provider: "deepseek",
+      detected: true,
+      default_model: "deepseek-chat",
+      models: [{ id: "deepseek-chat" }, { id: "deepseek-reasoner", name: "DeepSeek Reasoner" }],
+    });
+    renderChatView(harness);
+    await within(screen.getByRole("navigation")).findByRole("button", { name: /^Research Bot/ });
+
+    await user.click(screen.getByRole("button", { name: /create bot/i }));
+    const dialog = await screen.findByRole("dialog");
+    await user.type(within(dialog).getByLabelText(/bot name/i), "Ops Bot");
+    const picker = await within(dialog).findByRole("combobox", { name: /primary model/i });
+    expect(picker).toHaveTextContent("deepseek-chat");
+    await user.click(picker);
+    await user.click(screen.getByRole("option", { name: "DeepSeek Reasoner (deepseek-reasoner)" }));
+    await user.click(within(dialog).getByRole("button", { name: /create bot/i }));
+
+    expect(harness.spies.createBot).toHaveBeenCalledWith(
+      expect.objectContaining({ name: "Ops Bot", model: "deepseek-reasoner" }),
+    );
+  });
+
+  it("opens a bot panel whose Threads tab lists conversations other bots started", async () => {
+    const user = userEvent.setup();
+    const harness = createTestHarness({
+      sessions: [
+        SESSION_1,
+        { ...SESSION_1, id: "session-thread", title: "Thread: summarise the video" },
+      ],
+    });
+    renderChatView(harness);
+    await within(screen.getByRole("navigation")).findByRole("button", { name: /^Research Bot/ });
+
+    await user.click(await screen.findByRole("button", { name: /configure bot/i }));
+    expect(await screen.findByRole("tab", { name: "Settings" })).toBeInTheDocument();
+    await user.click(screen.getByRole("tab", { name: "Threads" }));
+    expect(await screen.findByText("summarise the video")).toBeInTheDocument();
+    expect(screen.getByRole("tab", { name: "Pages" })).toBeInTheDocument();
   });
 
   it("loads bots and supports create, configure/update, and delete behind ConfirmDialog with audit feedback", async () => {
@@ -323,6 +382,8 @@ describe("BotsAndChatView", () => {
   }, 15_000);
 
   it("renders SafeMarkdown, explicit timestamps, taint badges, live WS deltas, collapsible tool trace, and Cancel Run", async () => {
+    // The full trace of a step is an Advanced detail.
+    setInterfaceMode("advanced");
     const user = userEvent.setup();
     const harness = createTestHarness({
       messages: [
@@ -340,7 +401,7 @@ describe("BotsAndChatView", () => {
     // Wait for initial message and WS connection
     expect(await screen.findByText("operator")).toBeInTheDocument();
     expect(document.querySelector("script")).toBeNull();
-    expect(screen.getByText(/tainted/i)).toBeInTheDocument();
+    expect(screen.getByText(/untrusted content/i)).toBeInTheDocument();
     expect(screen.getByText(/UTC/)).toBeInTheDocument();
 
     await waitFor(() => {
@@ -478,7 +539,7 @@ describe("BotsAndChatView", () => {
     expect(await screen.findByText(/Part 1 Part 2/)).toBeInTheDocument();
   });
 
-  it("windows 1200+ messages smoothly with <100ms streaming delta frame update", async () => {
+  it("draws the newest messages first for 1200+ messages with <100ms streaming delta frame update", async () => {
     const bulkMessages: MessageView[] = Array.from({ length: 1200 }, (_, idx) => ({
       id: `bulk-${String(idx + 1)}`,
       seq: idx + 1,
@@ -495,12 +556,13 @@ describe("BotsAndChatView", () => {
       expect(timeline.getAttribute("data-total-count")).toBe("1200");
     });
 
-    // Only a bounded window of messages is rendered in the DOM (not all 1200)
+    // Only the newest page is drawn; earlier ones are one click away.
     const renderedItems = timeline.querySelectorAll("[data-timeline-item='true']");
-    expect(renderedItems.length).toBeGreaterThan(0);
-    expect(renderedItems.length).toBeLessThan(100);
+    expect(renderedItems.length).toBe(150);
     expect(screen.getByText(/Historical message #1200/)).toBeInTheDocument();
     expect(screen.queryByText(/Historical message #1$/)).not.toBeInTheDocument();
+    fireEvent.click(screen.getByRole("button", { name: /show 1050 earlier messages/i }));
+    expect(timeline.querySelectorAll("[data-timeline-item='true']").length).toBe(300);
 
     // Measure streaming delta update latency
     const sock = harness.sockets[0];
@@ -524,11 +586,20 @@ describe("BotsAndChatView", () => {
     expect(screen.getByText(/Fast streaming token/)).toBeInTheDocument();
     expect(elapsedMs).toBeLessThan(100);
 
-    // Scrolling up updates window to earlier messages
+    // Scrolling up does not redraw anything: the rows stay put and earlier ones come from the button.
     fireEvent.scroll(timeline, { target: { scrollTop: 0 } });
-    await waitFor(() => {
-      expect(screen.getByText(/Historical message #1$/)).toBeInTheDocument();
-    });
+    expect(timeline.querySelectorAll("[data-timeline-item='true']").length).toBeGreaterThanOrEqual(
+      300,
+    );
+    expect(screen.queryByText(/Historical message #1$/)).not.toBeInTheDocument();
+    for (let i = 0; i < 10; i += 1) {
+      const more = screen.queryByRole("button", { name: /earlier messages/i });
+      if (!more) {
+        break;
+      }
+      fireEvent.click(more);
+    }
+    expect(screen.getByText(/Historical message #1$/)).toBeInTheDocument();
   });
 
   it("inserts voice transcript into composer via deliverVoiceTranscript without auto-sending", async () => {
@@ -569,6 +640,114 @@ describe("BotsAndChatView", () => {
     expect(composer.value).toBe("Draft: please summarize today's logs");
     expect(harness.spies.postMessage).not.toHaveBeenCalled();
     expect(screen.getByText(/voice transcript inserted/i)).toBeInTheDocument();
+  });
+
+  it("attaches a file through the files API and notes it in the draft without sending", async () => {
+    const user = userEvent.setup();
+    const harness = createTestHarness();
+    const upload = vi.spyOn(harness.api, "uploadBotFile").mockResolvedValue({
+      id: "file-1",
+      org_id: "org-1",
+      bot_id: BOT_1.id,
+      name: "notes.txt",
+      size_bytes: 5,
+      digest: [],
+      direction: "from_user",
+      tainted: true,
+      created_at: "2026-01-10T12:00:00Z",
+    });
+    renderChatView(harness, { initialBotId: BOT_1.id, initialSessionId: SESSION_1.id });
+
+    const composer = await screen.findByLabelText<HTMLTextAreaElement>(/message input/i);
+    await user.type(composer, "Read this:");
+    const input = screen.getByLabelText<HTMLInputElement>(/attach a file/i, { selector: "input" });
+    await user.upload(input, new File(["hello"], "notes.txt", { type: "text/plain" }));
+
+    await waitFor(() => {
+      expect(upload).toHaveBeenCalledWith(BOT_1.id, {
+        filename: "notes.txt",
+        content_base64: "aGVsbG8=",
+      });
+    });
+    await waitFor(() => {
+      expect(composer.value).toContain("notes.txt");
+    });
+    expect(composer.value.startsWith("Read this:")).toBe(true);
+    expect(harness.spies.postMessage).not.toHaveBeenCalled();
+  });
+
+  it("refuses a file over 10 MiB without calling the API", async () => {
+    const user = userEvent.setup();
+    const harness = createTestHarness();
+    const upload = vi.spyOn(harness.api, "uploadBotFile");
+    renderChatView(harness, { initialBotId: BOT_1.id, initialSessionId: SESSION_1.id });
+
+    await screen.findByLabelText(/message input/i);
+    const input = screen.getByLabelText<HTMLInputElement>(/attach a file/i, { selector: "input" });
+    const big = new File(["x"], "big.bin");
+    Object.defineProperty(big, "size", { value: 10 * 1024 * 1024 + 1 });
+    await user.upload(input, big);
+
+    expect(await screen.findByText(/too large/i)).toBeInTheDocument();
+    expect(upload).not.toHaveBeenCalled();
+  });
+
+  it("folds a long message you sent and opens it on request", async () => {
+    const user = userEvent.setup();
+    const long = `Task: ${"word ".repeat(200)}`;
+    const harness = createTestHarness({
+      messages: [
+        {
+          id: "m1",
+          seq: 1,
+          role: "user",
+          content: long,
+          tainted: false,
+          created_at: "2026-01-10T12:00:00Z",
+        },
+      ],
+    });
+    renderChatView(harness, { initialBotId: BOT_1.id, initialSessionId: SESSION_1.id });
+
+    const more = await screen.findByRole("button", { name: "Show more" });
+    expect(more).toHaveAttribute("aria-expanded", "false");
+    await user.click(more);
+    expect(screen.getByRole("button", { name: "Show less" })).toHaveAttribute(
+      "aria-expanded",
+      "true",
+    );
+  });
+
+  it("names the model on the message box and opens the bot's settings from it", async () => {
+    const user = userEvent.setup();
+    const harness = createTestHarness();
+    renderChatView(harness, { initialBotId: BOT_1.id, initialSessionId: SESSION_1.id });
+
+    await user.click(await screen.findByRole("button", { name: /Model: .*Change it/ }));
+    expect(await screen.findByRole("dialog")).toBeInTheDocument();
+  });
+
+  it("offers Copy and, on the newest message of the person, Retry that sends it again", async () => {
+    const at = (s: number) => `2026-01-10T12:00:0${String(s)}Z`;
+    const harness = createTestHarness({
+      messages: [
+        { id: "m1", seq: 1, role: "user", content: "first", tainted: false, created_at: at(0) },
+        { id: "m2", seq: 2, role: "user", content: "check it", tainted: false, created_at: at(1) },
+      ],
+    });
+    renderChatView(harness, { initialBotId: BOT_1.id, initialSessionId: SESSION_1.id });
+
+    await screen.findByText("check it");
+    // Only the newest message of the person can be retried.
+    expect(screen.getAllByRole("button", { name: /Copy/ })).toHaveLength(2);
+    const retry = screen.getByRole("button", { name: "Retry" });
+    fireEvent.click(retry);
+    await waitFor(() => {
+      expect(harness.spies.postMessage).toHaveBeenCalledWith(SESSION_1.id, {
+        content: "check it",
+        model: "claude-sonnet-4-20250514",
+      });
+    });
   });
 
   it("restores a reply's steps from storage and hides raw tool messages (FR-014)", async () => {
@@ -638,7 +817,8 @@ describe("BotsAndChatView", () => {
       });
       socket.simulateMessage({ ...base, event_seq: 3, delta: { run_id: "r1", text: "Second." } });
     });
-    await screen.findByText("Running a command");
+    // The same step is also named on the live line above the composer.
+    await screen.findAllByText("Running a command");
     const turn = container.querySelector('[data-run-id="r1"]')?.textContent ?? "";
     expect(turn.indexOf("First.")).toBeLessThan(turn.indexOf("Running a command"));
     expect(turn.indexOf("Running a command")).toBeLessThan(turn.indexOf("Second."));

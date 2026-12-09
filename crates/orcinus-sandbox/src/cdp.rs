@@ -48,6 +48,9 @@ pub enum CdpError {
     OriginMismatch { expected: String, actual: String },
     #[error(transparent)]
     RefInvalid(#[from] RefValidationError),
+    /// The browser itself failed to carry out a validated action.
+    #[error("browser action failed: {0}")]
+    Browser(String),
 }
 
 #[derive(Debug, Error, Clone, PartialEq, Eq)]
@@ -313,5 +316,36 @@ impl CdpBridge {
                 node.element_ref.role, node.element_ref.name, node.element_ref.backend_node_id
             ),
         })
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn cdp_bridge_tracks_origins_fills_secret_and_enforces_exact_max_payload() {
+        let mut bridge = CdpBridge::new();
+        assert_eq!(bridge.page_origin("p1"), None);
+        bridge.set_page_origin("p1", "https://example.test");
+        assert_eq!(bridge.page_origin("p1"), Some("https://example.test"));
+
+        let raw = br#"{"nodes":[{"backendDOMNodeId":7,"frameId":"f1","role":{"value":"textbox"},"name":{"value":"Pw"}}]}"#;
+        let snap = bridge.ingest_snapshot("p1", &["f1".into()], raw).unwrap();
+        let el = snap.nodes[0].element_ref.clone();
+
+        assert!(bridge.fill_secret(&el, "https://other.test", b"s").is_err());
+        assert!(
+            bridge
+                .fill_secret(&el, "https://example.test", b"s")
+                .is_ok()
+        );
+
+        // Exact MAX_CDP_PAYLOAD_BYTES passes; MAX_CDP_PAYLOAD_BYTES + 1 fails.
+        let mut padded = raw.to_vec();
+        padded.resize(MAX_CDP_PAYLOAD_BYTES, b' ');
+        assert!(parse_cdp_ax_tree("p1", &["f1".into()], 1, &padded).is_ok());
+        padded.push(b' ');
+        assert!(parse_cdp_ax_tree("p1", &["f1".into()], 1, &padded).is_err());
     }
 }

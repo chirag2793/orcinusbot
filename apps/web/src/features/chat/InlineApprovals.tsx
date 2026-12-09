@@ -36,6 +36,8 @@ export function InlineApprovals({
   const [runSessions, setRunSessions] = React.useState<ReadonlyMap<string, string>>(new Map());
   const [busyId, setBusyId] = React.useState<string | null>(null);
   const [outcome, setOutcome] = React.useState<Outcome | null>(null);
+  // A decided card slides away while the list catches up.
+  const [leaving, setLeaving] = React.useState<ReadonlySet<string>>(new Set());
 
   React.useEffect(() => {
     setOutcome(null);
@@ -71,6 +73,7 @@ export function InlineApprovals({
       }
       const updated = await api.decideApproval(approval.id, signed.payload);
       setOutcome({ kind: "recorded", detail: updated.request_hash_hex });
+      setLeaving((prev) => new Set(prev).add(approval.id));
     } catch (err: unknown) {
       setOutcome({ kind: "failed", detail: err instanceof Error ? err.message : String(err) });
     } finally {
@@ -90,7 +93,7 @@ export function InlineApprovals({
           {outcome.kind === "recorded" ? (
             <FormattedMessage
               id="chat.approvalRecorded"
-              defaultMessage="Approval recorded. Audit reference {auditRef}"
+              defaultMessage="Approved. Reference {auditRef}"
               values={{ auditRef: outcome.detail }}
             />
           ) : (
@@ -113,7 +116,11 @@ export function InlineApprovals({
           {mine.map((approval) => {
             const origin = normalizeOrigin(approval.origin);
             return (
-              <article key={approval.id} className="chat-approval stack">
+              <article
+                key={approval.id}
+                className="chat-approval stack"
+                data-leaving={leaving.has(approval.id)}
+              >
                 <div className="cluster">
                   <Badge variant={isHighRiskClass(approval.risk_class) ? "danger" : "warning"}>
                     <FormattedMessage
@@ -126,7 +133,7 @@ export function InlineApprovals({
                     <Badge variant="taint">
                       <FormattedMessage
                         id="approvals.taintedBadge"
-                        defaultMessage="Tainted input"
+                        defaultMessage="Untrusted content"
                       />
                     </Badge>
                   ) : null}
@@ -151,7 +158,7 @@ export function InlineApprovals({
                   </Button>
                   <Button
                     size="sm"
-                    variant="secondary"
+                    variant="ghost"
                     disabled={busyId !== null}
                     onClick={() => void decide(approval, true, "run")}
                   >
@@ -159,7 +166,7 @@ export function InlineApprovals({
                   </Button>
                   <Button
                     size="sm"
-                    variant="danger"
+                    variant="secondary"
                     disabled={busyId !== null}
                     onClick={() => void decide(approval, false, "once")}
                   >

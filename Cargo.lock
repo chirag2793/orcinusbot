@@ -3298,6 +3298,7 @@ dependencies = [
 name = "orcinus-agent"
 version = "0.1.0"
 dependencies = [
+ "argon2",
  "async-trait",
  "axum",
  "base64 0.22.1",
@@ -3311,6 +3312,7 @@ dependencies = [
  "orcinus-approvals",
  "orcinus-core",
  "orcinus-forecast",
+ "orcinus-guest",
  "orcinus-llm",
  "orcinus-mcp",
  "orcinus-mcp-first",
@@ -3336,6 +3338,7 @@ dependencies = [
  "serde",
  "serde_json",
  "sha2 0.10.9",
+ "subtle",
  "tempfile",
  "thiserror 2.0.21",
  "tokio",
@@ -3429,14 +3432,18 @@ dependencies = [
 name = "orcinus-guest"
 version = "0.1.0"
 dependencies = [
+ "base64 0.22.1",
  "chrono",
+ "futures-util",
  "hex",
  "orcinus-core",
  "orcinus-sandbox",
  "rand 0.8.8",
+ "serde_json",
  "tempfile",
  "thiserror 2.0.21",
  "tokio",
+ "tokio-tungstenite 0.30.0",
  "tracing",
  "tracing-subscriber",
  "zeroize",

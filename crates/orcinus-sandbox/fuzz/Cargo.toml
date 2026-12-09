@@ -51,3 +51,31 @@ path = "fuzz_targets/element_ref.rs"
 test = false
 doc = false
 bench = false
+
+[[bin]]
+name = "cdp_ax_tree"
+path = "fuzz_targets/cdp_ax_tree.rs"
+test = false
+doc = false
+bench = false
+
+[[bin]]
+name = "proxy_request_line"
+path = "fuzz_targets/proxy_request_line.rs"
+test = false
+doc = false
+bench = false
+
+[[bin]]
+name = "download_filename"
+path = "fuzz_targets/download_filename.rs"
+test = false
+doc = false
+bench = false
+
+[[bin]]
+name = "host_guest_frame"
+path = "fuzz_targets/host_guest_frame.rs"
+test = false
+doc = false
+bench = false

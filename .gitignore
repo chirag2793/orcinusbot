@@ -138,3 +138,7 @@ venv/
 tmp/
 .claude/settings.local.json
 .specify/feature.json
+
+# Local owner sign-in (password hash)
+*.credentials.json
+*.model.json

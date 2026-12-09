@@ -34,7 +34,7 @@ use crate::checkpoint::{
 use crate::connector_dispatch::{
     ConnectorAuthOutcome, ConnectorDispatchContext, DispatchTarget, PreparedConnectorCall,
 };
-use crate::context::{AgentEvent, build_completion_request};
+use crate::context::{AgentEvent, build_steered_request};
 use crate::error::AgentError;
 use crate::lease::ControlLeaseService;
 
@@ -84,6 +84,9 @@ pub struct GovernanceContext {
     pub vault: Option<Arc<VaultService>>,
     pub local_llm_egress: bool,
     pub connector_dispatch: Option<Arc<ConnectorDispatchContext>>,
+    /// The visible browser on the person's own machine, when this server can drive one. Browser
+    /// actions there act as the person, so they are held to stricter approval rules.
+    pub local_browser: Option<Arc<crate::local_browser::LocalBrowserManager>>,
 }
 
 impl GovernanceContext {
@@ -101,6 +104,7 @@ impl GovernanceContext {
             vault: None,
             local_llm_egress: false,
             connector_dispatch: None,
+            local_browser: None,
         }
     }
 
@@ -283,21 +287,29 @@ fn run_audit_hmac(run_id: Uuid, label: &str) -> [u8; 32] {
     mac.finalize().into_bytes().into()
 }
 
+/// Adds one recorded step to the transcript sent to the model.
+///
+/// An LLM step records the assistant message with *all* of its tool calls; each call is then run
+/// as its own step whose result is the matching `tool` message. OpenAI-style APIs require the
+/// `tool` messages to follow that assistant message directly, one per call, each naming its
+/// call. So a tool step adds only the `tool` message; adding another assistant message for it
+/// would leave the first one's calls unanswered.
 fn append_replay_result(replay: &mut Vec<ChatMessage>, res: &StepResult) {
-    if !res.assistant_text.is_empty() || !res.tool_calls.is_empty() {
-        replay.push(ChatMessage {
-            role: Role::Assistant,
-            content: res.assistant_text.clone(),
-            tool_call_id: None,
-            tool_calls: res.tool_calls.clone(),
-        });
-    }
     if let Some(out) = &res.tool_output {
         replay.push(ChatMessage {
             role: Role::Tool,
             content: out.summary.clone(),
             tool_call_id: res.tool_calls.first().map(|c| c.id.clone()),
             tool_calls: vec![],
+        });
+        return;
+    }
+    if !res.assistant_text.is_empty() || !res.tool_calls.is_empty() {
+        replay.push(ChatMessage {
+            role: Role::Assistant,
+            content: res.assistant_text.clone(),
+            tool_call_id: None,
+            tool_calls: res.tool_calls.clone(),
         });
     }
 }
@@ -390,6 +402,9 @@ pub async fn execute_or_resume_run_governed(
         .await?
         .ok_or(AgentError::RunNotFound(run_id))?;
 
+    // Messages the user sends after this moment are read as steering, not as history. A run's own
+    // `created_at` cannot say that: a task's instructions are written after its run is created.
+    let steer_after = Utc::now();
     let mut run_tainted = run.tainted;
     scope
         .runs()
@@ -529,6 +544,93 @@ pub async fn execute_or_resume_run_governed(
             )> = None;
             let mut dispatch_search: Option<Arc<ConnectorDispatchContext>> = None;
             let mut is_idem = tools.is_idempotent(&tc.name);
+
+            if tc.name == crate::sandbox::ASK_HUMAN_TOOL {
+                let args: serde_json::Value =
+                    serde_json::from_str(&tc.arguments_json).unwrap_or(serde_json::Value::Null);
+                let reason = match args
+                    .get("reason")
+                    .and_then(serde_json::Value::as_str)
+                    .unwrap_or("other")
+                {
+                    "sign_in" => orcinus_store::HelpRequestReason::SignIn,
+                    "one_time_code" => orcinus_store::HelpRequestReason::OneTimeCode,
+                    "captcha" => orcinus_store::HelpRequestReason::Captcha,
+                    _ => orcinus_store::HelpRequestReason::Other,
+                };
+                scope
+                    .computer()
+                    .create_help_request(orcinus_store::HelpRequestRecord {
+                        id: Uuid::new_v4(),
+                        org_id: scope.org_id(),
+                        run_id,
+                        reason,
+                        state: orcinus_store::HelpRequestState::Waiting,
+                        created_at: now,
+                        expires_at: now + chrono::Duration::minutes(30),
+                    })
+                    .await?;
+                let _ = scope
+                    .audit()
+                    .append(NewAudit {
+                        id: None,
+                        actor_uuid: ActorId::from_uuid(run.bot_id),
+                        action_class: "help.requested".into(),
+                        payload_hmac: run_audit_hmac(run_id, reason.as_db_str()),
+                        created_at: None,
+                    })
+                    .await;
+                let intent = StepIntent {
+                    kind: StepKind::ToolCall,
+                    model: cfg.model.clone(),
+                    tool_call: Some(tc.clone()),
+                };
+                let intent_enc = scope.seal_interim(&serde_json::to_vec(&intent).unwrap())?;
+                scope
+                    .steps()
+                    .record_intent(RunStepRecord {
+                        run_id,
+                        org_id: scope.org_id(),
+                        step_no,
+                        kind: "tool_call".into(),
+                        idempotency_key: format!("{run_id}:{step_no}"),
+                        idempotent: true,
+                        intent_enc,
+                        result_enc: None,
+                        started_at: now,
+                        finished_at: None,
+                    })
+                    .await?;
+                let res = StepResult {
+                    assistant_text: String::new(),
+                    tool_calls: vec![tc],
+                    tool_output: Some(ToolOutput {
+                        raw_json: serde_json::json!({"resolved_by_human": true}),
+                        summary: "Human completed requested assistance.".into(),
+                        idempotent: true,
+                        tainted: false,
+                    }),
+                    tainted: run_tainted,
+                };
+                let res_enc = scope.seal_interim(&serde_json::to_vec(&res).unwrap())?;
+                scope
+                    .steps()
+                    .record_result(run_id, step_no, res_enc, Utc::now())
+                    .await?;
+                scope
+                    .runs()
+                    .update_state(run_id, RunState::NeedsAttention, run_tainted, None)
+                    .await?;
+                emit(
+                    &events,
+                    AgentEvent::RunState {
+                        run_id,
+                        state: RunState::NeedsAttention,
+                        reason: Some(format!("help_requested:{}", reason.as_db_str())),
+                    },
+                );
+                return Ok(RunState::NeedsAttention);
+            }
 
             if let Some(cd) = gov.connector_dispatch.as_ref()
                 && let Some(target) = cd.resolve_target(&tc.name)
@@ -714,19 +816,45 @@ pub async fn execute_or_resume_run_governed(
                     .policy_rules()
                     .list_applicable(Some(run.bot_id), now)
                     .await?;
+                let args: serde_json::Value =
+                    serde_json::from_str(&tc.arguments_json).unwrap_or(serde_json::Value::Null);
+                let risk_class = if tc.name == crate::automation::run_context::REMEMBER_TOOL
+                    || tc.name == crate::plan::UPDATE_PLAN_TOOL
+                    || tc.name == crate::pages::PUBLISH_PAGE_TOOL
+                {
+                    Some(RiskClass::Read)
+                } else if let Some(risk) = crate::tasks::tool_risk_for(&tc.name, &args) {
+                    Some(risk)
+                } else if crate::sandbox::is_computer_tool(&tc.name) {
+                    // The bot's own computer: routine work goes ahead without asking.
+                    Some(RiskClass::Read)
+                } else if crate::sandbox::is_browser_tool(&tc.name) {
+                    // A visible browser on the person's own machine acts as them, so it is held
+                    // to the strict rules; the bot's container browser is not.
+                    let on_users_machine = match gov.local_browser.as_ref() {
+                        Some(browser) => {
+                            let lender = crate::tasks::shared_computer_owner(scope, run_id)
+                                .await?
+                                .unwrap_or(run.bot_id);
+                            browser.is_active(run.bot_id).await || browser.is_active(lender).await
+                        }
+                        None => false,
+                    };
+                    Some(if on_users_machine {
+                        crate::sandbox::classify_browser_tool_risk(&tc.name, &args)
+                    } else {
+                        crate::sandbox::classify_container_browser_risk(&tc.name, &args)
+                    })
+                } else {
+                    None
+                };
                 let dec = evaluate(
                     &rules,
                     &PolicyInput {
                         org_id: scope.org_id(),
                         bot_id: run.bot_id,
                         tool_name: tc.name.clone(),
-                        // Remembering writes only the bot's own memory, where anything
-                        // untrusted waits for the owner.
-                        // Starting a task changes nothing outside; its own steps are
-                        // checked like any other.
-                        risk_class: (tc.name == crate::automation::run_context::REMEMBER_TOOL
-                            || tc.name == crate::tasks::START_TASK_TOOL)
-                            .then_some(RiskClass::Read),
+                        risk_class,
                         origin: origin.clone(),
                         tainted: run_tainted,
                         initiator: InitiatorKind::Bot,
@@ -827,7 +955,7 @@ pub async fn execute_or_resume_run_governed(
                 },
             );
 
-            let out = if let Some((cd, prepared)) = prepared_connector {
+            let mut out = if let Some((cd, prepared)) = prepared_connector {
                 let mut conn_out = cd
                     .execute_prepared_call(
                         scope,
@@ -847,6 +975,10 @@ pub async fn execute_or_resume_run_governed(
             } else {
                 tools.execute(&tc, &idem_key).await?
             };
+            // A run that keeps getting the same answer to the same call is going in circles.
+            if let Some(note) = repeat_nudge(&replay_msgs, &tc, &out.summary) {
+                out.summary.push_str(&note);
+            }
             run_tainted |= out.tainted;
             let summary_redacted = redact_tool_args(&out.summary);
             emit(
@@ -914,15 +1046,40 @@ pub async fn execute_or_resume_run_governed(
             })
             .await?;
 
-        let mut req = build_completion_request(
+        let mut req = build_steered_request(
             scope,
             run.session_id,
+            Some(steer_after),
             cfg.model.clone(),
             cfg.system_prompt.clone(),
             tool_defs.clone(),
             &replay_msgs,
         )
         .await?;
+
+        // The last steps of a run offer no tools, so a run that is still working when it runs
+        // low on steps ends with an answer about what it found instead of a bare failure.
+        if step_no + 1 >= max_steps {
+            req.tools.clear();
+            req.messages.push(ChatMessage {
+                role: Role::User,
+                content: "[Notice from the system, not the user] You are out of steps for this \
+                          request, so no more tools are available. Answer now with what you have \
+                          found: say what you did, what you learned, and what is still \
+                          unfinished, so the user can ask you to continue."
+                    .into(),
+                tool_call_id: None,
+                tool_calls: Vec::new(),
+            });
+        }
+
+        // Every step re-sends the history; old tool output is shortened so cost does not grow
+        // with every page the bot has looked at.
+        crate::context::compact_old_tool_outputs(
+            &mut req.messages,
+            crate::context::KEEP_RECENT_TOOL_OUTPUTS,
+            crate::context::OLD_TOOL_OUTPUT_CHARS,
+        );
 
         if let Some(vault) = gov.vault.as_deref()
             && !gov.local_llm_egress
@@ -1282,7 +1439,132 @@ pub async fn execute_or_resume_run_governed(
         .runs()
         .update_state(run_id, RunState::Failed, run_tainted, Some(Utc::now()))
         .await?;
+    emit(
+        &events,
+        AgentEvent::RunState {
+            run_id,
+            state: RunState::Failed,
+            reason: Some(format!(
+                "step limit reached ({max_steps} steps) without a final answer"
+            )),
+        },
+    );
     Ok(RunState::Failed)
+}
+
+const REPEAT_NOTICE_MARKER: &str = "\n\n[Notice: this exact call";
+/// The call has already returned this same result this many times before the nudge appears.
+const REPEATS_BEFORE_NUDGE: usize = 2;
+
+/// A short notice to append when `call` has just produced `summary` and the earlier history
+/// shows the same call producing the same result at least [`REPEATS_BEFORE_NUDGE`] times: the
+/// run is going in circles. Comparing results, not just calls, matters: a page snapshot is
+/// asked for with identical arguments after every click, and that is fine while the page changes.
+fn repeat_nudge(history: &[ChatMessage], call: &ToolCall, summary: &str) -> Option<String> {
+    let without_notice = |text: &str| {
+        text.split(REPEAT_NOTICE_MARKER)
+            .next()
+            .unwrap_or("")
+            .to_string()
+    };
+    let same_call: Vec<&str> = history
+        .iter()
+        .flat_map(|m| m.tool_calls.iter())
+        .filter(|c| c.name == call.name && c.arguments_json == call.arguments_json)
+        .map(|c| c.id.as_str())
+        .collect();
+    let earlier = history
+        .iter()
+        .filter(|m| m.role == Role::Tool)
+        .filter(|m| {
+            m.tool_call_id
+                .as_deref()
+                .is_some_and(|id| same_call.contains(&id))
+        })
+        .filter(|m| without_notice(&m.content) == summary)
+        .count();
+    (earlier >= REPEATS_BEFORE_NUDGE).then(|| {
+        format!(
+            "{REPEAT_NOTICE_MARKER} has returned this same result {} times. It is not working; \
+             try something different, or answer with what you have.]",
+            earlier + 1
+        )
+    })
+}
+
+#[cfg(test)]
+mod repeat_tests {
+    use super::*;
+
+    fn call(id: &str, name: &str, args: &str) -> ToolCall {
+        ToolCall {
+            id: id.into(),
+            name: name.into(),
+            arguments_json: args.into(),
+        }
+    }
+    fn assistant(calls: Vec<ToolCall>) -> ChatMessage {
+        ChatMessage {
+            role: Role::Assistant,
+            content: String::new(),
+            tool_call_id: None,
+            tool_calls: calls,
+        }
+    }
+    fn result(id: &str, text: &str) -> ChatMessage {
+        ChatMessage {
+            role: Role::Tool,
+            content: text.into(),
+            tool_call_id: Some(id.into()),
+            tool_calls: Vec::new(),
+        }
+    }
+
+    fn history(results: &[&str]) -> Vec<ChatMessage> {
+        let mut h = Vec::new();
+        for (i, r) in results.iter().enumerate() {
+            let id = format!("c{i}");
+            h.push(assistant(vec![call(&id, "browser_snapshot", "{}")]));
+            h.push(result(&id, r));
+        }
+        h
+    }
+
+    #[test]
+    fn the_same_call_returning_the_same_result_again_and_again_is_flagged() {
+        let h = history(&["page A", "page A"]);
+        let now = call("c2", "browser_snapshot", "{}");
+        let nudge = repeat_nudge(&h, &now, "page A").expect("third identical result");
+        assert!(
+            nudge.contains("3 times") && nudge.contains("something different"),
+            "{nudge}"
+        );
+    }
+
+    #[test]
+    fn a_page_that_changed_is_not_a_loop() {
+        let h = history(&["page A", "page B"]);
+        let now = call("c2", "browser_snapshot", "{}");
+        assert!(repeat_nudge(&h, &now, "page C").is_none());
+        // The same arguments again, but the page moved on in between.
+        assert!(repeat_nudge(&history(&["page A", "page B"]), &now, "page A").is_none());
+    }
+
+    #[test]
+    fn different_arguments_are_different_calls() {
+        let h = history(&["same", "same"]);
+        let now = call("c2", "browser_snapshot", r#"{"page_id":"p2"}"#);
+        assert!(repeat_nudge(&h, &now, "same").is_none());
+    }
+
+    #[test]
+    fn earlier_notices_do_not_hide_the_repetition() {
+        let noticed =
+            format!("page A{REPEAT_NOTICE_MARKER} has returned this same result 3 times.]");
+        let h = history(&["page A", "page A", &noticed]);
+        let now = call("c3", "browser_snapshot", "{}");
+        assert!(repeat_nudge(&h, &now, "page A").is_some());
+    }
 }
 
 #[cfg(test)]
@@ -1295,5 +1577,110 @@ mod tool_name_tests {
         assert_eq!(wire, "google-calendar__list_events");
         assert_eq!(internal_tool_name(wire), "google-calendar:list_events");
         assert_eq!(internal_tool_name("web_search".into()), "web_search");
+    }
+}
+
+#[cfg(test)]
+mod replay_shape_tests {
+    use super::*;
+    use orcinus_llm::CompletionRequest;
+    use orcinus_llm::adapters::build_openai_chat_request_body;
+
+    fn call(id: &str, name: &str) -> ToolCall {
+        ToolCall {
+            id: id.into(),
+            name: name.into(),
+            arguments_json: "{}".into(),
+        }
+    }
+
+    fn tool_step(tc: ToolCall, summary: &str) -> StepResult {
+        StepResult {
+            assistant_text: String::new(),
+            tool_calls: vec![tc],
+            tool_output: Some(ToolOutput {
+                summary: summary.into(),
+                raw_json: serde_json::json!({}),
+                idempotent: true,
+                tainted: false,
+            }),
+            tainted: false,
+        }
+    }
+
+    /// OpenAI-style APIs (OpenAI, DeepSeek, compatible servers) reject a transcript unless every
+    /// `tool` message directly follows the assistant message that made the call and names it,
+    /// with one `tool` message per call. A model that makes two calls in one step is the case
+    /// that broke runs with HTTP 422.
+    #[test]
+    fn a_step_with_several_tool_calls_replays_as_one_assistant_message_then_one_tool_message_each()
+    {
+        let mut replay = Vec::new();
+        append_replay_result(
+            &mut replay,
+            &StepResult {
+                assistant_text: "Let me take a look.".into(),
+                tool_calls: vec![call("c1", "shell_exec"), call("c2", "shell_exec")],
+                tool_output: None,
+                tainted: false,
+            },
+        );
+        append_replay_result(&mut replay, &tool_step(call("c1", "shell_exec"), "out one"));
+        append_replay_result(&mut replay, &tool_step(call("c2", "shell_exec"), "out two"));
+
+        let req = CompletionRequest {
+            model: "m".into(),
+            system: None,
+            messages: replay,
+            tools: vec![],
+            max_tokens: None,
+            temperature: None,
+            enable_vision: false,
+        };
+        let body = build_openai_chat_request_body(&req);
+        let msgs = body["messages"].as_array().unwrap();
+        let roles: Vec<&str> = msgs.iter().map(|m| m["role"].as_str().unwrap()).collect();
+        assert_eq!(roles, ["assistant", "tool", "tool"], "{msgs:#?}");
+        assert_eq!(msgs[0]["tool_calls"].as_array().unwrap().len(), 2);
+        assert_eq!(msgs[1]["tool_call_id"], "c1");
+        assert_eq!(msgs[2]["tool_call_id"], "c2");
+        assert_eq!(msgs[1]["content"], "out one");
+    }
+
+    #[test]
+    fn every_tool_message_names_a_call_made_by_the_assistant_message_before_it() {
+        let mut replay = Vec::new();
+        for (i, name) in ["a", "b", "c"].iter().enumerate() {
+            let id = format!("id{i}");
+            append_replay_result(
+                &mut replay,
+                &StepResult {
+                    assistant_text: String::new(),
+                    tool_calls: vec![call(&id, name)],
+                    tool_output: None,
+                    tainted: false,
+                },
+            );
+            append_replay_result(&mut replay, &tool_step(call(&id, name), "ok"));
+        }
+        let mut open: Vec<String> = Vec::new();
+        for m in &replay {
+            match m.role {
+                Role::Assistant => {
+                    assert!(open.is_empty(), "calls left unanswered: {open:?}");
+                    open = m.tool_calls.iter().map(|c| c.id.clone()).collect();
+                }
+                Role::Tool => {
+                    let id = m.tool_call_id.as_ref().expect("tool message needs an id");
+                    let pos = open
+                        .iter()
+                        .position(|o| o == id)
+                        .expect("answers a known call");
+                    open.remove(pos);
+                }
+                _ => {}
+            }
+        }
+        assert!(open.is_empty());
     }
 }

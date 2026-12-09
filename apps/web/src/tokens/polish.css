@@ -1,0 +1,1285 @@
+/* ------------------------------------------------------------------------------------------
+ * Polish layer: warm neutral surfaces, ink-black primary, and motion.
+ * Every animation sits behind prefers-reduced-motion: no-preference, and the global
+ * reduced-motion rule above stops anything that slips through.
+ * ------------------------------------------------------------------------------------------ */
+
+:root,
+[data-theme="light"] {
+  --font-sans:
+    "Inter Variable", "Inter", system-ui, -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto,
+    "Helvetica Neue", Arial, sans-serif;
+
+  --bg-canvas: #fbfaf8;
+  --bg-subtle: #f3f2ee;
+  --bg-muted: #e8e6e0;
+  --text-primary: #1c1b19;
+  --text-secondary: #3d3a35;
+  --text-muted: #5f5a52;
+  --border-subtle: #e4e1da;
+
+  --accent-primary: #1c1b19;
+  --accent-primary-hover: #000000;
+  --accent-primary-text: #ffffff;
+  --accent-subtle: #efede8;
+  --accent-subtle-text: #1c1b19;
+
+  --nav-bg: #f6f5f1;
+  --nav-text: #1c1b19;
+  --nav-text-muted: #5f5a52;
+  --nav-active-bg: #eae8e2;
+  --nav-active-text: #1c1b19;
+  --nav-accent: #1c1b19;
+
+  --shadow-sm: 0 1px 2px 0 rgb(28 27 25 / 0.06);
+  --shadow-md: 0 6px 20px -6px rgb(28 27 25 / 0.14);
+  --shadow-lg: 0 24px 48px -12px rgb(28 27 25 / 0.22);
+}
+
+:root {
+  --ease-out: cubic-bezier(0.16, 1, 0.3, 1);
+  --ease-spring: cubic-bezier(0.34, 1.56, 0.64, 1);
+  --dur-1: 140ms;
+  --dur-2: 240ms;
+  --dur-3: 420ms;
+}
+
+body {
+  -webkit-font-smoothing: antialiased;
+  font-feature-settings: "cv11", "ss01";
+}
+
+/* Empty conversation: the bot, a question, a hint. */
+.chat-main--empty .chat-hero {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: var(--space-2);
+  margin: auto 0 var(--space-6);
+  text-align: center;
+}
+
+.chat-hero h1 {
+  margin: var(--space-2) 0 0;
+  font-size: clamp(1.5rem, 3vw, 2rem);
+  font-weight: var(--font-semibold);
+  letter-spacing: -0.02em;
+}
+
+.chat-hero p {
+  margin: 0;
+  color: var(--text-muted);
+}
+
+/* "Working…" glints while the bot works. */
+.shimmer-text {
+  background: linear-gradient(
+    90deg,
+    var(--text-muted) 0%,
+    var(--text-muted) 40%,
+    var(--text-primary) 50%,
+    var(--text-muted) 60%,
+    var(--text-muted) 100%
+  );
+  background-size: 250% 100%;
+  -webkit-background-clip: text;
+  background-clip: text;
+  color: transparent;
+}
+
+/* Before the first word or step arrives. */
+.typing-dots {
+  display: inline-flex;
+  gap: 0.3rem;
+  padding: var(--space-2) 0;
+}
+
+.typing-dots span {
+  width: 0.45rem;
+  height: 0.45rem;
+  border-radius: var(--radius-full);
+  background-color: var(--text-muted);
+  opacity: 0.5;
+}
+
+/* Dialogs: softer veil, rounder sheet. */
+.ui-dialog-overlay {
+  background-color: rgb(28 27 25 / 0.32);
+  -webkit-backdrop-filter: blur(6px);
+  backdrop-filter: blur(6px);
+}
+
+.ui-dialog-content {
+  border-color: var(--border-subtle);
+  border-radius: 1rem;
+}
+
+/* The composer glows a little when you are in it. */
+.composer:focus-within {
+  border-color: var(--border-default);
+  box-shadow:
+    var(--shadow-md),
+    0 0 0 4px color-mix(in srgb, var(--accent-primary) 8%, transparent);
+}
+
+.connector-card {
+  margin-inline: calc(var(--space-2) * -1);
+  padding-inline: var(--space-2);
+  border-radius: var(--radius-lg);
+}
+
+.connector-card:hover {
+  background-color: var(--bg-subtle);
+}
+
+.live-step::before {
+  content: "";
+  flex: none;
+  width: 0.4rem;
+  height: 0.4rem;
+  border-radius: var(--radius-full);
+  background-color: var(--status-success-border);
+  order: -1;
+}
+
+.chat-timeline,
+.side-list,
+.task-dialog__body {
+  scrollbar-width: thin;
+  scrollbar-color: var(--border-subtle) transparent;
+}
+
+@media (prefers-reduced-motion: no-preference) {
+  /* New turns rise into place; only the newest few, so a long history loads still. */
+  .chat-timeline .chat-column > :nth-last-child(-n + 4) {
+    animation: orc-rise-in var(--dur-3) var(--ease-out) both;
+  }
+
+  .chat-timeline .chat-column > .turn--user:nth-last-child(-n + 4) .turn__body {
+    animation: orc-pop-in 360ms var(--ease-spring) both;
+    transform-origin: bottom right;
+  }
+
+  .chat-hero {
+    animation: orc-rise-in 600ms var(--ease-out) both;
+  }
+
+  .chat-hero__avatar {
+    animation: orc-float 5s ease-in-out infinite;
+  }
+
+  .shimmer-text {
+    animation: orc-shimmer 2.2s linear infinite;
+  }
+
+  .typing-dots span {
+    animation: orc-dot 1.2s var(--ease-out) infinite;
+  }
+
+  .typing-dots span:nth-child(2) {
+    animation-delay: 0.15s;
+  }
+
+  .typing-dots span:nth-child(3) {
+    animation-delay: 0.3s;
+  }
+
+  .live-step {
+    animation: orc-rise-in var(--dur-2) var(--ease-out) both;
+  }
+
+  .live-step::before {
+    animation: orc-breathe 1.6s ease-in-out infinite;
+  }
+
+  .ui-dialog-overlay[data-state="open"] {
+    animation: orc-fade-in var(--dur-2) ease both;
+  }
+
+  .ui-dialog-overlay[data-state="closed"] {
+    animation: orc-fade-out 160ms ease both;
+  }
+
+  .ui-dialog-content[data-state="open"] {
+    animation: orc-dialog-in 320ms var(--ease-out) both;
+  }
+
+  .ui-dialog-content[data-state="closed"] {
+    animation: orc-dialog-out 160ms ease-in both;
+  }
+
+  .tasks__list,
+  .settings__body > *,
+  .connectors-section {
+    animation: orc-rise-in var(--dur-3) var(--ease-out) both;
+  }
+
+  .ui-button,
+  .round-button,
+  .icon-button,
+  .connectors-chip,
+  .side-chat,
+  .side-action,
+  .app-nav__link,
+  .settings__nav-item,
+  .connector-card,
+  .live-step__stop,
+  .login__reveal {
+    transition:
+      background-color var(--dur-1) ease,
+      color var(--dur-1) ease,
+      border-color var(--dur-1) ease,
+      box-shadow var(--dur-2) ease,
+      transform var(--dur-2) var(--ease-spring);
+  }
+
+  .ui-button:active:not(:disabled),
+  .round-button:active:not(:disabled),
+  .icon-button:active,
+  .connectors-chip:active {
+    transform: scale(0.96);
+  }
+
+  .round-button:hover:not(:disabled) {
+    transform: translateY(-1px);
+  }
+
+  .composer {
+    transition:
+      box-shadow var(--dur-2) ease,
+      border-color var(--dur-2) ease;
+  }
+
+  .chat-time {
+    transition: opacity var(--dur-2) ease;
+  }
+
+  .app-shell {
+    transition: grid-template-columns var(--dur-3) var(--ease-out);
+  }
+}
+
+@keyframes orc-rise-in {
+  from {
+    opacity: 0;
+    transform: translateY(8px);
+  }
+}
+
+@keyframes orc-pop-in {
+  from {
+    opacity: 0;
+    transform: translateY(6px) scale(0.94);
+  }
+}
+
+@keyframes orc-fade-in {
+  from {
+    opacity: 0;
+  }
+}
+
+@keyframes orc-fade-out {
+  to {
+    opacity: 0;
+  }
+}
+
+@keyframes orc-dialog-in {
+  from {
+    opacity: 0;
+    transform: translate(-50%, -48%) scale(0.96);
+  }
+}
+
+@keyframes orc-dialog-out {
+  to {
+    opacity: 0;
+    transform: translate(-50%, -49%) scale(0.98);
+  }
+}
+
+@keyframes orc-float {
+  0%,
+  100% {
+    transform: translateY(0);
+  }
+
+  50% {
+    transform: translateY(-6px);
+  }
+}
+
+@keyframes orc-shimmer {
+  from {
+    background-position: 100% 0;
+  }
+
+  to {
+    background-position: -150% 0;
+  }
+}
+
+@keyframes orc-dot {
+  0%,
+  60%,
+  100% {
+    transform: translateY(0);
+    opacity: 0.4;
+  }
+
+  30% {
+    transform: translateY(-4px);
+    opacity: 1;
+  }
+}
+
+@keyframes orc-breathe {
+  0%,
+  100% {
+    opacity: 0.4;
+    transform: scale(0.85);
+  }
+
+  50% {
+    opacity: 1;
+    transform: scale(1.15);
+  }
+}
+
+/* Dark theme: warm charcoal to match the light one, with a soft ivory accent. */
+[data-theme="dark"] {
+  --font-sans:
+    "Inter Variable", "Inter", system-ui, -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto,
+    "Helvetica Neue", Arial, sans-serif;
+
+  --bg-canvas: #131210;
+  --bg-surface: #1a1917;
+  --bg-elevated: #211f1c;
+  --bg-subtle: #211f1c;
+  --bg-muted: #2d2a26;
+
+  --text-primary: #f3f1ec;
+  --text-secondary: #ddd9d0;
+  --text-muted: #b3ada1;
+  --text-inverse: #131210;
+
+  --border-subtle: #2d2a26;
+  --border-default: #4a463f;
+  --border-strong: #a39d90;
+
+  --accent-primary: #f3f1ec;
+  --accent-primary-hover: #ffffff;
+  --accent-primary-text: #131210;
+  --accent-subtle: #2a2723;
+  --accent-subtle-text: #f3f1ec;
+
+  --status-neutral-bg: #211f1c;
+  --status-info-bg: #1f2a2e;
+  --status-info-border: #7fb7c8;
+  --status-info-text: #d6ecf3;
+
+  --focus-ring-color: #f3f1ec;
+  --focus-ring: 0 0 0 2px var(--bg-surface), 0 0 0 4px var(--focus-ring-color);
+
+  --shadow-sm: 0 1px 2px 0 rgb(0 0 0 / 0.4);
+  --shadow-md: 0 8px 24px -8px rgb(0 0 0 / 0.55);
+  --shadow-lg: 0 24px 48px -12px rgb(0 0 0 / 0.65);
+
+  --nav-bg: #0f0e0c;
+  --nav-text: #f3f1ec;
+  --nav-text-muted: #a39d90;
+  --nav-active-bg: #26231f;
+  --nav-active-text: #ffffff;
+  --nav-accent: #f3f1ec;
+}
+
+[data-theme="dark"] {
+  --status-success-bg: #15271d;
+  --status-success-border: #5fbf8a;
+  --status-success-text: #d3f0df;
+
+  --status-warning-bg: #2b2214;
+  --status-warning-border: #e0b04a;
+  --status-warning-text: #f6e3b4;
+
+  --status-danger-bg: #2d1816;
+  --status-danger-border: #e57a70;
+  --status-danger-text: #fbe1de;
+  --danger-solid: #c0392b;
+  --danger-solid-hover: #a93226;
+
+  --status-taint-bg: #281a2b;
+  --status-taint-border: #c58ad0;
+  --status-taint-text: #f1ddf5;
+
+  --status-control-bg: #1b2330;
+  --status-control-border: #86a8dc;
+  --status-control-text: #dde8f8;
+
+  --policy-lock-bg: #211f1c;
+  --policy-lock-border: #a39d90;
+  --policy-lock-text: #ddd9d0;
+}
+
+[data-theme="dark"] .ui-dialog-overlay {
+  background-color: rgb(0 0 0 / 0.5);
+}
+
+/* A bot that is working shows a small live dot in the sidebar. */
+.busy-dot {
+  display: inline-block;
+  width: 0.5rem;
+  height: 0.5rem;
+  margin-inline-start: var(--space-2);
+  border-radius: var(--radius-full);
+  background-color: var(--status-success-border);
+  vertical-align: middle;
+}
+
+/* Notices float; they never push the conversation down. */
+.toast {
+  position: fixed;
+  inset-block-end: 6.5rem;
+  inset-inline: 0;
+  z-index: var(--z-popover);
+  width: fit-content;
+  max-width: min(32rem, calc(100vw - 2rem));
+  margin-inline: auto;
+  padding: var(--space-2) var(--space-4);
+  border-radius: var(--radius-full);
+  background-color: var(--text-primary);
+  color: var(--bg-surface);
+  box-shadow: var(--shadow-lg);
+  font-size: var(--text-sm);
+  pointer-events: none;
+}
+
+@keyframes orc-toast {
+  0% {
+    opacity: 0;
+    transform: translateY(12px) scale(0.96);
+  }
+
+  6%,
+  90% {
+    opacity: 1;
+    transform: none;
+  }
+
+  100% {
+    opacity: 0;
+    transform: translateY(6px);
+  }
+}
+
+@media (prefers-reduced-motion: no-preference) {
+  .toast {
+    animation: orc-toast 6s var(--ease-out) both;
+  }
+
+  .busy-dot {
+    animation: orc-breathe 1.4s ease-in-out infinite;
+  }
+}
+
+/* Ctrl/Cmd+K */
+.palette {
+  top: 18%;
+  transform: translateX(-50%);
+  width: min(calc(100vw - 2rem), 34rem);
+  padding: var(--space-2);
+}
+
+.palette__input {
+  width: 100%;
+  padding: var(--space-3) var(--space-3);
+  border: 0;
+  border-bottom: 1px solid var(--border-subtle);
+  outline: 0;
+  background: transparent;
+  color: var(--text-primary);
+  font: inherit;
+  font-size: var(--text-base);
+}
+
+.palette__list {
+  max-height: 20rem;
+  margin: var(--space-2) 0 0;
+  padding: 0;
+  overflow-y: auto;
+  list-style: none;
+}
+
+.palette__item {
+  display: flex;
+  align-items: center;
+  gap: var(--space-3);
+  width: 100%;
+  padding: var(--space-2) var(--space-3);
+  border: 0;
+  border-radius: var(--radius-md);
+  background: transparent;
+  color: var(--text-primary);
+  font: inherit;
+  text-align: start;
+  cursor: pointer;
+}
+
+.palette__item small {
+  margin-inline-start: auto;
+  color: var(--text-muted);
+}
+
+.palette__item[data-active="true"] {
+  background-color: var(--bg-subtle);
+}
+
+@media (prefers-reduced-motion: no-preference) {
+  .palette[data-state="open"] {
+    animation: orc-palette-in 240ms var(--ease-out) both;
+  }
+}
+
+@keyframes orc-palette-in {
+  from {
+    opacity: 0;
+    transform: translateX(-50%) translateY(-8px) scale(0.98);
+  }
+}
+
+/* Copy sits with the timestamp and shows on hover, like the time does. */
+.turn__copy {
+  padding: 0;
+  border: 0;
+  background: transparent;
+  color: var(--text-muted);
+  cursor: pointer;
+  font: inherit;
+  opacity: 0;
+}
+
+.turn:hover .turn__copy,
+.turn:focus-within .turn__copy {
+  opacity: 1;
+}
+
+.turn__copy:hover {
+  color: var(--text-primary);
+}
+
+.turn__copy-done,
+.turn__copy[data-copied="true"] .turn__copy-idle {
+  display: none;
+}
+
+.turn__copy[data-copied="true"] .turn__copy-done {
+  display: inline;
+}
+
+/* A caret follows the last word while the reply is still being written. */
+.turn__body--streaming > :last-child::after {
+  content: "";
+  display: inline-block;
+  width: 0.5rem;
+  height: 1em;
+  margin-inline-start: 2px;
+  border-radius: 2px;
+  background-color: var(--text-primary);
+  vertical-align: text-bottom;
+}
+
+@media (prefers-reduced-motion: no-preference) {
+  .turn__copy {
+    transition: opacity var(--dur-2) ease;
+  }
+
+  .turn__body--streaming > :last-child::after {
+    animation: orc-caret 1s steps(1) infinite;
+  }
+}
+
+@keyframes orc-caret {
+  50% {
+    opacity: 0;
+  }
+}
+
+/* Loading placeholders. */
+.ui-skeleton {
+  display: block;
+  border-radius: var(--radius-md);
+  background-color: var(--bg-muted);
+}
+
+@media (prefers-reduced-motion: no-preference) {
+  .ui-skeleton {
+    background-image: linear-gradient(
+      90deg,
+      transparent 0%,
+      color-mix(in srgb, var(--bg-surface) 60%, transparent) 50%,
+      transparent 100%
+    );
+    background-size: 200% 100%;
+    animation: orc-skeleton 1.4s ease-in-out infinite;
+  }
+}
+
+@keyframes orc-skeleton {
+  from {
+    background-position: 200% 0;
+  }
+
+  to {
+    background-position: -200% 0;
+  }
+}
+
+/* Approvals: one clear card, the main choice first. */
+.chat-approval {
+  border: 1px solid var(--border-subtle);
+  border-inline-start: 3px solid var(--status-warning-border);
+  border-radius: 1rem;
+  background-color: var(--bg-surface);
+  box-shadow: var(--shadow-md);
+}
+
+@media (prefers-reduced-motion: no-preference) {
+  .chat-approval {
+    animation: orc-rise-in var(--dur-3) var(--ease-spring) both;
+  }
+}
+
+/* Live view: calmer chrome around the screen. */
+.liveview .ui-banner {
+  border-width: 1px;
+  border-radius: var(--radius-lg);
+  box-shadow: none;
+  background-color: var(--bg-subtle);
+  border-color: var(--border-subtle);
+  color: var(--text-primary);
+}
+
+.liveview .ui-banner--danger {
+  border-color: var(--status-danger-border);
+  background-color: var(--status-danger-bg);
+}
+
+.liveview .ui-banner--warning {
+  border-color: var(--status-warning-border);
+  background-color: var(--status-warning-bg);
+}
+
+.liveview .ui-tabs-list {
+  display: inline-flex;
+  gap: var(--space-1);
+  padding: var(--space-1);
+  border: 0;
+  border-radius: var(--radius-full);
+  background-color: var(--bg-subtle);
+}
+
+.liveview .ui-tabs-trigger {
+  border: 0;
+  border-radius: var(--radius-full);
+}
+
+.liveview .ui-tabs-trigger[data-state="active"] {
+  background-color: var(--bg-surface);
+  box-shadow: var(--shadow-sm);
+  color: var(--text-primary);
+}
+
+.liveview .ui-card {
+  border-radius: 1rem;
+  box-shadow: var(--shadow-sm);
+}
+
+.liveview [data-testid="liveview-surface"] {
+  border-radius: 0.75rem !important;
+  background-color: var(--bg-muted) !important;
+}
+
+/* ------------------------------------------------------------------------------------------
+ * Motion, second pass: pages, switching, tabs, finishing, menus, theme.
+ * ------------------------------------------------------------------------------------------ */
+
+.composer textarea {
+  max-height: 220px;
+  overflow-y: auto;
+}
+
+/* The tab bar: one bar that slides under the active tab. */
+.ui-tabs-list {
+  position: relative;
+}
+
+.ui-tabs-list::after {
+  content: "";
+  position: absolute;
+  inset-block-end: -1px;
+  inset-inline-start: 0;
+  width: var(--tab-w, 0);
+  height: 2px;
+  background-color: var(--accent-primary);
+  transform: translateX(var(--tab-x, 0));
+}
+
+.ui-tabs-trigger[data-state="active"] {
+  border-bottom-color: transparent;
+}
+
+.liveview .ui-tabs-list::after,
+[data-theme="high-contrast"] .ui-tabs-list::after {
+  display: none;
+}
+
+[data-theme="high-contrast"] .ui-tabs-trigger[data-state="active"] {
+  border-bottom-color: var(--accent-subtle-text);
+}
+
+/* A sidebar row that is open carries a small bar. */
+.side-chat {
+  position: relative;
+}
+
+.side-chat[aria-current="true"]::before {
+  content: "";
+  position: absolute;
+  inset-block: 25%;
+  inset-inline-start: 0;
+  width: 3px;
+  border-radius: var(--radius-full);
+  background-color: var(--nav-accent);
+}
+
+.live-step[data-leaving="true"] {
+  opacity: 0;
+}
+
+.chat-approval[data-leaving="true"] {
+  opacity: 0;
+  pointer-events: none;
+}
+
+.turn__copy[data-copied="true"] .turn__copy-done::before {
+  content: "\2713\00a0";
+}
+
+@media (prefers-reduced-motion: no-preference) {
+  /* Pages fade in. Opacity only, so fixed children (toasts, sheets) never shift. */
+  .app-content > * {
+    animation: orc-fade-in 320ms ease both;
+  }
+
+  .app-content:not(.app-content--chat) .ui-card {
+    animation: orc-rise-in 480ms var(--ease-out) both;
+  }
+
+  .app-content:not(.app-content--chat) .ui-card:nth-of-type(2) {
+    animation-delay: 70ms;
+  }
+
+  .app-content:not(.app-content--chat) .ui-card:nth-of-type(3) {
+    animation-delay: 140ms;
+  }
+
+  .app-content:not(.app-content--chat) .ui-card:nth-of-type(n + 4) {
+    animation-delay: 210ms;
+  }
+
+  /* Another bot or conversation: the transcript and the title fade in. */
+  .chat-timeline .chat-column {
+    animation: orc-fade-in 240ms ease both;
+  }
+
+  .chat-head__title {
+    animation: orc-title-in 320ms var(--ease-out) both;
+  }
+
+  /* Sidebar rows slide in one after another. */
+  .side-list > li,
+  .side-sessions > li {
+    animation: orc-slide-in 360ms var(--ease-out) both;
+  }
+
+  .side-list > li:nth-child(2) {
+    animation-delay: 40ms;
+  }
+
+  .side-list > li:nth-child(3) {
+    animation-delay: 80ms;
+  }
+
+  .side-list > li:nth-child(4) {
+    animation-delay: 120ms;
+  }
+
+  .side-list > li:nth-child(n + 5) {
+    animation-delay: 160ms;
+  }
+
+  .side-chat[aria-current="true"]::before {
+    animation: orc-bar-in 320ms var(--ease-spring) both;
+  }
+
+  /* The tab bar glides. */
+  .ui-tabs-list::after {
+    transition:
+      transform var(--dur-3) var(--ease-out),
+      width var(--dur-3) var(--ease-out);
+  }
+
+  /* A run ends: the live line fades up and away. */
+  .live-step[data-leaving="true"] {
+    animation: orc-leave-up 320ms ease-in both;
+  }
+
+  /* A decision is made: the card slides off. */
+  .chat-approval[data-leaving="true"] {
+    animation: orc-approval-out 300ms ease-in both;
+  }
+
+  /* A background task ends: the pill rings once. */
+  .tasks__pill[data-pulse="true"] {
+    animation: orc-pill-pulse 1.4s ease-out;
+  }
+
+  .turn__copy[data-copied="true"] .turn__copy-done {
+    display: inline-block;
+    animation: orc-pop-in 300ms var(--ease-spring) both;
+  }
+
+  /* Menus and tooltips open the way dialogs do. */
+  .ui-select-content[data-state="open"] {
+    animation: orc-menu-in 160ms var(--ease-out) both;
+    transform-origin: var(--radix-select-content-transform-origin, top);
+  }
+
+  .ui-select-content[data-state="closed"] {
+    animation: orc-menu-out 110ms ease-in both;
+  }
+
+  .ui-tooltip-content[data-state="delayed-open"],
+  .ui-tooltip-content[data-state="instant-open"] {
+    animation: orc-menu-in 140ms var(--ease-out) both;
+  }
+
+  /* An app that has just connected flashes green and its logo pops. */
+  .connector-card[data-just-connected="true"] {
+    animation: orc-connected 2.2s ease-out both;
+  }
+
+  .connector-card[data-just-connected="true"] .connector-logo {
+    animation: orc-pop-in 600ms var(--ease-spring) both;
+  }
+
+  /* Light and dark ease across instead of flipping. */
+  html.theme-fading,
+  html.theme-fading *,
+  html.theme-fading *::before,
+  html.theme-fading *::after {
+    transition:
+      background-color 300ms ease,
+      color 300ms ease,
+      border-color 300ms ease,
+      fill 300ms ease,
+      box-shadow 300ms ease !important;
+  }
+}
+
+/* Folding things open: height eases where the browser supports it. */
+@supports selector(details::details-content) {
+  .tool-line,
+  .app-nav__manage,
+  .settings__disclosure {
+    interpolate-size: allow-keywords;
+  }
+
+  .tool-line::details-content,
+  .app-nav__manage::details-content,
+  .settings__disclosure::details-content {
+    height: 0;
+    overflow: clip;
+  }
+
+  .tool-line[open]::details-content,
+  .app-nav__manage[open]::details-content,
+  .settings__disclosure[open]::details-content {
+    height: auto;
+  }
+
+  @media (prefers-reduced-motion: no-preference) {
+    .tool-line::details-content,
+    .app-nav__manage::details-content,
+    .settings__disclosure::details-content {
+      transition:
+        height var(--dur-3) var(--ease-out),
+        content-visibility var(--dur-3) allow-discrete;
+    }
+  }
+}
+
+@keyframes orc-title-in {
+  from {
+    opacity: 0;
+    transform: translateX(-8px);
+  }
+}
+
+@keyframes orc-slide-in {
+  from {
+    opacity: 0;
+    transform: translateX(-10px);
+  }
+}
+
+@keyframes orc-bar-in {
+  from {
+    transform: scaleY(0);
+  }
+}
+
+@keyframes orc-leave-up {
+  to {
+    opacity: 0;
+    transform: translateY(-6px);
+  }
+}
+
+@keyframes orc-approval-out {
+  to {
+    opacity: 0;
+    transform: translateX(24px) scale(0.97);
+  }
+}
+
+@keyframes orc-pill-pulse {
+  0% {
+    box-shadow: 0 0 0 0 color-mix(in srgb, var(--status-success-border) 55%, transparent);
+  }
+
+  100% {
+    box-shadow: 0 0 0 14px transparent;
+  }
+}
+
+@keyframes orc-menu-in {
+  from {
+    opacity: 0;
+    transform: scale(0.96) translateY(-4px);
+  }
+}
+
+@keyframes orc-menu-out {
+  to {
+    opacity: 0;
+    transform: scale(0.96);
+  }
+}
+
+@keyframes orc-connected {
+  0%,
+  35% {
+    background-color: var(--status-success-bg);
+    box-shadow: 0 0 0 2px var(--status-success-border);
+  }
+
+  100% {
+    background-color: transparent;
+    box-shadow: 0 0 0 2px transparent;
+  }
+}
+
+/* ---- Chat reading comfort ---- */
+
+/* What you sent: a readable width, calmer lists, code that matches the bubble. */
+.turn--user .turn__body {
+  max-width: min(80%, 40rem);
+  line-height: 1.6;
+}
+
+.turn__body ul,
+.turn__body ol {
+  margin: var(--space-2) 0;
+  padding-left: 1.25rem;
+}
+
+.turn__body li + li {
+  margin-top: var(--space-1);
+}
+
+.turn--user .turn__body code {
+  padding: 0.1em 0.35em;
+  border-radius: 0.375rem;
+  background-color: color-mix(in srgb, var(--text-primary) 7%, transparent);
+  font-size: 0.85em;
+  overflow-wrap: anywhere;
+  word-break: break-word;
+}
+
+/* Long messages fold with a soft fade. */
+.turn__body[data-clamped="true"] {
+  max-height: 15rem;
+  overflow: hidden;
+  -webkit-mask-image: linear-gradient(to bottom, #000 70%, transparent);
+  mask-image: linear-gradient(to bottom, #000 70%, transparent);
+}
+
+.turn__more {
+  padding: 0;
+  border: 0;
+  background: transparent;
+  color: var(--text-muted);
+  cursor: pointer;
+  font: inherit;
+  font-size: var(--text-xs);
+  font-weight: 600;
+}
+
+.turn__more:hover {
+  color: var(--text-primary);
+}
+
+/* Meta (time, copy) for what you sent stays on the bubble's edge. */
+.turn--user .turn__meta {
+  justify-content: flex-end;
+}
+
+/* Jump to latest: a small round button floating above the message box. */
+.chat-dock {
+  position: relative;
+}
+
+.jump-latest {
+  position: absolute;
+  top: -3rem;
+  left: 50%;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  width: 2.25rem;
+  height: 2.25rem;
+  border: 1px solid var(--border-subtle);
+  border-radius: 999px;
+  background-color: var(--bg-elevated);
+  box-shadow: var(--shadow-md);
+  color: var(--text-primary);
+  cursor: pointer;
+  transform: translateX(-50%);
+}
+
+.jump-latest:hover {
+  background-color: var(--bg-subtle);
+}
+
+@media (prefers-reduced-motion: no-preference) {
+  .jump-latest {
+    animation: jump-latest-in 160ms ease-out;
+  }
+
+  @keyframes jump-latest-in {
+    from {
+      opacity: 0;
+      transform: translateX(-50%) translateY(6px);
+    }
+  }
+}
+
+/* Composer: a lighter edge, a soft shadow, a clear ring in use. */
+.composer {
+  border-color: var(--border-subtle);
+  box-shadow: var(--shadow-sm);
+}
+
+.composer:focus-within {
+  border-color: color-mix(in srgb, var(--accent-primary) 45%, var(--border-subtle));
+  box-shadow:
+    var(--shadow-md),
+    0 0 0 4px color-mix(in srgb, var(--accent-primary) 10%, transparent);
+}
+
+/* The model name reads as the control it is. */
+.composer__chip {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  max-width: 60%;
+  padding: 2px 8px;
+  border: 1px solid transparent;
+  border-radius: 999px;
+  background: transparent;
+  color: var(--text-muted);
+  cursor: pointer;
+  font: inherit;
+  font-size: var(--text-xs);
+}
+
+.composer__chip > span {
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.composer__chip:hover {
+  border-color: var(--border-subtle);
+  background-color: var(--bg-subtle);
+  color: var(--text-primary);
+}
+
+/* The bot's computer: awake or asleep. */
+.computer-card {
+  display: flex;
+  align-items: center;
+  gap: var(--space-3);
+  padding: var(--space-3);
+  border: 1px solid var(--border-subtle);
+  border-radius: var(--radius-md);
+  background-color: var(--bg-elevated);
+}
+
+.computer-card__icon {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  width: 2.25rem;
+  height: 2.25rem;
+  border-radius: 0.625rem;
+  background-color: var(--bg-subtle);
+  color: var(--text-muted);
+}
+
+.computer-card__text {
+  display: grid;
+  flex: 1;
+  min-width: 0;
+}
+
+.computer-card__state {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  color: var(--text-muted);
+  font-size: var(--text-xs);
+}
+
+.computer-card__state::before {
+  content: "";
+  width: 7px;
+  height: 7px;
+  border-radius: 50%;
+  background-color: var(--text-muted);
+}
+
+.computer-card[data-state="awake"] .computer-card__state::before {
+  background-color: var(--status-success-border);
+}
+
+.computer-card__error {
+  color: var(--danger, inherit);
+  font-size: var(--text-xs);
+}
+
+/* Terminal colours: the 8 standard ones, readable on both themes. */
+.term-b {
+  font-weight: 700;
+}
+
+.term-c0 {
+  color: var(--text-muted);
+}
+.term-c1 {
+  color: var(--status-danger-text);
+}
+.term-c2 {
+  color: var(--status-success-text);
+}
+.term-c3 {
+  color: var(--status-warning-text);
+}
+.term-c4 {
+  color: var(--accent-primary);
+}
+.term-c5 {
+  color: #a21caf;
+}
+.term-c6 {
+  color: #0e7490;
+}
+.term-c7 {
+  color: var(--text-primary);
+}
+
+[data-testid="model-key-nudge"] a {
+  color: inherit;
+  font-weight: 600;
+}
+
+/* Folded side panel: Manage is the three dots, and its pages pop out beside it with names,
+   so every icon in the rail sits on one line. */
+@media (min-width: 48rem) {
+  .app-shell[data-nav="collapsed"] .app-nav__manage {
+    position: relative;
+  }
+
+  .app-shell[data-nav="collapsed"] .app-nav__manage::details-content {
+    height: auto;
+    overflow: visible;
+    transition: none;
+  }
+
+  .app-shell[data-nav="collapsed"] .app-nav__manage .app-nav__list {
+    position: absolute;
+    inset-inline-start: calc(100% + var(--space-2));
+    top: 0;
+    z-index: 60;
+    min-width: 12.5rem;
+    padding: var(--space-1);
+    border: 1px solid var(--border-subtle);
+    border-radius: var(--radius-md);
+    background-color: var(--bg-elevated);
+    box-shadow: var(--shadow-md);
+  }
+
+  .app-shell[data-nav="collapsed"] .app-nav__manage .app-nav__list .app-nav__link {
+    justify-content: flex-start;
+    gap: var(--space-3);
+    padding-inline: var(--space-3);
+  }
+
+  .app-shell[data-nav="collapsed"]
+    .app-nav__manage
+    .app-nav__list
+    .app-nav__link
+    > span:not([class]) {
+    position: static;
+    width: auto;
+    height: auto;
+    margin: 0;
+    clip: auto;
+  }
+
+  .app-shell[data-nav="collapsed"] .app-nav__manage .app-nav__list .app-nav__link::after {
+    display: none;
+  }
+}
+
+/* The logo follows the app theme, not the system one. */
+:root {
+  --brand-ink: #0b2239;
+  --brand-teal: #0e9aa7;
+}
+
+[data-theme="dark"] {
+  --brand-ink: #f4f1ea;
+  --brand-teal: #2cc9d1;
+}
+
+.brand-mark__ink {
+  fill: var(--brand-ink);
+  stroke: var(--brand-ink);
+}
+
+.brand-mark__teal {
+  fill: var(--brand-teal);
+}

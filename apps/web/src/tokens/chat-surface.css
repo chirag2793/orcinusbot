@@ -1,0 +1,206 @@
+/* Bot panel, floating chat header and composer, chat rhythm, live step. */
+
+/* Bot panel: everything about one bot, in a sheet beside the chat */
+.bot-panel {
+  position: fixed;
+  inset-block: 0;
+  inset-inline-end: 0;
+  z-index: var(--z-modal);
+  width: min(100vw, 26rem);
+  overflow-y: auto;
+  padding: var(--space-6);
+  background: var(--bg-elevated);
+  color: var(--text-primary);
+  border-inline-start: 1px solid var(--border-subtle);
+  box-shadow: var(--shadow-lg);
+}
+
+.bot-panel .ui-dialog-title {
+  margin-bottom: var(--space-4);
+}
+
+.bot-panel__list {
+  list-style: none;
+  margin: 0;
+  padding: 0;
+  display: flex;
+  flex-direction: column;
+}
+
+.bot-panel__row {
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+  width: 100%;
+  padding: var(--space-2) var(--space-3);
+  border: 0;
+  border-radius: var(--radius-md);
+  background: transparent;
+  color: inherit;
+  font: inherit;
+  text-align: start;
+  text-decoration: none;
+  cursor: pointer;
+}
+
+.bot-panel__row:hover {
+  background: var(--bg-subtle);
+}
+
+.bot-panel__row:focus-visible {
+  outline: none;
+  box-shadow: var(--focus-ring);
+}
+
+.bot-panel__row-title {
+  font-weight: var(--font-semibold);
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.bot-panel__row-meta,
+.bot-panel__empty {
+  font-size: var(--text-sm);
+  color: var(--text-muted);
+}
+
+/* The header and composer float over the transcript: messages scroll up under the header's
+   controls and fade out instead of being cut off by a band. */
+.chat-head {
+  position: relative;
+  z-index: 2;
+  min-height: 3rem;
+  pointer-events: none;
+}
+
+.chat-head > * {
+  pointer-events: auto;
+}
+
+.chat-head__title,
+.chat-head__actions {
+  padding: var(--space-1) var(--space-3);
+  border-radius: 999px;
+  background-color: color-mix(in srgb, var(--bg-surface) 88%, transparent);
+  box-shadow: var(--shadow-sm);
+  backdrop-filter: blur(6px);
+}
+
+.chat-head__actions {
+  padding-inline: var(--space-1);
+}
+
+.chat-timeline {
+  mask-image: linear-gradient(to bottom, #000 calc(100% - 1.5rem), transparent);
+}
+
+/* Only when nothing (a banner) sits between the header and the transcript. */
+.chat-head + .chat-timeline {
+  margin-top: -3rem;
+  padding-top: 3rem;
+  mask-image: linear-gradient(
+    to bottom,
+    transparent,
+    #000 3rem,
+    #000 calc(100% - 1.5rem),
+    transparent
+  );
+}
+
+.composer {
+  box-shadow: var(--shadow-md, var(--shadow-sm));
+}
+
+@media (prefers-reduced-motion: no-preference) {
+  .composer {
+    transition: box-shadow 120ms ease;
+  }
+}
+
+.plan__item {
+  display: flex;
+  align-items: center;
+  gap: var(--space-2);
+}
+
+/* Chat rhythm: a date between days, the bot's name once per run of replies. */
+.chat-day {
+  align-self: center;
+  color: var(--text-muted);
+  font-size: var(--text-xs);
+  padding-block: var(--space-3);
+}
+
+.chat-author {
+  display: flex;
+  align-items: center;
+  gap: var(--space-2);
+  margin-top: var(--space-2);
+  color: var(--text-secondary, var(--text-primary));
+  font-size: var(--text-sm);
+}
+
+/* What the bot is doing right now, with Stop, just above the composer. */
+.live-step {
+  display: flex;
+  align-items: center;
+  gap: var(--space-2);
+  padding-inline: var(--space-3);
+  color: var(--text-muted);
+  font-size: var(--text-xs);
+}
+
+.live-step__text {
+  display: flex;
+  flex: 1;
+  align-items: baseline;
+  gap: var(--space-2);
+  min-width: 0;
+}
+
+.live-step__text code {
+  overflow: hidden;
+  font-family: var(--font-mono, monospace);
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.live-step__stop {
+  border: 0;
+  background: transparent;
+  color: var(--text-muted);
+  cursor: pointer;
+  font: inherit;
+}
+
+.live-step__stop:hover {
+  color: var(--text-primary);
+}
+
+/* The bot looks up from the edge of the box while you type. */
+.composer {
+  position: relative;
+}
+
+.composer__peek {
+  position: absolute;
+  top: -1.6rem;
+  right: var(--space-4);
+  opacity: 0;
+  pointer-events: none;
+  transform: translateY(0.75rem);
+}
+
+.composer__peek[data-visible="true"] {
+  opacity: 1;
+  transform: none;
+}
+
+@media (prefers-reduced-motion: no-preference) {
+  .composer__peek {
+    transition:
+      opacity 160ms ease,
+      transform 160ms ease;
+  }
+}

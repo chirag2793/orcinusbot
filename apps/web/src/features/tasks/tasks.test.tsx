@@ -12,12 +12,17 @@ const SESSION = "11111111-1111-4111-8111-111111111111";
 function task(over: Partial<BackgroundTask> = {}): BackgroundTask {
   return {
     run_id: "22222222-2222-4222-8222-222222222222",
+    bot_id: "33333333-3333-4333-8333-333333333333",
+    bot_name: "",
+    kind: "task",
     title: "Check container updates",
     instructions: `TASK ${"look at every image and report. ".repeat(12)}`,
     state: "running",
     tainted: false,
     created_at: new Date(Date.now() - 125_000).toISOString(),
     finished_at: null,
+    task_session_id: "44444444-4444-4444-8444-444444444444",
+    waiting: false,
     ...over,
   };
 }
@@ -101,6 +106,52 @@ describe("background tasks", () => {
     await waitFor(() => {
       expect(cancel).toHaveBeenCalledWith(task().run_id);
     });
+  });
+
+  it("names the bot doing each piece of work and shows what it answered", async () => {
+    const api = createApiClient();
+    vi.spyOn(api, "listSessionTasks").mockResolvedValue([
+      task({
+        bot_name: "Researcher",
+        kind: "thread",
+        state: "completed",
+        finished_at: new Date().toISOString(),
+        reply: "It is four.",
+      }),
+    ]);
+    mount(api);
+
+    fireEvent.click(await screen.findByRole("button", { name: /1 background task/ }));
+    expect(screen.getByText("Researcher")).toBeTruthy();
+    expect(screen.getByText(/Conversation/)).toBeTruthy();
+    expect(screen.getByText("It is four.")).toBeTruthy();
+  });
+
+  it("shows why a task failed and opens its conversation", async () => {
+    const api = createApiClient();
+    vi.spyOn(api, "listSessionTasks").mockResolvedValue([
+      task({
+        state: "failed",
+        finished_at: new Date().toISOString(),
+        failure: "Stopped: provider returned 401",
+      }),
+    ]);
+    const onOpenSession = vi.fn().mockReturnValue(true);
+    mount(api, { onOpenSession });
+
+    fireEvent.click(await screen.findByRole("button", { name: /1 background task/ }));
+    expect(screen.getByText(/provider returned 401/)).toBeTruthy();
+    fireEvent.click(screen.getByRole("button", { name: "Open" }));
+    expect(onOpenSession).toHaveBeenCalledWith("44444444-4444-4444-8444-444444444444");
+  });
+
+  it("says when a handoff is waiting for a free slot", async () => {
+    const api = createApiClient();
+    vi.spyOn(api, "listSessionTasks").mockResolvedValue([task({ state: "queued", waiting: true })]);
+    mount(api);
+
+    fireEvent.click(await screen.findByRole("button", { name: /task/ }));
+    expect(screen.getByText(/Waiting for a free slot/)).toBeTruthy();
   });
 
   it("opens a task window with instructions, plain-language steps and cancel", async () => {
@@ -190,5 +241,106 @@ describe("activity timeline", () => {
     ]) {
       expect(screen.getByText(label)).toBeTruthy();
     }
+  });
+});
+
+describe("undoing a file write", () => {
+  const UNDO = "44444444-4444-4444-8444-444444444444";
+  const BOT = "33333333-3333-4333-8333-333333333333";
+  const write = {
+    kind: "tool" as const,
+    call_id: "w1",
+    tool: "write_file",
+    status: "completed" as const,
+    summary_redacted: `wrote 12 bytes\nundo_id: ${UNDO}`,
+  };
+
+  function renderTimeline(api: ReturnType<typeof createApiClient>, botId?: string) {
+    return render(
+      <AppIntlProvider>
+        <OrcinusAppProvider apiClient={api}>
+          <ActivityTimeline steps={[write]} {...(botId ? { botId } : {})} />
+        </OrcinusAppProvider>
+      </AppIntlProvider>,
+    );
+  }
+
+  it("offers Undo for a write and puts the file back once", async () => {
+    const api = createApiClient({ fetchImpl: () => Promise.resolve(new Response("{}")) });
+    const undo = vi.spyOn(api, "undoWrite").mockResolvedValue(undefined);
+    renderTimeline(api, BOT);
+    fireEvent.click(screen.getByRole("button", { name: "Undo" }));
+    await waitFor(() => {
+      expect(undo).toHaveBeenCalledWith(BOT, UNDO);
+    });
+    expect(await screen.findByText("Undone")).toBeTruthy();
+    expect(screen.queryByRole("button", { name: "Undo" })).toBeNull();
+  });
+
+  it("says so when the write cannot be undone", async () => {
+    const api = createApiClient({ fetchImpl: () => Promise.resolve(new Response("{}")) });
+    vi.spyOn(api, "undoWrite").mockRejectedValue(new Error("nothing to undo"));
+    renderTimeline(api, BOT);
+    fireEvent.click(screen.getByRole("button", { name: "Undo" }));
+    expect(await screen.findByRole("alert")).toHaveTextContent("Couldn't undo this write.");
+  });
+
+  it("has no Undo without a bot to undo it on", () => {
+    const api = createApiClient({ fetchImpl: () => Promise.resolve(new Response("{}")) });
+    renderTimeline(api);
+    expect(screen.queryByRole("button", { name: "Undo" })).toBeNull();
+  });
+});
+
+describe("the bot's task list", () => {
+  it("shows an update_plan call as a checklist, not as raw arguments", () => {
+    const items = [
+      { text: "Find the notes", status: "done" },
+      { text: "Summarise <b>them</b>", status: "in_progress" },
+      { text: "Reply", status: "pending" },
+    ];
+    render(
+      <AppIntlProvider>
+        <ActivityTimeline
+          steps={[
+            {
+              kind: "tool",
+              call_id: "p1",
+              tool: "update_plan",
+              args_redacted: JSON.stringify({ items }),
+              summary_redacted: "Plan updated: 1 of 3 done.",
+              tainted: false,
+              status: "completed",
+            },
+          ]}
+        />
+      </AppIntlProvider>,
+    );
+    const list = screen.getByRole("list", { name: "Task list" });
+    expect(within(list).getAllByRole("listitem")).toHaveLength(3);
+    // Text from the model is shown as text, never as markup.
+    expect(within(list).getByText("Summarise <b>them</b>")).toBeTruthy();
+    expect(screen.queryByText("Args (redacted):")).toBeNull();
+  });
+
+  it("falls back to the plain tool line when the arguments are not a plan", () => {
+    render(
+      <AppIntlProvider>
+        <ActivityTimeline
+          steps={[
+            {
+              kind: "tool",
+              call_id: "p2",
+              tool: "update_plan",
+              args_redacted: "not json",
+              tainted: false,
+              status: "completed",
+            },
+          ]}
+        />
+      </AppIntlProvider>,
+    );
+    expect(screen.queryByRole("list", { name: "Task list" })).toBeNull();
+    expect(screen.getByText("Updating its task list")).toBeTruthy();
   });
 });

@@ -185,6 +185,64 @@ pub enum Message {
     },
     Health,
     HealthResult(HealthResult),
+    ProxyConnect {
+        proto_version: u16,
+        sandbox_id: SandboxId,
+        nonce: [u8; 16],
+        mac: [u8; 32],
+        target_host: String,
+        target_port: u16,
+    },
+    ProxyConnectAck {
+        ok: bool,
+        error: Option<String>,
+    },
+    BrowserOpen {
+        url: String,
+        max_tabs: u32,
+    },
+    BrowserOpenResult {
+        ok: bool,
+        page_id: String,
+        url: String,
+        title: String,
+        message: String,
+    },
+    BrowserBack,
+    /// Reads a window of the current page's full text (additive; see PROTO_VERSION notes).
+    BrowserRead {
+        offset: u64,
+        limit: u64,
+    },
+    BrowserReadResult {
+        ok: bool,
+        text: String,
+        total_chars: u64,
+        next_offset: Option<u64>,
+        message: String,
+    },
+    BrowserInputPointer {
+        x: u32,
+        y: u32,
+        button: u8,
+    },
+    BrowserInputKey {
+        key: String,
+        pressed: bool,
+    },
+    BrowserInputScroll {
+        dx: i32,
+        dy: i32,
+    },
+    BrowserInputAck,
+    ProfileSeal,
+    ProfileSealedResult {
+        archive_bytes: Vec<u8>,
+    },
+    ProfileRestore {
+        archive_bytes: Vec<u8>,
+    },
+    ProfileRestoreAck,
     Telemetry {
         spans: Vec<TelemetrySpan>,
     },

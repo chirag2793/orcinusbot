@@ -364,4 +364,122 @@ describe("LiveViewPanel", () => {
     fireEvent.keyDown(surface, { key: "x" });
     expect(streamSock.sent).toHaveLength(sentBefore);
   });
+
+  it("renders status line, gates scroll behind lease, resolves human help, and uploads files", async () => {
+    const user = userEvent.setup();
+    const harness = createHarness();
+    const sentScrolls: Array<{ dx: number; dy: number }> = [];
+    const activeLease: ControlLeaseRecord = {
+      id: "lease-scroll",
+      org_id: "org-1",
+      sandbox_id: "sbx-bot-1",
+      holder_subject: "user-owner-1",
+      acquired_at: "2026-01-10T10:00:00Z",
+      heartbeat_at: "2026-01-10T10:00:00Z",
+      expires_at: new Date(Date.now() + 60_000).toISOString(),
+      released_at: null,
+      release_reason: null,
+    };
+
+    vi.spyOn(harness.api, "acquireLease").mockResolvedValue(activeLease);
+    vi.spyOn(harness.api, "listBotFiles").mockResolvedValue([]);
+    const resolveHelpSpy = vi.spyOn(harness.api, "resolveRunHelp").mockResolvedValue({
+      id: "help-1",
+      org_id: "org-1",
+      run_id: "run-1",
+      bot_id: "bot-1",
+      reason: "SignIn",
+      state: "done",
+      resolved_at: "2026-01-10T10:01:00Z",
+      created_at: "2026-01-10T10:00:00Z",
+    });
+    const uploadSpy = vi.spyOn(harness.api, "uploadBotFile").mockResolvedValue({
+      id: "file-1",
+      org_id: "org-1",
+      bot_id: "bot-1",
+      run_id: "run-1",
+      name: "brief.txt",
+      size_bytes: 5,
+      digest: [1, 2, 3],
+      direction: "from_user",
+      tainted: false,
+      created_at: "2026-01-10T10:00:00Z",
+    });
+
+    let callbacksRef:
+      | Parameters<
+          NonNullable<React.ComponentProps<typeof LiveViewPanel>["streamAdapterFactory"]>
+        >[0]["callbacks"]
+      | null = null;
+    const onHelpResolved = vi.fn();
+
+    render(
+      <OrcinusAppProvider
+        apiClient={harness.api}
+        wsClient={harness.ws}
+        initialSession={TEST_SESSION}
+        initialPolicyLock={null}
+      >
+        <LiveViewPanel
+          sandboxId="sbx-bot-1"
+          botId="bot-1"
+          runId="run-1"
+          helpReason="Please sign in"
+          onHelpResolved={onHelpResolved}
+          streamAdapterFactory={({ callbacks }): LiveViewAdapter => {
+            callbacksRef = callbacks;
+            return {
+              transport: "ws-png",
+              connect: () => {
+                callbacks.onConnectionChange("connected");
+              },
+              disconnect: () => {
+                callbacks.onConnectionChange("disconnected");
+              },
+              sendPointer: () => true,
+              sendKey: () => true,
+              sendScroll: (dx, dy) => {
+                sentScrolls.push({ dx, dy });
+                return true;
+              },
+              sendTerminalInput: () => true,
+            };
+          }}
+        />
+      </OrcinusAppProvider>,
+    );
+
+    act(() => {
+      callbacksRef?.onStatusLine?.("Opened https://example.test");
+    });
+    expect(screen.getByTestId("liveview-status-line")).toHaveTextContent(
+      "Opened https://example.test",
+    );
+
+    // Scroll blocked while view-only
+    const surface = screen.getByTestId("liveview-surface");
+    fireEvent.wheel(surface, { deltaX: 0, deltaY: 120 });
+    expect(sentScrolls).toHaveLength(0);
+
+    // Take control -> scroll forwarded
+    await user.click(screen.getByRole("button", { name: /take control/i }));
+    fireEvent.wheel(surface, { deltaX: 5, deltaY: 80 });
+    expect(sentScrolls).toEqual([{ dx: 5, dy: 80 }]);
+
+    // Resolve help banner
+    expect(screen.getByText(/Please sign in/i)).toBeInTheDocument();
+    await user.click(screen.getByRole("button", { name: /done — hand back/i }));
+    expect(resolveHelpSpy).toHaveBeenCalledWith("run-1", { accept: true });
+    expect(onHelpResolved).toHaveBeenCalledTimes(1);
+
+    // Files tab -> upload file
+    await user.click(screen.getByRole("tab", { name: /files/i }));
+    await user.type(screen.getByLabelText(/upload file/i), "brief.txt");
+    await user.type(screen.getByLabelText(/^content$/i), "hello");
+    await user.click(screen.getByRole("button", { name: /upload file/i }));
+    await waitFor(() => {
+      expect(uploadSpy).toHaveBeenCalled();
+      expect(screen.getByText("brief.txt")).toBeInTheDocument();
+    });
+  });
 });

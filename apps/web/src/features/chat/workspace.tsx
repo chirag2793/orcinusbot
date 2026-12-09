@@ -1,22 +1,33 @@
 import * as React from "react";
 import { useIntl } from "react-intl";
-import type { BotRecord, SessionRecord } from "../../api/types";
+import type { BotRecord, ModelsView, SessionRecord } from "../../api/types";
 import type { BotLook } from "../../avatars/botLook";
 import { formatExplicitTimestamp } from "../../i18n";
 import { useOrcinusApp } from "../../state/sessionStore";
 import { BotDialogs } from "./BotDialogs";
 
-export const DEFAULT_MODEL = "claude-sonnet-4-20250514";
+/** What the provider reported when the page loaded; empty when it could not list models. */
+export const NO_MODELS: ModelsView = {
+  provider: "",
+  models: [],
+  default_model: null,
+  detected: false,
+};
 
-export function getBotModel(bot: BotRecord | null): string {
+/** The bot's own model, else the provider's default, else nothing (the person picks one). */
+export function getBotModel(bot: BotRecord | null, fallback = ""): string {
   const raw = bot?.config["model"];
-  return typeof raw === "string" && raw.trim().length > 0 ? raw.trim() : DEFAULT_MODEL;
+  return typeof raw === "string" && raw.trim().length > 0 ? raw.trim() : fallback;
 }
 
 export type BotDialog = "create" | "configure" | "delete" | null;
 
 export interface Workspace {
   readonly bots: readonly BotRecord[];
+  /** Models detected from the provider, and the default for a bot that has none set. */
+  readonly models: ModelsView;
+  /** The model a bot will use: its own, else the provider's default. */
+  readonly modelOf: (bot: BotRecord | null) => string;
   readonly sessions: readonly SessionRecord[];
   readonly selectedBot: BotRecord | null;
   readonly selectedSession: SessionRecord | null;
@@ -66,6 +77,7 @@ export function WorkspaceProvider({
   const signedIn = Boolean(session?.authenticated);
 
   const [bots, setBots] = React.useState<readonly BotRecord[]>([]);
+  const [models, setModels] = React.useState<ModelsView>(NO_MODELS);
   const [sessions, setSessions] = React.useState<readonly SessionRecord[]>([]);
   const [botId, setBotId] = React.useState<string | null>(initialBotId ?? null);
   const [sessionId, setSessionId] = React.useState<string | null>(initialSessionId ?? null);
@@ -73,6 +85,18 @@ export function WorkspaceProvider({
   const [errorMessage, setError] = React.useState<string | null>(null);
   const [auditFeedback, setAudit] = React.useState<string | null>(null);
   const [dialog, setDialog] = React.useState<BotDialog>(null);
+  // A notice is a toast: it goes away by itself.
+  React.useEffect(() => {
+    if (auditFeedback === null) {
+      return;
+    }
+    const timer = window.setTimeout(() => {
+      setAudit(null);
+    }, 6_000);
+    return () => {
+      window.clearTimeout(timer);
+    };
+  }, [auditFeedback]);
 
   React.useEffect(() => {
     if (!signedIn) {
@@ -114,6 +138,58 @@ export function WorkspaceProvider({
     };
   }, [api, initialBotId, initialSessionId, signedIn]);
 
+  // Ask the provider which models this key can use, so the picker lists them.
+  React.useEffect(() => {
+    if (!signedIn) {
+      return;
+    }
+    let cancelled = false;
+    api
+      .listModels()
+      .then((found) => {
+        if (!cancelled && Array.isArray(found.models)) {
+          setModels(found);
+        }
+      })
+      .catch(() => {
+        // Without a list the picker falls back to typing a model id.
+      });
+    return () => {
+      cancelled = true;
+    };
+  }, [api, signedIn]);
+
+  // Bots can also be created (or removed) by another bot while a chat is open. Re-read the
+  // lists periodically and on focus; selection is left alone.
+  React.useEffect(() => {
+    if (!signedIn) {
+      return;
+    }
+    let cancelled = false;
+    const refresh = async (): Promise<void> => {
+      try {
+        const list: unknown = await api.listBots();
+        const nextBots = Array.isArray(list) ? (list as BotRecord[]) : [];
+        const perBot = await Promise.all(nextBots.map((b) => api.listBotSessions(b.id)));
+        if (cancelled) {
+          return;
+        }
+        setBots(nextBots);
+        setSessions(perBot.flatMap((s) => (Array.isArray(s) ? s : [])));
+      } catch {
+        // Keep what is shown; the next tick tries again.
+      }
+    };
+    const timer = window.setInterval(() => void refresh(), 8000);
+    const onFocus = (): void => void refresh();
+    window.addEventListener("focus", onFocus);
+    return () => {
+      cancelled = true;
+      window.clearInterval(timer);
+      window.removeEventListener("focus", onFocus);
+    };
+  }, [api, signedIn]);
+
   const selectedBot = bots.find((b) => b.id === botId) ?? null;
   const selectedSession = sessions.find((s) => s.id === sessionId) ?? null;
 
@@ -123,6 +199,8 @@ export function WorkspaceProvider({
 
   const value: Workspace = {
     bots,
+    models,
+    modelOf: (bot) => getBotModel(bot, models.default_model ?? ""),
     sessions,
     selectedBot,
     selectedSession,

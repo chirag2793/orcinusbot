@@ -1,4 +1,5 @@
 import * as React from "react";
+import { Cpu, Laptop, ShieldCheck, SlidersHorizontal, type LucideIcon } from "lucide-react";
 import { FormattedMessage, useIntl } from "react-intl";
 import {
   Banner,
@@ -10,7 +11,11 @@ import {
   type SelectOption,
 } from "../../components/ui";
 import { formatExplicitTimestamp } from "../../i18n";
+import { setInterfaceMode, useAdvancedMode } from "../../state/interfaceMode";
 import { useOrcinusApp, type UiDensity } from "../../state/sessionStore";
+import { ComputersSection } from "./ComputersSection";
+import { ModelKeyCard } from "./ModelKeyCard";
+import { ModelsSection } from "./ModelsSection";
 import { THEMES, isThemeName, type ThemeName } from "../../tokens/themes";
 
 const SUPPORTED_TIMEZONES = [
@@ -40,8 +45,23 @@ function createEnterprisePolicyLock(reason: string, policyId: string): Enterpris
   };
 }
 
+type SettingsSection = "general" | "computers" | "models" | "surfaces";
+
+const SECTIONS: readonly { readonly id: SettingsSection; readonly icon: LucideIcon }[] = [
+  { id: "general", icon: SlidersHorizontal },
+  { id: "computers", icon: Laptop },
+  { id: "models", icon: Cpu },
+  { id: "surfaces", icon: ShieldCheck },
+];
+
 export function SettingsView(): React.ReactElement {
   const intl = useIntl();
+  const [section, setSection] = React.useState<SettingsSection>(() => {
+    // A link such as /settings?section=models opens that part directly.
+    const wanted = new URLSearchParams(window.location.search).get("section");
+    return SECTIONS.find((s) => s.id === wanted)?.id ?? "general";
+  });
+  const [modelsEpoch, setModelsEpoch] = React.useState(0);
   const {
     session,
     theme,
@@ -195,216 +215,293 @@ export function SettingsView(): React.ReactElement {
     localPcLock || chromeExtLock || cloudSttLock || verifiedMarketplaceLock,
   );
 
+  const advancedMode = useAdvancedMode();
+
+  const sectionLabel = (id: SettingsSection): string =>
+    id === "general"
+      ? intl.formatMessage({ id: "settings.sectionGeneral", defaultMessage: "General" })
+      : id === "computers"
+        ? intl.formatMessage({ id: "settings.sectionComputers", defaultMessage: "Computers" })
+        : id === "models"
+          ? intl.formatMessage({ id: "settings.sectionModels", defaultMessage: "Models" })
+          : intl.formatMessage({
+              id: "settings.sectionSurfaces",
+              defaultMessage: "Surfaces & policy",
+            });
+
   return (
-    <div className="stack">
-      <header className="stack">
+    <div className="settings">
+      <nav
+        className="settings__nav"
+        aria-label={intl.formatMessage({
+          id: "settings.sectionsLabel",
+          defaultMessage: "Settings sections",
+        })}
+      >
         <h1>
           <FormattedMessage id="nav.settings" />
         </h1>
-      </header>
-
-      <Card
-        title={intl.formatMessage({
-          id: "settings.appearanceTitle",
-          defaultMessage: "Display & localization preferences",
-        })}
-        description={intl.formatMessage({
-          id: "settings.appearanceDescription",
-          defaultMessage:
-            "Customize theme contrast, layout density, and explicit timestamp time zone.",
-        })}
-      >
-        <div className="stack">
-          <Select
-            id="settings-theme-select"
-            label={intl.formatMessage({
-              id: "settings.themeLabel",
-              defaultMessage: "Color theme",
-            })}
-            options={themeOptions}
-            value={theme}
-            onValueChange={(nextValue) => {
-              if (isThemeName(nextValue)) {
-                setTheme(nextValue);
-              }
-            }}
-          />
-
-          <Select
-            id="settings-density-select"
-            label={intl.formatMessage({
-              id: "settings.densityLabel",
-              defaultMessage: "Layout density",
-            })}
-            options={densityOptions}
-            value={density}
-            onValueChange={(nextValue) => {
-              const nextDensity: UiDensity = nextValue === "compact" ? "compact" : "comfortable";
-              setDensity(nextDensity);
-            }}
-          />
-
-          <Select
-            id="settings-timezone-select"
-            label={intl.formatMessage({
-              id: "settings.timeZoneLabel",
-              defaultMessage: "Explicit time zone",
-            })}
-            hint={intl.formatMessage({
-              id: "settings.timeZoneHint",
-              defaultMessage:
-                "All audit, approval, and session timestamps render with explicit time zone abbreviations.",
-            })}
-            options={timeZoneOptions}
-            value={timeZone}
-            onValueChange={(nextValue) => {
-              setTimeZone(nextValue);
-            }}
-          />
-
-          <p data-testid="timezone-preview">
-            <FormattedMessage
-              id="settings.timeZonePreview"
-              defaultMessage="Timestamp preview: {timestamp}"
-              values={{ timestamp: previewTimestamp }}
-            />
-          </p>
-        </div>
-      </Card>
-
-      <Card
-        title={intl.formatMessage({
-          id: "settings.policySectionTitle",
-          defaultMessage: "Surface capabilities & enterprise policy locks",
-        })}
-        description={intl.formatMessage({
-          id: "settings.policySectionDescription",
-          defaultMessage:
-            "Server-enforced enterprise policies lock restricted capabilities. Disabling controls in the UI is informational and enforced by the backend.",
-        })}
-        headerActions={
-          <Button
-            variant="secondary"
-            size="sm"
-            disabled={isRefreshingPolicy}
+        {SECTIONS.map(({ id, icon: Icon }) => (
+          <button
+            key={id}
+            type="button"
+            className="settings__nav-item"
+            aria-current={section === id ? "page" : undefined}
             onClick={() => {
-              void handleRefreshPolicy();
+              setSection(id);
             }}
           >
-            <FormattedMessage id="settings.refreshPolicyLock" defaultMessage="Refresh policy" />
-          </Button>
-        }
-      >
-        <div className="stack">
-          {hasAnyLock ? (
-            <Banner
-              variant="info"
-              role="status"
-              title={<FormattedMessage id="policy.lockedByOrg" />}
-            >
-              <FormattedMessage
-                id="settings.policyActiveNotice"
-                defaultMessage="One or more surface controls are locked by EnterprisePolicyLock."
-              />
-            </Banner>
-          ) : null}
-
-          {policyLock === null ? (
-            <Banner
-              variant="info"
-              role="status"
-              title={intl.formatMessage({
-                id: "settings.policyUnavailable",
-                defaultMessage: "Policy lock state not loaded yet.",
-              })}
+            <Icon size={16} aria-hidden="true" />
+            {sectionLabel(id)}
+          </button>
+        ))}
+      </nav>
+      <div className="settings__body stack">
+        {section === "computers" ? <ComputersSection /> : null}
+        {section === "models" ? (
+          <>
+            <ModelKeyCard
+              onChanged={() => {
+                setModelsEpoch((n) => n + 1);
+              }}
             />
-          ) : null}
+            <ModelsSection key={modelsEpoch} />
+          </>
+        ) : null}
+        {section === "general" ? (
+          <>
+            <Card
+              title={intl.formatMessage({
+                id: "settings.interfaceTitle",
+                defaultMessage: "Interface",
+              })}
+            >
+              <Switch
+                id="interface-advanced"
+                label={intl.formatMessage({
+                  id: "settings.advancedLabel",
+                  defaultMessage: "Advanced tools",
+                })}
+                description={intl.formatMessage({
+                  id: "settings.advancedDescription",
+                  defaultMessage: "Usage, Live View, Vault, and the full detail of each step.",
+                })}
+                checked={advancedMode}
+                onCheckedChange={(checked) => {
+                  setInterfaceMode(checked ? "advanced" : "simple");
+                }}
+              />
+            </Card>
 
-          <Switch
-            id="policy-toggle-local-pc"
-            label={intl.formatMessage({
-              id: "settings.localPcLabel",
-              defaultMessage: "Local PC surface",
+            <Card
+              title={intl.formatMessage({
+                id: "settings.appearanceTitle",
+                defaultMessage: "Display & localization preferences",
+              })}
+              description={intl.formatMessage({
+                id: "settings.appearanceDescription",
+                defaultMessage:
+                  "Customize theme contrast, layout density, and explicit timestamp time zone.",
+              })}
+            >
+              <div className="stack">
+                <Select
+                  id="settings-theme-select"
+                  label={intl.formatMessage({
+                    id: "settings.themeLabel",
+                    defaultMessage: "Color theme",
+                  })}
+                  options={themeOptions}
+                  value={theme}
+                  onValueChange={(nextValue) => {
+                    if (isThemeName(nextValue)) {
+                      setTheme(nextValue);
+                    }
+                  }}
+                />
+
+                <Select
+                  id="settings-density-select"
+                  label={intl.formatMessage({
+                    id: "settings.densityLabel",
+                    defaultMessage: "Layout density",
+                  })}
+                  options={densityOptions}
+                  value={density}
+                  onValueChange={(nextValue) => {
+                    const nextDensity: UiDensity =
+                      nextValue === "compact" ? "compact" : "comfortable";
+                    setDensity(nextDensity);
+                  }}
+                />
+
+                <Select
+                  id="settings-timezone-select"
+                  label={intl.formatMessage({
+                    id: "settings.timeZoneLabel",
+                    defaultMessage: "Explicit time zone",
+                  })}
+                  hint={intl.formatMessage({
+                    id: "settings.timeZoneHint",
+                    defaultMessage:
+                      "All audit, approval, and session timestamps render with explicit time zone abbreviations.",
+                  })}
+                  options={timeZoneOptions}
+                  value={timeZone}
+                  onValueChange={(nextValue) => {
+                    setTimeZone(nextValue);
+                  }}
+                />
+
+                <p data-testid="timezone-preview">
+                  <FormattedMessage
+                    id="settings.timeZonePreview"
+                    defaultMessage="Timestamp preview: {timestamp}"
+                    values={{ timestamp: previewTimestamp }}
+                  />
+                </p>
+              </div>
+            </Card>
+          </>
+        ) : null}
+
+        {section === "surfaces" ? (
+          <Card
+            title={intl.formatMessage({
+              id: "settings.policySectionTitle",
+              defaultMessage: "Surface capabilities & enterprise policy locks",
             })}
             description={intl.formatMessage({
-              id: "settings.localPcDescription",
-              defaultMessage: "Allow local desktop automation surface when permitted by policy.",
-            })}
-            checked={localPcLock ? false : surfaceState.local_pc_enabled}
-            disabled={Boolean(localPcLock)}
-            {...(localPcLock ? { policyLock: localPcLock } : {})}
-            onCheckedChange={(checked) => {
-              if (!localPcLock) {
-                setSurfaceState((prev) => ({ ...prev, local_pc_enabled: checked }));
-              }
-            }}
-          />
-
-          <Switch
-            id="policy-toggle-chrome-ext"
-            label={intl.formatMessage({
-              id: "settings.chromeExtLabel",
-              defaultMessage: "Chrome extension bridge",
-            })}
-            description={intl.formatMessage({
-              id: "settings.chromeExtDescription",
-              defaultMessage: "Allow browser extension bridge connections.",
-            })}
-            checked={chromeExtLock ? false : surfaceState.chrome_ext_enabled}
-            disabled={Boolean(chromeExtLock)}
-            {...(chromeExtLock ? { policyLock: chromeExtLock } : {})}
-            onCheckedChange={(checked) => {
-              if (!chromeExtLock) {
-                setSurfaceState((prev) => ({ ...prev, chrome_ext_enabled: checked }));
-              }
-            }}
-          />
-
-          <Switch
-            id="policy-toggle-cloud-stt"
-            label={intl.formatMessage({
-              id: "settings.cloudSttLabel",
-              defaultMessage: "Cloud speech-to-text",
-            })}
-            description={intl.formatMessage({
-              id: "settings.cloudSttDescription",
-              defaultMessage: "Allow cloud voice transcription before inserting drafts.",
-            })}
-            checked={cloudSttLock ? false : surfaceState.cloud_stt_enabled}
-            disabled={Boolean(cloudSttLock)}
-            {...(cloudSttLock ? { policyLock: cloudSttLock } : {})}
-            onCheckedChange={(checked) => {
-              if (!cloudSttLock) {
-                setSurfaceState((prev) => ({ ...prev, cloud_stt_enabled: checked }));
-              }
-            }}
-          />
-
-          <Switch
-            id="policy-toggle-verified-marketplace"
-            label={intl.formatMessage({
-              id: "settings.verifiedMarketplaceLabel",
-              defaultMessage: "Require verified marketplace connectors",
-            })}
-            description={intl.formatMessage({
-              id: "settings.verifiedMarketplaceDescription",
+              id: "settings.policySectionDescription",
               defaultMessage:
-                "Block installation of unverified connectors when enforced by enterprise policy.",
+                "Server-enforced enterprise policies lock restricted capabilities. Disabling controls in the UI is informational and enforced by the backend.",
             })}
-            checked={verifiedMarketplaceLock ? true : surfaceState.require_verified_marketplace}
-            disabled={Boolean(verifiedMarketplaceLock)}
-            {...(verifiedMarketplaceLock ? { policyLock: verifiedMarketplaceLock } : {})}
-            onCheckedChange={(checked) => {
-              if (!verifiedMarketplaceLock) {
-                setSurfaceState((prev) => ({
-                  ...prev,
-                  require_verified_marketplace: checked,
-                }));
-              }
-            }}
-          />
-        </div>
-      </Card>
+            headerActions={
+              <Button
+                variant="secondary"
+                size="sm"
+                disabled={isRefreshingPolicy}
+                onClick={() => {
+                  void handleRefreshPolicy();
+                }}
+              >
+                <FormattedMessage id="settings.refreshPolicyLock" defaultMessage="Refresh policy" />
+              </Button>
+            }
+          >
+            <div className="stack">
+              {hasAnyLock ? (
+                <Banner
+                  variant="info"
+                  role="status"
+                  title={<FormattedMessage id="policy.lockedByOrg" />}
+                >
+                  <FormattedMessage
+                    id="settings.policyActiveNotice"
+                    defaultMessage="One or more surface controls are locked by EnterprisePolicyLock."
+                  />
+                </Banner>
+              ) : null}
+
+              {policyLock === null ? (
+                <Banner
+                  variant="info"
+                  role="status"
+                  title={intl.formatMessage({
+                    id: "settings.policyUnavailable",
+                    defaultMessage: "Policy lock state not loaded yet.",
+                  })}
+                />
+              ) : null}
+
+              <Switch
+                id="policy-toggle-local-pc"
+                label={intl.formatMessage({
+                  id: "settings.localPcLabel",
+                  defaultMessage: "Local PC surface",
+                })}
+                description={intl.formatMessage({
+                  id: "settings.localPcDescription",
+                  defaultMessage:
+                    "Allow local desktop automation surface when permitted by policy.",
+                })}
+                checked={localPcLock ? false : surfaceState.local_pc_enabled}
+                disabled={Boolean(localPcLock)}
+                {...(localPcLock ? { policyLock: localPcLock } : {})}
+                onCheckedChange={(checked) => {
+                  if (!localPcLock) {
+                    setSurfaceState((prev) => ({ ...prev, local_pc_enabled: checked }));
+                  }
+                }}
+              />
+
+              <Switch
+                id="policy-toggle-chrome-ext"
+                label={intl.formatMessage({
+                  id: "settings.chromeExtLabel",
+                  defaultMessage: "Chrome extension bridge",
+                })}
+                description={intl.formatMessage({
+                  id: "settings.chromeExtDescription",
+                  defaultMessage: "Allow browser extension bridge connections.",
+                })}
+                checked={chromeExtLock ? false : surfaceState.chrome_ext_enabled}
+                disabled={Boolean(chromeExtLock)}
+                {...(chromeExtLock ? { policyLock: chromeExtLock } : {})}
+                onCheckedChange={(checked) => {
+                  if (!chromeExtLock) {
+                    setSurfaceState((prev) => ({ ...prev, chrome_ext_enabled: checked }));
+                  }
+                }}
+              />
+
+              <Switch
+                id="policy-toggle-cloud-stt"
+                label={intl.formatMessage({
+                  id: "settings.cloudSttLabel",
+                  defaultMessage: "Cloud speech-to-text",
+                })}
+                description={intl.formatMessage({
+                  id: "settings.cloudSttDescription",
+                  defaultMessage: "Allow cloud voice transcription before inserting drafts.",
+                })}
+                checked={cloudSttLock ? false : surfaceState.cloud_stt_enabled}
+                disabled={Boolean(cloudSttLock)}
+                {...(cloudSttLock ? { policyLock: cloudSttLock } : {})}
+                onCheckedChange={(checked) => {
+                  if (!cloudSttLock) {
+                    setSurfaceState((prev) => ({ ...prev, cloud_stt_enabled: checked }));
+                  }
+                }}
+              />
+
+              <Switch
+                id="policy-toggle-verified-marketplace"
+                label={intl.formatMessage({
+                  id: "settings.verifiedMarketplaceLabel",
+                  defaultMessage: "Require verified marketplace connectors",
+                })}
+                description={intl.formatMessage({
+                  id: "settings.verifiedMarketplaceDescription",
+                  defaultMessage:
+                    "Block installation of unverified connectors when enforced by enterprise policy.",
+                })}
+                checked={verifiedMarketplaceLock ? true : surfaceState.require_verified_marketplace}
+                disabled={Boolean(verifiedMarketplaceLock)}
+                {...(verifiedMarketplaceLock ? { policyLock: verifiedMarketplaceLock } : {})}
+                onCheckedChange={(checked) => {
+                  if (!verifiedMarketplaceLock) {
+                    setSurfaceState((prev) => ({
+                      ...prev,
+                      require_verified_marketplace: checked,
+                    }));
+                  }
+                }}
+              />
+            </div>
+          </Card>
+        ) : null}
+      </div>
     </div>
   );
 }

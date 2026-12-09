@@ -1,21 +1,59 @@
 import * as React from "react";
 import * as Dialog from "@radix-ui/react-dialog";
+import { useQuery } from "@tanstack/react-query";
 import { X } from "lucide-react";
 import { FormattedMessage, useIntl } from "react-intl";
 import { lookOf, type BotLook } from "../../avatars/botLook";
-import { Button, ConfirmDialog, Input, Textarea } from "../../components/ui";
+import {
+  Button,
+  ConfirmDialog,
+  Input,
+  Select,
+  Tabs,
+  TabsContent,
+  TabsList,
+  TabsTrigger,
+  Textarea,
+} from "../../components/ui";
+import { formatExplicitTimestamp } from "../../i18n";
+import { useOrcinusApp } from "../../state/sessionStore";
 import { AvatarPicker } from "./AvatarPicker";
 import { BotAvatar } from "./BotAvatar";
-import { DEFAULT_MODEL, getBotModel, useWorkspace } from "./workspace";
+import { getBotModel, useWorkspace } from "./workspace";
 
 const NAME_LIMIT = 32;
+const OTHER_MODEL = "__other__";
 
 function BotForm({ mode }: { readonly mode: "create" | "configure" }): React.ReactElement {
   const intl = useIntl();
-  const { selectedBot, createBot, updateBot, setDialog, errorMessage } = useWorkspace();
+  const { selectedBot, createBot, updateBot, setDialog, errorMessage, models } = useWorkspace();
   const editing = mode === "configure" ? selectedBot : null;
   const [name, setName] = React.useState(editing?.name ?? "");
-  const [model, setModel] = React.useState(editing ? getBotModel(editing) : "");
+  // New bots start on the provider's default; an existing bot keeps its own model.
+  const [model, setModel] = React.useState(
+    editing ? getBotModel(editing, models.default_model ?? "") : (models.default_model ?? ""),
+  );
+  const [typing, setTyping] = React.useState(false);
+  // The list can arrive after the dialog opens: fill the default in if nothing was chosen yet.
+  React.useEffect(() => {
+    if (!editing && model === "" && models.default_model) {
+      setModel(models.default_model);
+    }
+  }, [editing, model, models.default_model]);
+  const modelOptions = React.useMemo(() => {
+    const options = models.models.map((m) => ({
+      value: m.id,
+      label: m.name ? `${m.name} (${m.id})` : m.id,
+    }));
+    if (model && !options.some((o) => o.value === model)) {
+      options.unshift({ value: model, label: model });
+    }
+    options.push({
+      value: OTHER_MODEL,
+      label: intl.formatMessage({ id: "bots.modelOther", defaultMessage: "Other…" }),
+    });
+    return options;
+  }, [intl, model, models.models]);
   const rawPrompt = editing?.config["system_prompt"];
   const [prompt, setPrompt] = React.useState(typeof rawPrompt === "string" ? rawPrompt : "");
   const [busy, setBusy] = React.useState(false);
@@ -58,18 +96,45 @@ function BotForm({ mode }: { readonly mode: "create" | "configure" }): React.Rea
         hint={`${String(name.length)} / ${String(NAME_LIMIT)}`}
       />
       <AvatarPicker look={look} onChange={setLook} />
-      <Input
-        label={intl.formatMessage(
-          editing
-            ? { id: "bots.editModelLabel", defaultMessage: "Edit primary model" }
-            : { id: "bots.modelLabel", defaultMessage: "Primary model" },
-        )}
-        value={model}
-        placeholder={DEFAULT_MODEL}
-        onChange={(e) => {
-          setModel(e.target.value);
-        }}
-      />
+      {models.detected && !typing ? (
+        <Select
+          label={intl.formatMessage(
+            editing
+              ? { id: "bots.editModelLabel", defaultMessage: "Edit primary model" }
+              : { id: "bots.modelLabel", defaultMessage: "Primary model" },
+          )}
+          options={modelOptions}
+          value={model}
+          onValueChange={(next) => {
+            if (next === OTHER_MODEL) {
+              setTyping(true);
+              return;
+            }
+            setModel(next);
+          }}
+        />
+      ) : (
+        <Input
+          label={intl.formatMessage(
+            editing
+              ? { id: "bots.editModelLabel", defaultMessage: "Edit primary model" }
+              : { id: "bots.modelLabel", defaultMessage: "Primary model" },
+          )}
+          value={model}
+          placeholder={models.default_model ?? ""}
+          {...(models.detected
+            ? {}
+            : {
+                hint: intl.formatMessage({
+                  id: "bots.modelNotDetected",
+                  defaultMessage: "Couldn't list models from the provider. Enter a model ID.",
+                }),
+              })}
+          onChange={(e) => {
+            setModel(e.target.value);
+          }}
+        />
+      )}
       <Textarea
         label={intl.formatMessage(
           editing
@@ -122,6 +187,90 @@ function BotForm({ mode }: { readonly mode: "create" | "configure" }): React.Rea
   );
 }
 
+/** Conversations other bots opened with this bot start with this title prefix. */
+const THREAD_PREFIXES = ["Thread: ", "Delegated: "];
+const withoutPrefix = (title: string): string => {
+  const prefix = THREAD_PREFIXES.find((p) => title.startsWith(p));
+  return prefix ? title.slice(prefix.length) : title;
+};
+
+function ThreadsTab({ onOpen }: { readonly onOpen: () => void }): React.ReactElement {
+  const intl = useIntl();
+  const { timeZone } = useOrcinusApp();
+  const { sessions, selectedBot, selectSession } = useWorkspace();
+  const threads = sessions.filter(
+    (s) =>
+      s.bot_id === selectedBot?.id && THREAD_PREFIXES.some((p) => (s.title ?? "").startsWith(p)),
+  );
+  if (threads.length === 0) {
+    return (
+      <p className="bot-panel__empty">
+        <FormattedMessage
+          id="bots.threadsEmpty"
+          defaultMessage="No threads yet. They appear when another bot messages this one."
+        />
+      </p>
+    );
+  }
+  return (
+    <ul className="bot-panel__list">
+      {threads.map((thread) => (
+        <li key={thread.id}>
+          <button
+            type="button"
+            className="bot-panel__row"
+            onClick={() => {
+              selectSession(thread);
+              onOpen();
+            }}
+          >
+            <span className="bot-panel__row-title">{withoutPrefix(thread.title ?? "")}</span>
+            <span className="bot-panel__row-meta">
+              {formatExplicitTimestamp(thread.created_at, timeZone, intl.locale)}
+            </span>
+          </button>
+        </li>
+      ))}
+    </ul>
+  );
+}
+
+function PagesTab(): React.ReactElement {
+  const { api } = useOrcinusApp();
+  const { selectedBot } = useWorkspace();
+  const pages = useQuery({ queryKey: ["pages", "list"], queryFn: () => api.listPages() });
+  const mine = (pages.data ?? []).filter((p) => p.bot_id === selectedBot?.id);
+  if (pages.isLoading) {
+    return (
+      <p className="bot-panel__empty">
+        <FormattedMessage id="common.loading" defaultMessage="Loading..." />
+      </p>
+    );
+  }
+  if (mine.length === 0) {
+    return (
+      <p className="bot-panel__empty">
+        <FormattedMessage
+          id="bots.pagesEmpty"
+          defaultMessage="No pages yet. Ask this bot to publish one."
+        />
+      </p>
+    );
+  }
+  return (
+    <ul className="bot-panel__list">
+      {mine.map((page) => (
+        <li key={page.id}>
+          <a className="bot-panel__row" href="/pages">
+            <span className="bot-panel__row-title">{page.title}</span>
+            <span className="bot-panel__row-meta">{page.slug}</span>
+          </a>
+        </li>
+      ))}
+    </ul>
+  );
+}
+
 export function BotDialogs(): React.ReactElement {
   const intl = useIntl();
   const { dialog, setDialog, selectedBot, deleteBot } = useWorkspace();
@@ -139,7 +288,10 @@ export function BotDialogs(): React.ReactElement {
       >
         <Dialog.Portal>
           <Dialog.Overlay className="ui-dialog-overlay" />
-          <Dialog.Content className="ui-dialog-content bot-dialog" aria-describedby={undefined}>
+          <Dialog.Content
+            className={formMode === "configure" ? "bot-panel" : "ui-dialog-content bot-dialog"}
+            aria-describedby={undefined}
+          >
             <Dialog.Title className="ui-dialog-title">
               {formMode === "configure" ? (
                 <FormattedMessage id="bots.configure" defaultMessage="Configure bot" />
@@ -153,7 +305,36 @@ export function BotDialogs(): React.ReactElement {
             >
               <X size={18} aria-hidden="true" />
             </Dialog.Close>
-            {formMode ? <BotForm mode={formMode} /> : null}
+            {formMode === "configure" ? (
+              <Tabs defaultValue="settings">
+                <TabsList>
+                  <TabsTrigger value="settings">
+                    <FormattedMessage id="bots.tabSettings" defaultMessage="Settings" />
+                  </TabsTrigger>
+                  <TabsTrigger value="threads">
+                    <FormattedMessage id="bots.tabThreads" defaultMessage="Threads" />
+                  </TabsTrigger>
+                  <TabsTrigger value="pages">
+                    <FormattedMessage id="bots.tabPages" defaultMessage="Pages" />
+                  </TabsTrigger>
+                </TabsList>
+                <TabsContent value="settings">
+                  <BotForm mode="configure" />
+                </TabsContent>
+                <TabsContent value="threads">
+                  <ThreadsTab
+                    onOpen={() => {
+                      setDialog(null);
+                    }}
+                  />
+                </TabsContent>
+                <TabsContent value="pages">
+                  <PagesTab />
+                </TabsContent>
+              </Tabs>
+            ) : formMode ? (
+              <BotForm mode={formMode} />
+            ) : null}
           </Dialog.Content>
         </Dialog.Portal>
       </Dialog.Root>

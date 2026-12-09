@@ -1,0 +1,181 @@
+/* Connectors catalog. */
+
+/* Connectors catalog */
+.connectors-page {
+  max-width: 64rem;
+}
+
+.connectors-head {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: var(--space-3);
+}
+
+.connectors-count {
+  font-size: var(--text-sm);
+  color: var(--text-secondary);
+  background: var(--bg-subtle);
+  border-radius: 999px;
+  padding: var(--space-1) var(--space-3);
+}
+
+.connectors-search {
+  display: flex;
+  align-items: center;
+  gap: var(--space-2);
+  padding: 0 var(--space-4);
+  height: 2.75rem;
+  border: 1px solid var(--border-subtle);
+  border-radius: 999px;
+  background: var(--bg-surface);
+  color: var(--text-muted);
+}
+
+.connectors-search:focus-within {
+  box-shadow: var(--focus-ring);
+}
+
+.connectors-search input {
+  flex: 1;
+  border: 0;
+  outline: 0;
+  background: transparent;
+  font: inherit;
+  color: var(--text-primary);
+}
+
+.connectors-chips {
+  display: flex;
+  flex-wrap: wrap;
+  gap: var(--space-2);
+}
+
+.connectors-chip {
+  border: 0;
+  border-radius: 999px;
+  padding: var(--space-2) var(--space-4);
+  background: var(--bg-subtle);
+  color: var(--text-primary);
+  font: inherit;
+  font-size: var(--text-sm);
+  cursor: pointer;
+}
+
+.connectors-chip:hover {
+  background: var(--bg-muted);
+}
+
+.connectors-chip[aria-pressed="true"] {
+  background: var(--text-primary);
+  color: var(--text-inverse);
+}
+
+.connectors-chip:focus-visible {
+  outline: none;
+  box-shadow: var(--focus-ring);
+}
+
+.connectors-section h2 {
+  margin: var(--space-4) 0 var(--space-3);
+  font-size: var(--text-base);
+  font-weight: var(--font-semibold);
+}
+
+.connectors-grid {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  column-gap: var(--space-8);
+  row-gap: var(--space-4);
+}
+
+@media (max-width: 720px) {
+  .connectors-grid {
+    grid-template-columns: minmax(0, 1fr);
+  }
+}
+
+.connector-card {
+  display: flex;
+  align-items: center;
+  gap: var(--space-3);
+  padding: var(--space-2) 0;
+}
+
+.connector-card__text {
+  flex: 1;
+  min-width: 0;
+}
+
+.connector-card__name {
+  margin: 0;
+  font-size: var(--text-base);
+  font-weight: var(--font-semibold);
+}
+
+.connector-card__desc {
+  margin: 0;
+  font-size: var(--text-sm);
+  color: var(--text-secondary);
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.connector-card__id {
+  font-size: var(--text-xs);
+  color: var(--text-muted);
+}
+
+.connector-card__action {
+  border-radius: 999px;
+  min-width: 5.5rem;
+}
+
+.connector-logo {
+  flex: none;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  border-radius: 25%;
+  background: #fff;
+  border: 1px solid var(--border-subtle);
+}
+
+.connector-dialog {
+  width: min(calc(100vw - 2rem), 40rem);
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-3);
+}
+
+.connector-dialog__head {
+  display: flex;
+  align-items: center;
+  gap: var(--space-3);
+}
+
+.connector-dialog__title {
+  flex: 1;
+  min-width: 0;
+}
+
+.connector-dialog__desc {
+  margin: 0;
+  font-size: var(--text-sm);
+  color: var(--text-secondary);
+}
+
+.connector-dialog__section {
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-2);
+  border-top: 1px solid var(--border-subtle);
+  padding-top: var(--space-3);
+}
+
+.connector-dialog__section h4 {
+  margin: 0;
+  font-size: var(--text-sm);
+  font-weight: var(--font-semibold);
+}

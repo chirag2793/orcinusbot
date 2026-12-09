@@ -4,6 +4,10 @@
 //! or vsock (microVM drivers), authenticates via HMAC-bound `Hello`, and executes
 //! host commands without opening any listening network ports.
 
+pub mod browser;
+pub mod profile_archive;
+pub mod proxy_bridge;
+
 use std::collections::BTreeMap;
 use std::fs;
 use std::path::{Component, Path, PathBuf};
@@ -12,7 +16,7 @@ use std::time::{Duration, Instant};
 
 use chrono::Utc;
 use orcinus_core::SandboxId;
-use orcinus_sandbox::cdp::{CdpBridge, extract_frame_ids};
+use orcinus_sandbox::cdp::extract_frame_ids;
 use orcinus_sandbox::protocol::{
     ExecResult, Frame, HealthResult, MAX_EXEC_OUTPUT_BYTES, Message, PROTO_VERSION,
     ProtocolErrorCode, TelemetrySpan, compute_hello_mac, read_frame, write_frame,
@@ -23,14 +27,7 @@ use thiserror::Error;
 use tokio::io::{AsyncRead, AsyncSeekExt, AsyncWrite, AsyncWriteExt};
 use tokio::net::UnixStream;
 
-/// Minimal valid 1x1 transparent PNG used as the S1 virtual-display screenshot stub.
-const STUB_PNG_1X1: &[u8] = &[
-    0x89, 0x50, 0x4E, 0x47, 0x0D, 0x0A, 0x1A, 0x0A, 0x00, 0x00, 0x00, 0x0D, 0x49, 0x48, 0x44, 0x52,
-    0x00, 0x00, 0x00, 0x01, 0x00, 0x00, 0x00, 0x01, 0x08, 0x06, 0x00, 0x00, 0x00, 0x1F, 0x15, 0xC4,
-    0x89, 0x00, 0x00, 0x00, 0x0A, 0x49, 0x44, 0x41, 0x54, 0x78, 0x9C, 0x63, 0x00, 0x01, 0x00, 0x00,
-    0x05, 0x00, 0x01, 0x0D, 0x0A, 0x2D, 0xB4, 0x00, 0x00, 0x00, 0x00, 0x49, 0x45, 0x4E, 0x44, 0xAE,
-    0x42, 0x60, 0x82,
-];
+/// Host-to-guest runtime config.
 
 #[derive(Clone)]
 pub struct GuestConfig {
@@ -59,13 +56,43 @@ pub enum GuestError {
     Protocol(String),
 }
 
+/// Runs the guest with the HTTP-only test-double browser (see [`browser::BrowserEngine`]).
 pub async fn run_guest(cfg: GuestConfig) -> Result<(), GuestError> {
-    fs::create_dir_all(&cfg.workspace_root)?;
-    let stream = UnixStream::connect(&cfg.channel_socket).await?;
-    serve_channel(stream, cfg).await
+    run_guest_with(cfg, browser::BrowserEngine::TestDouble).await
 }
 
-pub async fn serve_channel<S>(mut stream: S, cfg: GuestConfig) -> Result<(), GuestError>
+/// Runs the guest with an explicit browser engine. With a real Chromium engine the in-guest
+/// loopback proxy is started first, so the browser's only route out is the host channel.
+pub async fn run_guest_with(
+    cfg: GuestConfig,
+    engine: browser::BrowserEngine,
+) -> Result<(), GuestError> {
+    fs::create_dir_all(&cfg.workspace_root)?;
+    if let browser::BrowserEngine::Chromium(ref settings) = engine {
+        proxy_bridge::serve_loopback_proxy_bridge(
+            &settings.proxy_addr,
+            cfg.channel_socket.clone(),
+            cfg.sandbox_id,
+            cfg.start_token,
+        )
+        .await?;
+    }
+    let stream = UnixStream::connect(&cfg.channel_socket).await?;
+    serve_channel_with(stream, cfg, engine).await
+}
+
+pub async fn serve_channel<S>(stream: S, cfg: GuestConfig) -> Result<(), GuestError>
+where
+    S: AsyncRead + AsyncWrite + Unpin,
+{
+    serve_channel_with(stream, cfg, browser::BrowserEngine::TestDouble).await
+}
+
+pub async fn serve_channel_with<S>(
+    mut stream: S,
+    cfg: GuestConfig,
+    engine: browser::BrowserEngine,
+) -> Result<(), GuestError>
 where
     S: AsyncRead + AsyncWrite + Unpin,
 {
@@ -102,7 +129,9 @@ where
     }
 
     let mut ptys = PtyManager::new();
-    let mut cdp = CdpBridge::new();
+    let proxy_listen = std::env::var("ORCINUS_PROXY_LISTEN").unwrap_or_default();
+    let mut browser =
+        browser::GuestBrowserRuntime::with_engine(cfg.workspace_root.clone(), proxy_listen, engine);
 
     loop {
         let req = match read_frame(&mut stream).await {
@@ -117,7 +146,7 @@ where
 
         let req_id = req.id;
         let (response, maybe_span) =
-            handle_message(&cfg, started, &mut ptys, &mut cdp, req.message).await;
+            handle_message(&cfg, started, &mut ptys, &mut browser, req.message).await;
 
         if let Some(span) = maybe_span {
             write_frame(
@@ -147,7 +176,7 @@ async fn handle_message(
     cfg: &GuestConfig,
     started: Instant,
     ptys: &mut PtyManager,
-    cdp: &mut CdpBridge,
+    browser: &mut browser::GuestBrowserRuntime,
     msg: Message,
 ) -> (Message, Option<TelemetrySpan>) {
     match msg {
@@ -205,12 +234,16 @@ async fn handle_message(
             Ok((data, eof)) => (Message::FileChunk { offset, data, eof }, None),
             Err((code, message)) => (Message::Error { code, message }, None),
         },
-        Message::Screenshot => (
-            Message::ScreenshotResult {
-                png: STUB_PNG_1X1.to_vec(),
-            },
-            None,
-        ),
+        Message::Screenshot => match browser.screenshot_png().await {
+            Ok(png) => (Message::ScreenshotResult { png }, None),
+            Err(message) => (
+                Message::Error {
+                    code: ProtocolErrorCode::Io,
+                    message,
+                },
+                None,
+            ),
+        },
         Message::Health => (
             Message::HealthResult(HealthResult {
                 uptime_secs: started.elapsed().as_secs(),
@@ -285,22 +318,38 @@ async fn handle_message(
             page_id,
             raw_cdp_ax_json,
         } => {
-            let frames = extract_frame_ids(&raw_cdp_ax_json);
-            match cdp.ingest_snapshot(&page_id, &frames, &raw_cdp_ax_json) {
-                Ok(snap) => (Message::CdpSnapshotResult(snap), None),
-                Err(e) => (
-                    Message::Error {
-                        code: ProtocolErrorCode::ProtocolMismatch,
-                        message: e.to_string(),
-                    },
-                    None,
-                ),
+            if raw_cdp_ax_json.is_empty() {
+                match browser.snapshot(&page_id).await {
+                    Ok(snap) => (Message::CdpSnapshotResult(snap), None),
+                    Err(e) => (
+                        Message::Error {
+                            code: ProtocolErrorCode::ProtocolMismatch,
+                            message: e.to_string(),
+                        },
+                        None,
+                    ),
+                }
+            } else {
+                let frames = extract_frame_ids(&raw_cdp_ax_json);
+                match browser
+                    .cdp
+                    .ingest_snapshot(&page_id, &frames, &raw_cdp_ax_json)
+                {
+                    Ok(snap) => (Message::CdpSnapshotResult(snap), None),
+                    Err(e) => (
+                        Message::Error {
+                            code: ProtocolErrorCode::ProtocolMismatch,
+                            message: e.to_string(),
+                        },
+                        None,
+                    ),
+                }
             }
         }
         Message::CdpAct {
             element_ref,
             action,
-        } => match cdp.act(&element_ref, &action) {
+        } => match browser.act(&element_ref, &action).await {
             Ok(msg) => (
                 Message::CdpActResult {
                     ok: true,
@@ -317,7 +366,7 @@ async fn handle_message(
             ),
         },
         Message::CdpSetOrigin { page_id, origin } => {
-            cdp.set_page_origin(page_id, origin);
+            browser.cdp.set_page_origin(page_id, origin);
             (Message::CdpSetOriginAck, None)
         }
         Message::FillSecret {
@@ -326,7 +375,9 @@ async fn handle_message(
             nonce: _,
             mut secret_utf8,
         } => {
-            let res = cdp.fill_secret(&element_ref, &bound_origin, secret_utf8.expose_bytes());
+            let res = browser
+                .fill_secret(&element_ref, &bound_origin, secret_utf8.expose_bytes())
+                .await;
             zeroize::Zeroize::zeroize(&mut secret_utf8);
             match res {
                 Ok(()) => (
@@ -354,10 +405,133 @@ async fn handle_message(
                 ),
             }
         }
+        Message::BrowserOpen { url, max_tabs } => match browser.open_url(&url, max_tabs).await {
+            Ok(page) => (
+                Message::BrowserOpenResult {
+                    ok: true,
+                    page_id: page.page_id,
+                    url: page.url,
+                    title: page.title,
+                    message: "opened".into(),
+                },
+                None,
+            ),
+            Err(err) => (
+                Message::BrowserOpenResult {
+                    ok: false,
+                    page_id: String::new(),
+                    url,
+                    title: String::new(),
+                    message: err,
+                },
+                None,
+            ),
+        },
+        Message::BrowserRead { offset, limit } => {
+            let to_usize = |v: u64| usize::try_from(v).unwrap_or(usize::MAX);
+            match browser.read_text(to_usize(offset), to_usize(limit)).await {
+                Ok(w) => (
+                    Message::BrowserReadResult {
+                        ok: true,
+                        text: w.text,
+                        total_chars: w.total_chars as u64,
+                        next_offset: w.next_offset.map(|n| n as u64),
+                        message: String::new(),
+                    },
+                    None,
+                ),
+                Err(err) => (
+                    Message::BrowserReadResult {
+                        ok: false,
+                        text: String::new(),
+                        total_chars: 0,
+                        next_offset: None,
+                        message: err,
+                    },
+                    None,
+                ),
+            }
+        }
+        Message::BrowserBack => match browser.back().await {
+            Ok(page) => (
+                Message::BrowserOpenResult {
+                    ok: true,
+                    page_id: page.page_id,
+                    url: page.url,
+                    title: page.title,
+                    message: "navigated back".into(),
+                },
+                None,
+            ),
+            Err(err) => (
+                Message::BrowserOpenResult {
+                    ok: false,
+                    page_id: String::new(),
+                    url: String::new(),
+                    title: String::new(),
+                    message: err,
+                },
+                None,
+            ),
+        },
+        Message::BrowserInputPointer { x, y, button } => {
+            input_ack(browser.input_pointer(x, y, button).await)
+        }
+        Message::BrowserInputKey { key, pressed } => {
+            input_ack(browser.input_key(&key, pressed).await)
+        }
+        Message::BrowserInputScroll { dx, dy } => input_ack(browser.input_scroll(dx, dy).await),
+        Message::ProfileSeal => {
+            browser.close_browser().await;
+            let prof_dir = cfg.workspace_root.join(".chrome-profile");
+            match profile_archive::pack(&prof_dir) {
+                Ok(blob) => (
+                    Message::ProfileSealedResult {
+                        archive_bytes: blob,
+                    },
+                    None,
+                ),
+                Err(message) => (
+                    Message::Error {
+                        code: ProtocolErrorCode::Io,
+                        message,
+                    },
+                    None,
+                ),
+            }
+        }
+        Message::ProfileRestore { archive_bytes } => {
+            browser.close_browser().await;
+            let prof_dir = cfg.workspace_root.join(".chrome-profile");
+            match profile_archive::unpack(&prof_dir, &archive_bytes) {
+                Ok(()) => (Message::ProfileRestoreAck, None),
+                Err(message) => (
+                    Message::Error {
+                        code: ProtocolErrorCode::Io,
+                        message,
+                    },
+                    None,
+                ),
+            }
+        }
         other => (
             Message::Error {
                 code: ProtocolErrorCode::ProtocolMismatch,
                 message: format!("unexpected guest request: {other:?}"),
+            },
+            None,
+        ),
+    }
+}
+
+fn input_ack(res: Result<(), String>) -> (Message, Option<TelemetrySpan>) {
+    match res {
+        Ok(()) => (Message::BrowserInputAck, None),
+        // The message never includes what was typed; input errors name the failed command only.
+        Err(message) => (
+            Message::Error {
+                code: ProtocolErrorCode::Io,
+                message,
             },
             None,
         ),

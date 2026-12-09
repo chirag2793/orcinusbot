@@ -25,26 +25,69 @@ pub enum EgressError {
     Io(#[from] std::io::Error),
 }
 
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum EgressDecision {
+    Allowed,
+    /// Refused by policy (domain list, private/loopback range, rebinding, redirect).
+    Denied,
+    /// Permitted by policy, but no validated address could be connected to. Recorded so a
+    /// network problem is not mistaken for a policy refusal.
+    Failed,
+}
+
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct EgressLogEntry {
+    pub sandbox_id: SandboxId,
+    pub host: String,
+    pub port: u16,
+    pub decision: EgressDecision,
+}
+
 #[derive(Debug, Clone)]
 pub struct EgressPolicyConfig {
     /// Allowed domain suffixes (e.g. `example.com`). Empty = allow all public IPs not in deny list.
     pub allowed_domain_suffixes: Vec<String>,
+    /// Blocked domain suffixes; evaluated BEFORE `allowed_domain_suffixes`.
+    pub blocked_domain_suffixes: Vec<String>,
     /// Host's own interface IP addresses that must never be reachable by guests.
     pub host_interface_ips: Vec<IpAddr>,
     /// Concurrent active proxied connections per sandbox.
     pub max_concurrent_conns: usize,
     /// Optional per-connection byte cap (bytes/run).
     pub max_bytes_per_conn: Option<u64>,
+    /// Optional structured destination log sink for audit/test verification (zero payload content).
+    pub destination_log: Option<Arc<std::sync::Mutex<Vec<EgressLogEntry>>>>,
 }
 
 impl Default for EgressPolicyConfig {
     fn default() -> Self {
         Self {
             allowed_domain_suffixes: Vec::new(),
+            blocked_domain_suffixes: Vec::new(),
             host_interface_ips: Vec::new(),
             max_concurrent_conns: 32,
             max_bytes_per_conn: None,
+            destination_log: None,
         }
+    }
+}
+
+fn record_egress_log(
+    policy: &EgressPolicyConfig,
+    sandbox_id: SandboxId,
+    host: &str,
+    port: u16,
+    decision: EgressDecision,
+) {
+    if let Some(sink) = &policy.destination_log
+        && let Ok(mut guard) = sink.lock()
+    {
+        guard.push(EgressLogEntry {
+            sandbox_id,
+            host: host.to_string(),
+            port,
+            decision,
+        });
     }
 }
 
@@ -104,11 +147,27 @@ pub fn domain_allowed(host: &str, allowed_suffixes: &[String]) -> bool {
     if allowed_suffixes.is_empty() {
         return true;
     }
+    matches_any_suffix(host, allowed_suffixes)
+}
+
+fn matches_any_suffix(host: &str, suffixes: &[String]) -> bool {
     let host_lc = host.trim_end_matches('.').to_ascii_lowercase();
-    allowed_suffixes.iter().any(|suf| {
+    suffixes.iter().any(|suf| {
         let s = suf.trim_start_matches('.').to_ascii_lowercase();
-        host_lc == s || host_lc.ends_with(&format!(".{s}"))
+        !s.is_empty() && (host_lc == s || host_lc.ends_with(&format!(".{s}")))
     })
+}
+
+#[must_use]
+pub fn domain_permitted(
+    host: &str,
+    allowed_suffixes: &[String],
+    blocked_suffixes: &[String],
+) -> bool {
+    if matches_any_suffix(host, blocked_suffixes) {
+        return false;
+    }
+    domain_allowed(host, allowed_suffixes)
 }
 
 /// TLS 1.3 minimum client configuration for any session terminated by the proxy.
@@ -330,6 +389,9 @@ async fn handle_client(
                 }
             }
             upstream.write_all(b"\r\n").await?;
+            if !forward_checked_http_response(&mut client, &mut upstream, policy, resolver).await {
+                return Ok(());
+            }
             relay_with_cap(&mut client, &mut upstream, policy.max_bytes_per_conn).await;
         }
         Err(err) => {
@@ -367,13 +429,42 @@ async fn relay_with_cap(a: &mut TcpStream, b: &mut TcpStream, max_bytes: Option<
     }
 }
 
-async fn connect_validated(
-    sandbox_id: SandboxId,
-    host: &str,
-    port: u16,
+/// Validates that an HTTP redirect `Location` URL does not target a denied IP or blocked suffix.
+pub async fn validate_redirect_url(
+    location: &str,
     policy: &EgressPolicyConfig,
     resolver: &dyn DnsResolver,
-) -> Result<TcpStream, EgressError> {
+) -> Result<(), EgressError> {
+    let trimmed = location.trim();
+    let Some(rest) = trimmed
+        .strip_prefix("http://")
+        .or_else(|| trimmed.strip_prefix("https://"))
+    else {
+        // Relative redirects stay on the already-validated origin; reject unsafe schemes.
+        if trimmed.contains("://") {
+            return Err(EgressError::Denied(format!(
+                "unsupported redirect scheme: {trimmed}"
+            )));
+        }
+        return Ok(());
+    };
+    let authority = rest.split(['/', '?', '#']).next().unwrap_or("");
+    let default_port = if trimmed.starts_with("https://") {
+        443
+    } else {
+        80
+    };
+    let (host, _) = parse_host_port(authority, default_port)
+        .ok_or_else(|| EgressError::Denied("malformed redirect URL".into()))?;
+    validate_target_ips(&host, policy, resolver).await?;
+    Ok(())
+}
+
+async fn validate_target_ips(
+    host: &str,
+    policy: &EgressPolicyConfig,
+    resolver: &dyn DnsResolver,
+) -> Result<Vec<IpAddr>, EgressError> {
     let trimmed_host = host.trim_matches(|c| c == '[' || c == ']');
 
     if let Ok(ip) = trimmed_host.parse::<IpAddr>() {
@@ -383,55 +474,159 @@ async fn connect_validated(
             ));
         }
         if is_denied_ip(ip, &policy.host_interface_ips) {
-            tracing::info!(%sandbox_id, qname = %trimmed_host, result_class = "denied_ip", "egress lookup");
             return Err(EgressError::Denied(ip.to_string()));
         }
-        tracing::info!(%sandbox_id, qname = %trimmed_host, result_class = "allowed_ip", "egress lookup");
-        return Ok(TcpStream::connect(SocketAddr::new(ip, port)).await?);
+        return Ok(vec![ip]);
     }
 
-    if !domain_allowed(trimmed_host, &policy.allowed_domain_suffixes) {
-        tracing::info!(%sandbox_id, qname = %trimmed_host, result_class = "denied_allowlist", "egress lookup");
+    if !domain_permitted(
+        trimmed_host,
+        &policy.allowed_domain_suffixes,
+        &policy.blocked_domain_suffixes,
+    ) {
         return Err(EgressError::Denied(format!(
-            "domain {trimmed_host} not in allowlist"
+            "domain {trimmed_host} denied by allow/block policy"
         )));
     }
 
-    // Initial DNS lookup + check
     let initial_ips = resolver.resolve(trimmed_host).await?;
     for ip in &initial_ips {
         if is_denied_ip(*ip, &policy.host_interface_ips) {
-            tracing::info!(%sandbox_id, qname = %trimmed_host, result_class = "denied_resolved_ip", "egress lookup");
             return Err(EgressError::Denied(format!(
                 "resolved denied ip {ip} for {trimmed_host}"
             )));
         }
     }
 
-    // Connect-time re-resolution & re-validation to defeat DNS rebinding (TOCTOU).
     let connect_ips = resolver.resolve(trimmed_host).await?;
-    let mut chosen = None;
-    for ip in connect_ips {
-        if is_denied_ip(ip, &policy.host_interface_ips) {
-            tracing::info!(%sandbox_id, qname = %trimmed_host, result_class = "denied_rebind", "egress lookup");
+    // Every address must pass: one denied address in the answer refuses the whole name, so
+    // a name cannot mix a public address with a private one and hope to be picked.
+    for ip in &connect_ips {
+        if is_denied_ip(*ip, &policy.host_interface_ips) {
             return Err(EgressError::Denied(format!(
                 "dns rebinding detected for {trimmed_host}: {ip}"
             )));
         }
-        if chosen.is_none() {
-            chosen = Some(ip);
-        }
     }
-
-    let ip = chosen.ok_or_else(|| EgressError::Dns {
-        host: trimmed_host.to_string(),
-        reason: "empty connect IP list".into(),
-    })?;
-    tracing::info!(%sandbox_id, qname = %trimmed_host, result_class = "allowed", "egress lookup");
-    Ok(TcpStream::connect(SocketAddr::new(ip, port)).await?)
+    if connect_ips.is_empty() {
+        return Err(EgressError::Dns {
+            host: trimmed_host.to_string(),
+            reason: "empty connect IP list".into(),
+        });
+    }
+    Ok(connect_ips)
 }
 
-fn parse_host_port(target: &str, default_port: u16) -> Option<(String, u16)> {
+/// How long one address gets before the next is tried.
+const CONNECT_ATTEMPT_TIMEOUT: std::time::Duration = std::time::Duration::from_secs(8);
+
+async fn forward_checked_http_response(
+    client: &mut TcpStream,
+    upstream: &mut TcpStream,
+    policy: &EgressPolicyConfig,
+    resolver: &dyn DnsResolver,
+) -> bool {
+    let mut up_reader = BufReader::new(upstream);
+    let mut head_bytes = Vec::new();
+    let mut status_line = String::new();
+    if up_reader.read_line(&mut status_line).await.unwrap_or(0) == 0 {
+        return false;
+    }
+    head_bytes.extend_from_slice(status_line.as_bytes());
+    let is_redirect = status_line
+        .split_whitespace()
+        .nth(1)
+        .is_some_and(|c| matches!(c, "301" | "302" | "303" | "307" | "308"));
+    let mut location_hdr: Option<String> = None;
+    loop {
+        let mut line = String::new();
+        let n = up_reader.read_line(&mut line).await.unwrap_or(0);
+        head_bytes.extend_from_slice(line.as_bytes());
+        if n == 0 || line == "\r\n" || line == "\n" {
+            break;
+        }
+        if is_redirect && line.len() > 9 && line[..9].eq_ignore_ascii_case("location:") {
+            location_hdr = Some(line[9..].trim().to_string());
+        }
+    }
+    if is_redirect
+        && let Some(ref loc) = location_hdr
+        && validate_redirect_url(loc, policy, resolver).await.is_err()
+    {
+        let _ = client
+            .write_all(b"HTTP/1.1 403 Forbidden\r\nContent-Length: 0\r\n\r\n")
+            .await;
+        return false;
+    }
+    let _ = client.write_all(&head_bytes).await;
+    true
+}
+
+pub async fn connect_validated(
+    sandbox_id: SandboxId,
+    host: &str,
+    port: u16,
+    policy: &EgressPolicyConfig,
+    resolver: &dyn DnsResolver,
+) -> Result<TcpStream, EgressError> {
+    let ips = match validate_target_ips(host, policy, resolver).await {
+        Ok(ips) => ips,
+        Err(err) => {
+            tracing::info!(%sandbox_id, qname = %host, result_class = "denied", "egress lookup");
+            record_egress_log(policy, sandbox_id, host, port, EgressDecision::Denied);
+            return Err(err);
+        }
+    };
+
+    // IPv4 first: a host without an IPv6 route would otherwise stall on an unreachable AAAA
+    // record. Each address was already validated; this only orders and bounds the attempts.
+    let mut ordered = ips;
+    ordered.sort_by_key(|ip| ip.is_ipv6());
+    let mut last_err: Option<EgressError> = None;
+    let mut connected = None;
+    for ip in ordered {
+        match tokio::time::timeout(
+            CONNECT_ATTEMPT_TIMEOUT,
+            TcpStream::connect(SocketAddr::new(ip, port)),
+        )
+        .await
+        {
+            Ok(Ok(stream)) => {
+                connected = Some(stream);
+                break;
+            }
+            Ok(Err(e)) => last_err = Some(e.into()),
+            Err(_) => {
+                last_err = Some(EgressError::Io(std::io::Error::new(
+                    std::io::ErrorKind::TimedOut,
+                    format!("connect to {ip}:{port} timed out"),
+                )));
+            }
+        }
+    }
+    let Some(stream) = connected else {
+        record_egress_log(policy, sandbox_id, host, port, EgressDecision::Failed);
+        return Err(last_err.unwrap_or_else(|| EgressError::Dns {
+            host: host.to_string(),
+            reason: "no address to connect to".into(),
+        }));
+    };
+    // Verify connected peer address to close any kernel/socket-level rebinding race.
+    if let Ok(peer) = stream.peer_addr()
+        && is_denied_ip(peer.ip(), &policy.host_interface_ips)
+    {
+        record_egress_log(policy, sandbox_id, host, port, EgressDecision::Denied);
+        return Err(EgressError::Denied(format!(
+            "connected peer {} is in denied range",
+            peer.ip()
+        )));
+    }
+    tracing::info!(%sandbox_id, qname = %host, result_class = "allowed", "egress lookup");
+    record_egress_log(policy, sandbox_id, host, port, EgressDecision::Allowed);
+    Ok(stream)
+}
+
+pub fn parse_host_port(target: &str, default_port: u16) -> Option<(String, u16)> {
     if let Some(rest) = target.strip_prefix('[') {
         let (host, after) = rest.split_once(']')?;
         let port = if let Some(p) = after.strip_prefix(':') {
@@ -449,7 +644,7 @@ fn parse_host_port(target: &str, default_port: u16) -> Option<(String, u16)> {
     Some((target.to_string(), default_port))
 }
 
-fn parse_http_proxy_url(url: &str) -> Option<(String, u16, String)> {
+pub fn parse_http_proxy_url(url: &str) -> Option<(String, u16, String)> {
     let rest = url.strip_prefix("http://")?;
     let (authority, path) = match rest.find('/') {
         Some(idx) => (&rest[..idx], &rest[idx..]),
@@ -461,6 +656,33 @@ fn parse_http_proxy_url(url: &str) -> Option<(String, u16, String)> {
 
 #[cfg(test)]
 mod tests {
+    /// Default-open contract: with no allow rules every public site is reachable and a block
+    /// rule closes only that site and its subdomains. Private ranges, loopback and cloud
+    /// metadata stay refused regardless of the rules.
+    #[test]
+    fn no_allow_rules_means_open_with_a_block_list() {
+        let none: Vec<String> = Vec::new();
+        let blocked = vec!["evil.com".to_string()];
+        assert!(domain_permitted("example.org", &none, &blocked));
+        assert!(domain_permitted("www.google.com", &none, &blocked));
+        assert!(!domain_permitted("evil.com", &none, &blocked));
+        assert!(!domain_permitted("cdn.evil.com", &none, &blocked));
+        assert!(domain_permitted("notevil.com", &none, &blocked));
+
+        for ip in [
+            "10.0.0.1",
+            "192.168.1.1",
+            "127.0.0.1",
+            "169.254.169.254",
+            "::1",
+        ] {
+            assert!(
+                is_denied_ip(ip.parse().unwrap(), &[]),
+                "{ip} must stay denied"
+            );
+        }
+    }
+
     use super::*;
     use std::net::{Ipv4Addr, Ipv6Addr};
     use tokio::io::{AsyncReadExt, AsyncWriteExt};

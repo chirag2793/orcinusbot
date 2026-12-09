@@ -35,6 +35,8 @@ async fn run() -> Result<(), Box<dyn std::error::Error>> {
     let db_path = PathBuf::from(
         std::env::var("ORCINUS_DB_PATH").unwrap_or_else(|_| "./orcinus-local.db".to_string()),
     );
+    let credentials_file = db_path.with_extension("credentials.json");
+    let model_file = db_path.with_extension("model.json");
     let salt_path = db_path.with_extension("salt");
     let db_salt_path = salt_path.clone();
     let tombstone_file = db_path.with_extension("tombstones.json");
@@ -78,10 +80,17 @@ async fn run() -> Result<(), Box<dyn std::error::Error>> {
     let mut keys = orcinus_agent::runtime::local_keys(vault_kek)?;
     keys.tombstone_file = Some(tombstone_file);
     keys.sandbox_dir = Some(sandbox_dir);
+    keys.credentials_file = Some(credentials_file);
+    keys.model_file = Some(model_file);
     let app = orcinus_agent::build_runtime_router(store, Edition::Local, keys).await?;
     tracing::info!(%addr, sandbox = orcinus_sandbox::CORE_CRATE, "server-local listening");
     let listener = tokio::net::TcpListener::bind(addr).await?;
-    axum::serve(listener, app).await?;
+    // The peer address is how the starting password is limited to this computer.
+    axum::serve(
+        listener,
+        app.into_make_service_with_connect_info::<SocketAddr>(),
+    )
+    .await?;
     Ok(())
 }
 

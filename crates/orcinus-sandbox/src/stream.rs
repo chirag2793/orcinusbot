@@ -37,6 +37,7 @@ pub enum StreamClientMessage {
     Ping,
     Pointer { x: u32, y: u32, button: u8 },
     Key { key: String, pressed: bool },
+    Scroll { dx: i32, dy: i32 },
     TerminalInput { session_id: Uuid, data: Vec<u8> },
     Close,
 }
@@ -46,6 +47,7 @@ pub enum StreamClientMessage {
 pub enum StreamServerMessage {
     Pong,
     ScreenPng { png: Vec<u8> },
+    StatusLine { text: String },
     TerminalOutput { session_id: Uuid, data: Vec<u8> },
     Error { message: String },
 }
@@ -130,6 +132,7 @@ impl StreamGateway {
             msg,
             StreamClientMessage::Pointer { .. }
                 | StreamClientMessage::Key { .. }
+                | StreamClientMessage::Scroll { .. }
                 | StreamClientMessage::TerminalInput { .. }
         );
         if !is_input {
@@ -152,5 +155,121 @@ impl StreamGateway {
                 }
             }
         }
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use std::sync::atomic::{AtomicBool, Ordering};
+
+    use super::*;
+
+    struct StubAuthorizer {
+        active: AtomicBool,
+    }
+
+    #[async_trait]
+    impl LeaseAuthorizer for StubAuthorizer {
+        async fn is_holder_active(
+            &self,
+            _sandbox_id: SandboxId,
+            _lease_id: Uuid,
+            _subject_id: SubjectId,
+        ) -> bool {
+            self.active.load(Ordering::SeqCst)
+        }
+    }
+
+    #[tokio::test]
+    async fn gateway_gates_pointer_key_scroll_and_terminal_behind_active_lease() {
+        let auth = Arc::new(StubAuthorizer {
+            active: AtomicBool::new(false),
+        });
+        let gw = StreamGateway::new(Arc::clone(&auth) as Arc<dyn LeaseAuthorizer>);
+        let sbx = SandboxId::new();
+        let subj = SubjectId::new();
+        let lease_id = Uuid::new_v4();
+
+        // Ping and Close always allowed even in ViewOnly.
+        assert!(
+            gw.authorize_input(sbx, &StreamMode::ViewOnly, &StreamClientMessage::Ping)
+                .await
+                .is_ok()
+        );
+        assert!(
+            gw.authorize_input(sbx, &StreamMode::ViewOnly, &StreamClientMessage::Close)
+                .await
+                .is_ok()
+        );
+
+        let inputs = [
+            StreamClientMessage::Pointer {
+                x: 1,
+                y: 2,
+                button: 1,
+            },
+            StreamClientMessage::Key {
+                key: "a".into(),
+                pressed: true,
+            },
+            StreamClientMessage::Scroll { dx: 0, dy: 120 },
+            StreamClientMessage::TerminalInput {
+                session_id: Uuid::new_v4(),
+                data: b"ls\n".to_vec(),
+            },
+        ];
+
+        for msg in &inputs {
+            assert_eq!(
+                gw.authorize_input(sbx, &StreamMode::ViewOnly, msg).await,
+                Err(StreamError::ControlLeaseRequired)
+            );
+            assert_eq!(
+                gw.authorize_input(
+                    sbx,
+                    &StreamMode::Control {
+                        lease_id,
+                        holder_subject: subj,
+                    },
+                    msg
+                )
+                .await,
+                Err(StreamError::ControlLeaseRequired)
+            );
+        }
+
+        auth.active.store(true, Ordering::SeqCst);
+        for msg in &inputs {
+            assert!(
+                gw.authorize_input(
+                    sbx,
+                    &StreamMode::Control {
+                        lease_id,
+                        holder_subject: subj,
+                    },
+                    msg
+                )
+                .await
+                .is_ok()
+            );
+        }
+    }
+
+    #[test]
+    fn stream_messages_roundtrip_scroll_and_status_line() {
+        let scroll = StreamClientMessage::Scroll { dx: -5, dy: 40 };
+        let enc = serde_json::to_string(&scroll).unwrap();
+        assert_eq!(
+            serde_json::from_str::<StreamClientMessage>(&enc).unwrap(),
+            scroll
+        );
+        let status = StreamServerMessage::StatusLine {
+            text: "Paused".into(),
+        };
+        let enc_s = serde_json::to_string(&status).unwrap();
+        assert_eq!(
+            serde_json::from_str::<StreamServerMessage>(&enc_s).unwrap(),
+            status
+        );
     }
 }

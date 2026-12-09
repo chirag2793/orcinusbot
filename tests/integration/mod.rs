@@ -1,7 +1,10 @@
+mod bot_computer_013;
+mod browser_live_013;
 mod budget_and_limits;
 mod budget_concurrency;
 mod desktop_policy_lock_007;
 mod gdpr;
+mod local_browser_016;
 mod packaging_006;
 mod s1_agent_exit;
 mod s1_exit;

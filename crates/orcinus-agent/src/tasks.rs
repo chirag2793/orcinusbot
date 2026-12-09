@@ -11,9 +11,11 @@ use axum::extract::{Path, State};
 use axum::routing::get;
 use axum::{Json, Router};
 use chrono::{DateTime, Utc};
+use orcinus_approvals::policy::RiskClass;
 use orcinus_llm::{ToolCall, ToolDefinition};
 use orcinus_store::{
-    BackgroundTaskRecord, MessageRole, OrgScope, RunRecord, RunState, SessionRecord,
+    BackgroundTaskRecord, BotRecord, BotState, MessageRole, OrgScope, RunRecord, RunState,
+    SessionRecord,
 };
 use serde::Serialize;
 use serde_json::{Value, json};
@@ -33,10 +35,92 @@ pub(crate) const START_TASK_TOOL: &str = "start_background_task";
 pub(crate) const STARTED: &str = "Started in the background. The result will be posted in this \
                                   conversation when it finishes.";
 pub(crate) const TOO_MANY: &str = "Not started: three background tasks are already running in \
-                                   this conversation.";
+                                   this conversation and the waiting list is full.";
+pub(crate) const QUEUED: &str = "Queued. It will start as soon as a slot or that bot is free, and \
+                                 the result will be posted in this conversation.";
 pub(crate) const BAD_REQUEST: &str = "Not started: give a short `title` and `instructions` of at \
                                       most 8000 characters.";
+pub(crate) const LIST_BOTS_TOOL: &str = "list_bots";
+pub(crate) const CREATE_BOT_TOOL: &str = "create_bot";
+pub(crate) const DELEGATE_TOOL: &str = "delegate_to_bot";
+pub(crate) const MESSAGE_TOOL: &str = "message_bot";
+/// Replies from other bots that may start a turn here in a row, before a person has to step in.
+const MAX_AUTO_TURNS: usize = 3;
+/// Opens a message that was not typed by a person but is a bot's reply arriving.
+pub(crate) const AUTO_TURN_MARKER: &str = "[Automatic: reply from ";
+/// Most bots one organisation may hold before a bot is refused more.
+const MAX_BOTS: usize = 30;
+const MAX_BOT_NAME_CHARS: usize = 80;
+const MAX_BOT_PROMPT_CHARS: usize = 8_000;
+/// How much of a bot's prompt `list_bots` shows, so the manager can tell what each one is for.
+const ROLE_SNIPPET_CHARS: usize = 140;
+
+/// Risk class of the tools this module adds. Starting work and looking at bots are reads: what a
+/// delegated bot then does is judged by its own policy. Making a new bot lasts, so it asks first.
+pub(crate) fn tool_risk(name: &str) -> Option<RiskClass> {
+    match name {
+        START_TASK_TOOL | LIST_BOTS_TOOL | DELEGATE_TOOL | MESSAGE_TOOL => Some(RiskClass::Read),
+        CREATE_BOT_TOOL => Some(RiskClass::ExternalWrite),
+        _ => None,
+    }
+}
+
+/// Like [`tool_risk`], but looks at the arguments: lending this bot's computer to another bot
+/// gives it this bot's files and signed-in sites, so that asks first.
+pub(crate) fn tool_risk_for(name: &str, args: &Value) -> Option<RiskClass> {
+    if matches!(name, DELEGATE_TOOL | MESSAGE_TOOL) && wants_shared_computer(args) {
+        return Some(RiskClass::ExternalWrite);
+    }
+    tool_risk(name)
+}
+
+fn wants_shared_computer(args: &Value) -> bool {
+    args.get("share_computer").and_then(Value::as_bool) == Some(true)
+}
+
+/// Ends the title of a task session that works on its parent's computer.
+const SHARED_TITLE_SUFFIX: &str = " [shared computer]";
+
+/// The bot whose computer a task should work on, when its parent lent it: the parent
+/// conversation's bot. `None` for a task on its own computer, and for anything else.
+pub(crate) async fn shared_computer_owner(
+    scope: &dyn OrgScope,
+    run_id: Uuid,
+) -> Result<Option<Uuid>, AgentError> {
+    let Some(task) = scope.background_tasks().get(run_id).await? else {
+        return Ok(None);
+    };
+    let Some(session) = scope.sessions().get(task.task_session_id).await? else {
+        return Ok(None);
+    };
+    if !session
+        .title
+        .as_deref()
+        .is_some_and(|t| t.ends_with(SHARED_TITLE_SUFFIX))
+    {
+        return Ok(None);
+    }
+    Ok(scope
+        .sessions()
+        .get(task.parent_session_id)
+        .await?
+        .map(|p| p.bot_id))
+}
+
 const MAX_ACTIVE: usize = 3;
+/// How many handoffs may wait for a free slot, per conversation.
+const MAX_QUEUED: usize = 5;
+/// A waiting handoff holds its lease this long, which stops the recovery loop from starting it
+/// early. It is also how long it may wait before recovery would start it anyway.
+const QUEUE_LEASE_SECS: i64 = 86_400;
+
+/// True for a run that was accepted but is waiting for a free slot.
+fn is_waiting(run: &RunRecord) -> bool {
+    run.state == RunState::Queued
+        && run
+            .claim_expires_at
+            .is_some_and(|t| t > Utc::now() + chrono::Duration::seconds(RUN_LEASE_SECS * 2))
+}
 const MAX_TITLE_CHARS: usize = 120;
 const MAX_INSTRUCTION_CHARS: usize = 8_000;
 /// A task has no one to prompt it onwards, so it gets more steps than a chat reply.
@@ -51,6 +135,118 @@ pub(crate) struct TaskTools {
     pub session: SessionRecord,
     pub run_id: Uuid,
     pub model: String,
+    /// The request was typed by a person (an `@mention`), not written by a model that may have
+    /// read untrusted content, so only the conversation's own taint carries over.
+    pub from_person: bool,
+}
+
+/// No tools of its own: used where only the task launcher is needed.
+struct NoTools;
+
+#[async_trait]
+impl ToolExecutor for NoTools {
+    fn definitions(&self) -> Vec<ToolDefinition> {
+        Vec::new()
+    }
+    fn is_idempotent(&self, _tool_name: &str) -> bool {
+        true
+    }
+    async fn execute(&self, call: &ToolCall, _key: &str) -> Result<ToolOutput, AgentError> {
+        Err(AgentError::ToolFailed(format!("no tool `{}`", call.name)))
+    }
+}
+
+/// A bot named at the start of a message, and what was said to it. The longest matching name
+/// wins, so "@Research Bot hi" reaches "Research Bot" even if a bot called "Research" exists.
+pub(crate) fn match_mention<'a>(
+    bots: &'a [BotRecord],
+    own_bot: Uuid,
+    text: &str,
+) -> Option<(&'a BotRecord, String)> {
+    let rest = text.trim_start().strip_prefix('@')?;
+    let mut best: Option<(&BotRecord, usize)> = None;
+    for bot in bots.iter().filter(|b| b.id != own_bot) {
+        let name = bot.name.trim();
+        if name.is_empty() || rest.chars().count() < name.chars().count() {
+            continue;
+        }
+        let head: String = rest.chars().take(name.chars().count()).collect();
+        if !head.eq_ignore_ascii_case(name) {
+            continue;
+        }
+        let after = &rest[head.len()..];
+        // The name must end there: whitespace, punctuation or the end of the message.
+        if after
+            .chars()
+            .next()
+            .is_some_and(|c| c.is_alphanumeric() || c == '_')
+        {
+            continue;
+        }
+        if best.is_none_or(|(_, len)| head.len() > len) {
+            best = Some((bot, head.len()));
+        }
+    }
+    let (bot, len) = best?;
+    let said = rest[len..]
+        .trim_start_matches(|c: char| c.is_whitespace() || c == ':' || c == ',')
+        .trim();
+    (!said.is_empty()).then(|| (bot, said.to_string()))
+}
+
+/// Sends a person's `@mention` straight to the bot it names, in a standing conversation with it.
+/// The reply is posted in `session`. Returns the task run, or `None` when the message is not a
+/// mention or the bot could not take it now, in which case the conversation's own bot answers.
+pub(crate) async fn route_mention(
+    state: &ApiState,
+    gov: &Arc<GovernanceHandles>,
+    principal: &AuthPrincipal,
+    session: &SessionRecord,
+    message_id: Uuid,
+    text: &str,
+    model: &str,
+) -> Result<Option<Uuid>, AgentError> {
+    if !text.trim_start().starts_with('@') {
+        return Ok(None);
+    }
+    let scope = state.store.scope(principal.org_id).await?;
+    let bots: Vec<BotRecord> = scope
+        .bots()
+        .list(false)
+        .await?
+        .into_iter()
+        .filter(|b| b.state == BotState::Active)
+        .collect();
+    let Some((target, said)) = match_mention(&bots, session.bot_id, text) else {
+        return Ok(None);
+    };
+    let launcher = TaskTools {
+        inner: Arc::new(NoTools),
+        state: state.clone(),
+        gov: Arc::clone(gov),
+        principal: principal.clone(),
+        session: session.clone(),
+        run_id: message_id,
+        model: model.to_string(),
+        from_person: true,
+    };
+    let title = format!("{}: {}", target.name, one_line(&said, 60));
+    let out = launcher
+        .launch(
+            &format!("mention:{message_id}"),
+            &title,
+            &said,
+            target.id,
+            bot_model(target).unwrap_or_else(|| model.to_string()),
+            true,
+            false,
+        )
+        .await?;
+    Ok(out
+        .raw_json
+        .get("task_run_id")
+        .and_then(Value::as_str)
+        .and_then(|id| Uuid::parse_str(id).ok()))
 }
 
 fn fixed(summary: &str, raw_json: Value) -> ToolOutput {
@@ -90,6 +286,31 @@ impl TaskTools {
             return Ok(fixed(BAD_REQUEST, json!({})));
         }
 
+        self.launch(
+            key,
+            &title,
+            instructions,
+            self.session.bot_id,
+            self.model.clone(),
+            false,
+            false,
+        )
+        .await
+    }
+
+    /// Starts `instructions` as a task run by `bot_id`, which may be another bot. The task is
+    /// an ordinary run of that bot, so its own tools, sandbox and policy apply to it.
+    async fn launch(
+        &self,
+        key: &str,
+        title: &str,
+        instructions: &str,
+        bot_id: Uuid,
+        model: String,
+        thread: bool,
+        shared: bool,
+    ) -> Result<ToolOutput, AgentError> {
+        let title = title.to_string();
         let scope = self.state.store.scope(self.principal.org_id).await?;
         // Derived from the step, so repeating an interrupted step finds the same task.
         let run_id = derived_id(b"orcinus-task-run", &[key.as_bytes()]);
@@ -97,6 +318,8 @@ impl TaskTools {
             return Ok(fixed(STARTED, json!({ "task_run_id": run_id })));
         }
         let mut active = 0;
+        let mut waiting = 0;
+        let mut partner_busy = false;
         for task in scope
             .background_tasks()
             .list_by_parent(self.session.id)
@@ -105,26 +328,54 @@ impl TaskTools {
             if let Some(run) = scope.runs().get(task.run_id).await?
                 && !receipts::is_finished(run.state)
             {
-                active += 1;
+                if is_waiting(&run) {
+                    waiting += 1;
+                } else {
+                    active += 1;
+                }
+                // One message at a time per bot, so the replies stay in order.
+                if thread && thread_partner_id(scope.as_ref(), &task).await? == Some(bot_id) {
+                    partner_busy = true;
+                }
             }
         }
-        if active >= MAX_ACTIVE {
+        let queue = active >= MAX_ACTIVE || partner_busy;
+        if queue && waiting >= MAX_QUEUED {
             return Ok(fixed(TOO_MANY, json!({})));
         }
 
         // The instructions were written by a model that may have read untrusted content.
-        let tainted = run_context::conversation_tainted(scope.as_ref(), self.run_id).await?;
-        let session_id = derived_id(b"orcinus-task-session", &[key.as_bytes()]);
+        let tainted = if self.from_person {
+            run_context::session_tainted(scope.as_ref(), self.session.id).await?
+        } else {
+            run_context::conversation_tainted(scope.as_ref(), self.run_id).await?
+        };
         let now = Utc::now();
+        let session_id = derived_id(b"orcinus-task-session", &[key.as_bytes()]);
+        let seeded = if thread {
+            thread_instructions(scope.as_ref(), self.session.id, bot_id, instructions).await?
+        } else {
+            instructions.to_string()
+        };
+        let mut session_title = if thread {
+            format!("{THREAD_TITLE_PREFIX}{title}")
+        } else if bot_id != self.session.bot_id {
+            format!("{DELEGATED_TITLE_PREFIX}{title}")
+        } else {
+            title.clone()
+        };
+        if shared {
+            session_title.push_str(SHARED_TITLE_SUFFIX);
+        }
         if scope.sessions().get(session_id).await?.is_none() {
             scope
                 .sessions()
                 .create(SessionRecord {
                     id: session_id,
                     org_id: self.principal.org_id,
-                    bot_id: self.session.bot_id,
+                    bot_id,
                     subject_id: self.session.subject_id,
-                    title: Some(title.clone()),
+                    title: Some(session_title),
                     created_at: now,
                 })
                 .await?;
@@ -134,7 +385,7 @@ impl TaskTools {
                     session_id,
                     self.session.subject_id,
                     MessageRole::User,
-                    scope.seal_interim(instructions.as_bytes())?,
+                    scope.seal_interim(seeded.as_bytes())?,
                     "interim-v1",
                     tainted,
                 )
@@ -146,12 +397,20 @@ impl TaskTools {
                 id: run_id,
                 org_id: self.principal.org_id,
                 session_id,
-                bot_id: self.session.bot_id,
+                bot_id,
                 state: RunState::Queued,
                 claimed_by: Some(self.gov.worker_id.clone()),
-                claim_expires_at: Some(now + chrono::Duration::seconds(RUN_LEASE_SECS)),
+                claim_expires_at: Some(
+                    now + chrono::Duration::seconds(if queue {
+                        QUEUE_LEASE_SECS
+                    } else {
+                        RUN_LEASE_SECS
+                    }),
+                ),
                 tainted,
-                created_at: now,
+                // After the seeded message above, which the store stamps itself, so the run's
+                // reply is listed below the instructions it answers.
+                created_at: Utc::now(),
                 finished_at: None,
             })
             .await?;
@@ -177,16 +436,372 @@ impl TaskTools {
         .await
         .map_err(|_| AgentError::ToolFailed("could not record the task".into()))?;
 
+        if queue {
+            // Remembered so the run can be started later without asking the model again.
+            self.gov.run_models.lock().await.insert(run_id, model);
+            return Ok(fixed(QUEUED, json!({ "task_run_id": run_id })));
+        }
         spawn_run_boxed(
             self.state.clone(),
             Arc::clone(&self.gov),
             self.principal.clone(),
             session_id,
             run_id,
-            self.model.clone(),
+            model,
         )
         .await;
         Ok(fixed(STARTED, json!({ "task_run_id": run_id })))
+    }
+}
+
+/// Marks a task's session as one message in a conversation with another bot.
+pub(crate) const THREAD_TITLE_PREFIX: &str = "Thread: ";
+/// Starts the session title of work one bot handed to another, so it is listed under the bot
+/// that did it instead of being hidden like a bot's own background task.
+pub(crate) const DELEGATED_TITLE_PREFIX: &str = "Delegated: ";
+/// How many earlier exchanges with a bot are replayed to it, and how much of each.
+const THREAD_HISTORY_EXCHANGES: usize = 6;
+const THREAD_HISTORY_CHARS: usize = 1_500;
+
+async fn thread_partner_id(
+    scope: &dyn OrgScope,
+    task: &BackgroundTaskRecord,
+) -> Result<Option<Uuid>, AgentError> {
+    Ok(scope
+        .sessions()
+        .get(task.task_session_id)
+        .await?
+        .filter(|s| {
+            s.title
+                .as_deref()
+                .is_some_and(|t| t.starts_with(THREAD_TITLE_PREFIX))
+        })
+        .map(|s| s.bot_id))
+}
+
+/// What a bot is told when it is messaged: the recent exchanges between it and this
+/// conversation, then the new message. Each message runs as its own task, so the history is
+/// carried here instead of in a shared session.
+async fn thread_instructions(
+    scope: &dyn OrgScope,
+    parent_session: Uuid,
+    bot_id: Uuid,
+    message: &str,
+) -> Result<String, AgentError> {
+    let mut tasks = scope
+        .background_tasks()
+        .list_by_parent(parent_session)
+        .await?;
+    tasks.sort_by_key(|t| t.created_at);
+    let mut exchanges = Vec::new();
+    for task in tasks {
+        if thread_partner_id(scope, &task).await? != Some(bot_id) {
+            continue;
+        }
+        let Some(run) = scope.runs().get(task.run_id).await? else {
+            continue;
+        };
+        if run.state != RunState::Completed {
+            continue;
+        }
+        let asked = scope
+            .messages()
+            .list_paginated(task.task_session_id, 0, 1)
+            .await?;
+        let Some(first) = asked.first() else { continue };
+        let asked = unseal_text(scope, &first.content_enc)?;
+        let said = final_reply(scope, task.task_session_id).await?;
+        exchanges.push((asked, said));
+    }
+    let skip = exchanges.len().saturating_sub(THREAD_HISTORY_EXCHANGES);
+    let mut out = String::new();
+    if exchanges.len() > skip {
+        out.push_str("Your conversation with them so far:\n");
+        for (asked, said) in &exchanges[skip..] {
+            // Earlier messages were already seeded with their own history; keep only the new part.
+            let asked = asked
+                .rsplit("\n\nTheir new message:\n")
+                .next()
+                .unwrap_or(asked);
+            let clip = |t: &str| t.chars().take(THREAD_HISTORY_CHARS).collect::<String>();
+            out.push_str(&format!("They: {}\nYou: {}\n", clip(asked), clip(said)));
+        }
+        out.push_str("\nTheir new message:\n");
+    }
+    out.push_str(message);
+    Ok(out)
+}
+
+/// The bot a model means by `which`: an id, or a name matched without regard to case.
+fn resolve_bot<'a>(bots: &'a [BotRecord], which: &str) -> Result<&'a BotRecord, String> {
+    let which = which.trim();
+    if let Ok(id) = Uuid::parse_str(which)
+        && let Some(bot) = bots.iter().find(|b| b.id == id)
+    {
+        return Ok(bot);
+    }
+    let mut named = bots.iter().filter(|b| b.name.eq_ignore_ascii_case(which));
+    match (named.next(), named.next()) {
+        (Some(bot), None) => Ok(bot),
+        (Some(_), Some(_)) => Err(format!(
+            "More than one bot is called \"{which}\"; use its id from list_bots."
+        )),
+        _ => Err(format!(
+            "No bot called \"{which}\". Call list_bots to see the available bots."
+        )),
+    }
+}
+
+fn role_snippet(bot: &BotRecord) -> String {
+    one_line(
+        bot.config
+            .get("system_prompt")
+            .and_then(Value::as_str)
+            .unwrap_or(""),
+        ROLE_SNIPPET_CHARS,
+    )
+}
+
+fn bot_model(bot: &BotRecord) -> Option<String> {
+    bot.config
+        .get("model")
+        .and_then(Value::as_str)
+        .map(str::trim)
+        .filter(|m| !m.is_empty())
+        .map(str::to_string)
+}
+
+impl TaskTools {
+    async fn active_bots(&self) -> Result<Vec<BotRecord>, AgentError> {
+        let scope = self.state.store.scope(self.principal.org_id).await?;
+        Ok(scope
+            .bots()
+            .list(false)
+            .await?
+            .into_iter()
+            .filter(|b| b.state == BotState::Active)
+            .collect())
+    }
+
+    async fn list_bots(&self) -> Result<ToolOutput, AgentError> {
+        let bots = self.active_bots().await?;
+        let rows: Vec<Value> = bots
+            .iter()
+            .map(|b| {
+                json!({
+                    "id": b.id,
+                    "name": b.name,
+                    "model": bot_model(b),
+                    "role": role_snippet(b),
+                    "is_you": b.id == self.session.bot_id,
+                })
+            })
+            .collect();
+        let mut text = String::from("Bots in this workspace:\n");
+        for b in &bots {
+            let you = if b.id == self.session.bot_id {
+                " (you)"
+            } else {
+                ""
+            };
+            text.push_str(&format!(
+                "- {}{you} [{}]: {}\n",
+                b.name,
+                b.id,
+                role_snippet(b)
+            ));
+        }
+        Ok(fixed(&text, json!({ "bots": rows })))
+    }
+
+    async fn create_bot(&self, call: &ToolCall, key: &str) -> Result<ToolOutput, AgentError> {
+        let args = serde_json::from_str::<Value>(&call.arguments_json).unwrap_or(Value::Null);
+        let name = one_line(
+            args.get("name").and_then(Value::as_str).unwrap_or(""),
+            MAX_BOT_NAME_CHARS,
+        );
+        let prompt = args
+            .get("system_prompt")
+            .and_then(Value::as_str)
+            .unwrap_or("")
+            .trim();
+        if name.is_empty() || prompt.is_empty() || prompt.chars().count() > MAX_BOT_PROMPT_CHARS {
+            return Ok(fixed(
+                "Not created: give a short `name` and a `system_prompt` of at most 8000 characters.",
+                json!({}),
+            ));
+        }
+        let scope = self.state.store.scope(self.principal.org_id).await?;
+        // Derived from the step, so repeating an interrupted step finds the same bot.
+        let bot_id = derived_id(b"orcinus-fleet-bot", &[key.as_bytes()]);
+        if scope.bots().get(bot_id).await?.is_some() {
+            return Ok(fixed(
+                &format!("Created bot \"{name}\" [{bot_id}]."),
+                json!({ "bot_id": bot_id }),
+            ));
+        }
+        let existing = self.active_bots().await?;
+        if existing.len() >= MAX_BOTS {
+            return Ok(fixed(
+                "Not created: this workspace already has the most bots it allows.",
+                json!({}),
+            ));
+        }
+        if existing.iter().any(|b| b.name.eq_ignore_ascii_case(&name)) {
+            return Ok(fixed(
+                &format!(
+                    "Not created: a bot called \"{name}\" already exists; pick another name or delegate to it."
+                ),
+                json!({}),
+            ));
+        }
+        let mut config = json!({ "system_prompt": prompt });
+        let model = args
+            .get("model")
+            .and_then(Value::as_str)
+            .map(str::trim)
+            .filter(|m| !m.is_empty())
+            .map(str::to_string)
+            .unwrap_or_else(|| self.model.clone());
+        config["model"] = json!(model);
+        let now = Utc::now();
+        scope
+            .bots()
+            .upsert(BotRecord {
+                id: bot_id,
+                org_id: self.principal.org_id,
+                name: name.clone(),
+                owner_subject: self.principal.subject_id,
+                config,
+                state: BotState::Active,
+                created_at: now,
+                updated_at: now,
+            })
+            .await?;
+        append_audit(
+            scope.as_ref(),
+            &self.principal,
+            "bot.create",
+            &bot_id.to_string(),
+        )
+        .await
+        .map_err(|_| AgentError::ToolFailed("could not record the new bot".into()))?;
+        Ok(fixed(
+            &format!("Created bot \"{name}\" [{bot_id}]. Use delegate_to_bot to give it work."),
+            json!({ "bot_id": bot_id }),
+        ))
+    }
+
+    async fn delegate(&self, call: &ToolCall, key: &str) -> Result<ToolOutput, AgentError> {
+        let args = serde_json::from_str::<Value>(&call.arguments_json).unwrap_or(Value::Null);
+        let which = args.get("bot").and_then(Value::as_str).unwrap_or("");
+        let title = one_line(
+            args.get("title").and_then(Value::as_str).unwrap_or(""),
+            MAX_TITLE_CHARS,
+        );
+        let instructions = args
+            .get("instructions")
+            .and_then(Value::as_str)
+            .unwrap_or("")
+            .trim();
+        if which.trim().is_empty()
+            || title.is_empty()
+            || instructions.is_empty()
+            || instructions.chars().count() > MAX_INSTRUCTION_CHARS
+        {
+            return Ok(fixed(
+                "Not started: give the `bot`, a short `title` and `instructions` of at most 8000 characters.",
+                json!({}),
+            ));
+        }
+        let bots = self.active_bots().await?;
+        let target = match resolve_bot(&bots, which) {
+            Ok(bot) => bot,
+            Err(message) => return Ok(fixed(&message, json!({}))),
+        };
+        if target.id == self.session.bot_id {
+            return Ok(fixed(
+                "That is you. Use start_background_task to hand work to yourself.",
+                json!({}),
+            ));
+        }
+        let model = bot_model(target).unwrap_or_else(|| self.model.clone());
+        let shown = format!("{}: {title}", target.name);
+        let out = self
+            .launch(
+                key,
+                &shown,
+                instructions,
+                target.id,
+                model,
+                false,
+                wants_shared_computer(&args),
+            )
+            .await?;
+        if out.summary == STARTED {
+            return Ok(fixed(
+                &format!(
+                    "Handed to {}. Its result will be posted in this conversation when it \
+                     finishes; say that you delegated it and do not wait.",
+                    target.name
+                ),
+                out.raw_json,
+            ));
+        }
+        Ok(out)
+    }
+
+    /// Sends a message to another bot in a standing conversation with it. The bot sees what was
+    /// said before in this thread, and its reply is posted here.
+    async fn message(&self, call: &ToolCall, key: &str) -> Result<ToolOutput, AgentError> {
+        let args = serde_json::from_str::<Value>(&call.arguments_json).unwrap_or(Value::Null);
+        let which = args.get("bot").and_then(Value::as_str).unwrap_or("");
+        let message = args
+            .get("message")
+            .and_then(Value::as_str)
+            .unwrap_or("")
+            .trim();
+        if which.trim().is_empty()
+            || message.is_empty()
+            || message.chars().count() > MAX_INSTRUCTION_CHARS
+        {
+            return Ok(fixed(
+                "Not sent: give the `bot` and a `message` of at most 8000 characters.",
+                json!({}),
+            ));
+        }
+        let bots = self.active_bots().await?;
+        let target = match resolve_bot(&bots, which) {
+            Ok(bot) => bot,
+            Err(message) => return Ok(fixed(&message, json!({}))),
+        };
+        if target.id == self.session.bot_id {
+            return Ok(fixed("That is you.", json!({})));
+        }
+        let model = bot_model(target).unwrap_or_else(|| self.model.clone());
+        let title = format!("{}: {}", target.name, one_line(message, 60));
+        let out = self
+            .launch(
+                key,
+                &title,
+                message,
+                target.id,
+                model,
+                true,
+                wants_shared_computer(&args),
+            )
+            .await?;
+        if out.summary == STARTED {
+            return Ok(fixed(
+                &format!(
+                    "Sent to {}. Its reply will arrive in this conversation; say that you \
+                     asked and do not wait.",
+                    target.name
+                ),
+                out.raw_json,
+            ));
+        }
+        Ok(out)
     }
 }
 
@@ -209,11 +824,79 @@ impl ToolExecutor for TaskTools {
                 "required": ["title", "instructions"]
             }),
         });
+        defs.push(ToolDefinition {
+            name: LIST_BOTS_TOOL.into(),
+            description: "List the other bots in this workspace with what each is for, so you \
+                          can pick one to delegate to."
+                .into(),
+            input_schema: json!({ "type": "object", "properties": {} }),
+        });
+        defs.push(ToolDefinition {
+            name: DELEGATE_TOOL.into(),
+            description: "Give a piece of work to another bot, by name or id. It runs in the \
+                          background with its own computer, tools and permissions, and cannot \
+                          see this conversation, so give complete instructions. Its result is \
+                          posted in this conversation when it finishes. Delegate independent \
+                          pieces to different bots so they work at the same time."
+                .into(),
+            input_schema: json!({
+                "type": "object",
+                "properties": {
+                    "bot": { "type": "string", "description": "Name or id from list_bots." },
+                    "title": { "type": "string" },
+                    "instructions": { "type": "string" },
+                    "share_computer": {
+                        "type": "boolean",
+                        "description": "Let that bot work on YOUR computer (your files, browser and logins) instead of its own. The person is asked to approve it."
+                    }
+                },
+                "required": ["bot", "title", "instructions"]
+            }),
+        });
+        defs.push(ToolDefinition {
+            name: MESSAGE_TOOL.into(),
+            description: "Talk to another bot in a standing conversation. Unlike \
+                          delegate_to_bot, the bot remembers what you said to it before in \
+                          this thread, so use it for follow-ups, questions and back-and-forth. \
+                          Its reply arrives in this conversation and you get a turn to answer it."
+                .into(),
+            input_schema: json!({
+                "type": "object",
+                "properties": {
+                    "bot": { "type": "string", "description": "Name or id from list_bots." },
+                    "message": { "type": "string" },
+                    "share_computer": {
+                        "type": "boolean",
+                        "description": "Let that bot work on YOUR computer for this message. The person is asked to approve it."
+                    }
+                },
+                "required": ["bot", "message"]
+            }),
+        });
+        defs.push(ToolDefinition {
+            name: CREATE_BOT_TOOL.into(),
+            description: "Create a new bot for a recurring kind of work. Give it a clear name \
+                          and a system prompt describing its role. The user is asked to approve \
+                          this first."
+                .into(),
+            input_schema: json!({
+                "type": "object",
+                "properties": {
+                    "name": { "type": "string" },
+                    "system_prompt": { "type": "string" },
+                    "model": { "type": "string", "description": "Optional; defaults to your model." }
+                },
+                "required": ["name", "system_prompt"]
+            }),
+        });
         defs
     }
 
     fn is_idempotent(&self, tool_name: &str) -> bool {
-        tool_name == START_TASK_TOOL || self.inner.is_idempotent(tool_name)
+        matches!(
+            tool_name,
+            START_TASK_TOOL | LIST_BOTS_TOOL | DELEGATE_TOOL | MESSAGE_TOOL | CREATE_BOT_TOOL
+        ) || self.inner.is_idempotent(tool_name)
     }
 
     async fn execute(
@@ -221,10 +904,13 @@ impl ToolExecutor for TaskTools {
         call: &ToolCall,
         idempotency_key: &str,
     ) -> Result<ToolOutput, AgentError> {
-        if call.name == START_TASK_TOOL {
-            self.start(call, idempotency_key).await
-        } else {
-            self.inner.execute(call, idempotency_key).await
+        match call.name.as_str() {
+            START_TASK_TOOL => self.start(call, idempotency_key).await,
+            LIST_BOTS_TOOL => self.list_bots().await,
+            CREATE_BOT_TOOL => self.create_bot(call, idempotency_key).await,
+            DELEGATE_TOOL => self.delegate(call, idempotency_key).await,
+            MESSAGE_TOOL => self.message(call, idempotency_key).await,
+            _ => self.inner.execute(call, idempotency_key).await,
         }
     }
 }
@@ -249,6 +935,137 @@ async fn final_reply(scope: &dyn OrgScope, session_id: Uuid) -> Result<String, A
             reply = unseal_text(scope, &found.content_enc)?;
         }
     }
+}
+
+/// Starts the task session's note of why a run stopped.
+const FAILURE_PREFIX: &str = "Stopped: ";
+
+/// Why a failed task stopped, when it was recorded.
+async fn failure_reason(
+    scope: &dyn OrgScope,
+    session_id: Uuid,
+) -> Result<Option<String>, AgentError> {
+    Ok(final_reply(scope, session_id)
+        .await?
+        .strip_prefix(FAILURE_PREFIX)
+        .map(str::to_string))
+}
+
+/// Notes in a failed task's own conversation why it stopped, so the reason can be shown on the
+/// task and reported to whoever asked for it. Does nothing for a run that is not a task.
+pub(crate) async fn record_failure(scope: &dyn OrgScope, run_id: Uuid, reason: &str) {
+    let result: Result<(), AgentError> = async {
+        let Some(task) = scope.background_tasks().get(run_id).await? else {
+            return Ok(());
+        };
+        let Some(session) = scope.sessions().get(task.task_session_id).await? else {
+            return Ok(());
+        };
+        let text = format!(
+            "{FAILURE_PREFIX}{}",
+            reason.chars().take(300).collect::<String>()
+        );
+        scope
+            .messages()
+            .append(
+                session.id,
+                session.subject_id,
+                MessageRole::Assistant,
+                scope.seal_interim(text.as_bytes())?,
+                "interim-v1",
+                false,
+            )
+            .await?;
+        Ok(())
+    }
+    .await;
+    if let Err(err) = result {
+        tracing::warn!(%run_id, %err, "could not record why a task failed");
+    }
+}
+
+/// Starts waiting handoffs for the conversation that `finished_run` belonged to, while there
+/// are free slots and the target bot is not already busy with an earlier message.
+pub(crate) async fn start_queued(
+    state: &ApiState,
+    gov: &Arc<GovernanceHandles>,
+    principal: &AuthPrincipal,
+    finished_run: Uuid,
+) {
+    if let Err(err) = start_queued_inner(state, gov, principal, finished_run).await {
+        tracing::warn!(%finished_run, %err, "could not start a waiting task");
+    }
+}
+
+async fn start_queued_inner(
+    state: &ApiState,
+    gov: &Arc<GovernanceHandles>,
+    principal: &AuthPrincipal,
+    finished_run: Uuid,
+) -> Result<(), AgentError> {
+    let scope = state.store.scope(principal.org_id).await?;
+    let Some(finished) = scope.background_tasks().get(finished_run).await? else {
+        return Ok(());
+    };
+    let mut active = 0;
+    let mut busy_bots: Vec<Uuid> = Vec::new();
+    let mut waiting = Vec::new();
+    for task in scope
+        .background_tasks()
+        .list_by_parent(finished.parent_session_id)
+        .await?
+    {
+        let Some(run) = scope.runs().get(task.run_id).await? else {
+            continue;
+        };
+        if receipts::is_finished(run.state) {
+            continue;
+        }
+        if is_waiting(&run) {
+            waiting.push((task, run));
+            continue;
+        }
+        active += 1;
+        if let Some(bot) = thread_partner_id(scope.as_ref(), &task).await? {
+            busy_bots.push(bot);
+        }
+    }
+    waiting.sort_by_key(|(_, run)| run.created_at);
+    for (task, run) in waiting {
+        if active >= MAX_ACTIVE {
+            break;
+        }
+        let partner = thread_partner_id(scope.as_ref(), &task).await?;
+        if partner.is_some_and(|bot| busy_bots.contains(&bot)) {
+            continue;
+        }
+        // Takes the run out of the waiting list before it starts, so it starts once.
+        if !scope
+            .runs()
+            .claim(run.id, &gov.worker_id, Utc::now(), RUN_LEASE_SECS)
+            .await?
+        {
+            continue;
+        }
+        let Some(model) = crate::api::run_model(gov, scope.as_ref(), &run).await else {
+            tracing::warn!(run_id = %run.id, "cannot start a waiting task with no known model");
+            continue;
+        };
+        active += 1;
+        if let Some(bot) = partner {
+            busy_bots.push(bot);
+        }
+        spawn_run_boxed(
+            state.clone(),
+            Arc::clone(gov),
+            principal.clone(),
+            task.task_session_id,
+            run.id,
+            model,
+        )
+        .await;
+    }
+    Ok(())
 }
 
 /// Posts a finished task's outcome into the conversation that asked for it, once.
@@ -284,10 +1101,19 @@ pub(crate) async fn report_finished(scope: &dyn OrgScope, run_id: Uuid) -> Resul
         ),
         _ => (
             "failed",
-            "It did not finish. Open the task to see what it did.".to_string(),
+            match failure_reason(scope, task.task_session_id).await? {
+                Some(reason) => format!("It stopped: {reason}"),
+                None => "It did not finish. Open the task to see what it did.".to_string(),
+            },
         ),
     };
-    let text = format!("**Background task {heading}: {title}**\n\n{body}");
+    let text = match thread_partner(scope, &task).await? {
+        Some(name) if run.state == RunState::Completed => {
+            format!("**Reply from {name}**\n\n{body}")
+        }
+        Some(name) => format!("**{name} did not reply: {heading}**\n\n{body}"),
+        None => format!("**Background task {heading}: {title}**\n\n{body}"),
+    };
     scope
         .messages()
         .append(
@@ -299,6 +1125,149 @@ pub(crate) async fn report_finished(scope: &dyn OrgScope, run_id: Uuid) -> Resul
             run.tainted,
         )
         .await?;
+    Ok(())
+}
+
+/// The bot at the other end, if this task is one message in a standing conversation.
+async fn thread_partner(
+    scope: &dyn OrgScope,
+    task: &BackgroundTaskRecord,
+) -> Result<Option<String>, AgentError> {
+    let Some(bot_id) = thread_partner_id(scope, task).await? else {
+        return Ok(None);
+    };
+    Ok(scope.bots().get(bot_id).await?.map(|b| b.name))
+}
+
+/// After a bot answers in a standing conversation, gives the bot that asked a turn to react,
+/// unless it is already busy or has been answering other bots for a while without a person.
+pub(crate) async fn wake_after_reply(
+    state: &ApiState,
+    gov: &Arc<GovernanceHandles>,
+    principal: &AuthPrincipal,
+    fallback_model: &str,
+    run_id: Uuid,
+) -> Result<(), AgentError> {
+    let scope = state.store.scope(principal.org_id).await?;
+    let Some(task) = scope.background_tasks().get(run_id).await? else {
+        return Ok(());
+    };
+    let Some(partner) = thread_partner(scope.as_ref(), &task).await? else {
+        return Ok(());
+    };
+    let Some(run) = scope.runs().get(run_id).await? else {
+        return Ok(());
+    };
+    if run.state != RunState::Completed {
+        return Ok(());
+    }
+    // A person asked this bot directly (an `@mention`): there is no asking bot to give a turn to.
+    if scope.runs().get(task.parent_run_id).await?.is_none() {
+        return Ok(());
+    }
+    let Some(parent) = scope.sessions().get(task.parent_session_id).await? else {
+        return Ok(());
+    };
+    // The asking bot may still be finishing the turn that sent the message. Wait for it.
+    let deadline = std::time::Instant::now() + std::time::Duration::from_secs(120);
+    loop {
+        let mut busy = false;
+        for r in scope.runs().list_by_session(parent.id).await? {
+            if !receipts::is_finished(r.state) {
+                busy = true;
+            }
+        }
+        if !busy {
+            break;
+        }
+        if std::time::Instant::now() >= deadline {
+            return Ok(());
+        }
+        tokio::time::sleep(std::time::Duration::from_millis(200)).await;
+    }
+    // Count the automatic turns since a person last wrote.
+    let mut after = 0u64;
+    let mut user_texts = Vec::new();
+    loop {
+        let page = scope
+            .messages()
+            .list_paginated(parent.id, after, 200)
+            .await?;
+        let Some(last) = page.last() else { break };
+        after = last.seq;
+        for m in &page {
+            if m.role == MessageRole::User {
+                user_texts.push(unseal_text(scope.as_ref(), &m.content_enc)?);
+            }
+        }
+    }
+    let automatic = user_texts
+        .iter()
+        .rev()
+        .take_while(|t| t.starts_with(AUTO_TURN_MARKER))
+        .count();
+    if automatic >= MAX_AUTO_TURNS {
+        return Ok(());
+    }
+    let mut reply = final_reply(scope.as_ref(), task.task_session_id).await?;
+    reply = reply.chars().take(6_000).collect();
+    let text = format!(
+        "{AUTO_TURN_MARKER}{partner}]\n{reply}\n\nContinue: answer them with message_bot if \
+         you need more from them, or give the person the result."
+    );
+    let msg = scope
+        .messages()
+        .append(
+            parent.id,
+            parent.subject_id,
+            MessageRole::User,
+            scope.seal_interim(text.as_bytes())?,
+            "interim-v1",
+            run.tainted,
+        )
+        .await?;
+    let _ = msg;
+    let model = gov
+        .run_models
+        .lock()
+        .await
+        .get(&task.parent_run_id)
+        .cloned()
+        .unwrap_or_else(|| fallback_model.to_string());
+    let new_run = Uuid::new_v4();
+    let now = Utc::now();
+    scope
+        .runs()
+        .create(RunRecord {
+            id: new_run,
+            org_id: principal.org_id,
+            session_id: parent.id,
+            bot_id: parent.bot_id,
+            state: RunState::Queued,
+            claimed_by: Some(gov.worker_id.clone()),
+            claim_expires_at: Some(now + chrono::Duration::seconds(RUN_LEASE_SECS)),
+            tainted: run.tainted,
+            created_at: now,
+            finished_at: None,
+        })
+        .await?;
+    append_audit(
+        scope.as_ref(),
+        principal,
+        "run.queued",
+        &new_run.to_string(),
+    )
+    .await
+    .map_err(|_| AgentError::ToolFailed("could not record the follow-up turn".into()))?;
+    spawn_run_boxed(
+        state.clone(),
+        Arc::clone(gov),
+        principal.clone(),
+        parent.id,
+        new_run,
+        model,
+    )
+    .await;
     Ok(())
 }
 
@@ -399,6 +1368,19 @@ async fn activity(scope: &dyn OrgScope, run: RunRecord) -> Result<RunActivityVie
 #[derive(Debug, Serialize)]
 struct TaskView {
     run_id: Uuid,
+    /// The bot doing the work.
+    bot_id: Uuid,
+    bot_name: String,
+    /// `thread` for a message in a conversation with a bot, `task` for anything else.
+    kind: &'static str,
+    /// What it answered, once it has finished.
+    reply: Option<String>,
+    /// Why it stopped, when it failed and the reason was recorded.
+    failure: Option<String>,
+    /// The task's own conversation, which the panel opens.
+    task_session_id: Uuid,
+    /// Accepted, but waiting for a free slot.
+    waiting: bool,
     title: String,
     instructions: String,
     state: RunState,
@@ -442,8 +1424,44 @@ async fn list_tasks(
             Some(m) => unseal_text(scope.as_ref(), &m.content_enc).map_err(|e| internal(&e))?,
             None => String::new(),
         };
+        let task_bot = scope
+            .sessions()
+            .get(task.task_session_id)
+            .await?
+            .map(|s| s.bot_id);
+        let bot_name = match task_bot {
+            Some(id) => scope.bots().get(id).await?.map(|b| b.name),
+            None => None,
+        }
+        .unwrap_or_default();
+        let reply = if run.state == RunState::Completed {
+            let text = final_reply(scope.as_ref(), task.task_session_id)
+                .await
+                .map_err(|e| internal(&e))?;
+            Some(text.chars().take(4_000).collect())
+        } else {
+            None
+        };
+        let failure = if run.state == RunState::Failed {
+            failure_reason(scope.as_ref(), task.task_session_id)
+                .await
+                .map_err(|e| internal(&e))?
+        } else {
+            None
+        };
+        let is_thread = thread_partner_id(scope.as_ref(), &task)
+            .await
+            .map_err(|e| internal(&e))?
+            .is_some();
         out.push(TaskView {
             run_id: run.id,
+            bot_id: task_bot.unwrap_or_default(),
+            bot_name,
+            kind: if is_thread { "thread" } else { "task" },
+            reply,
+            failure,
+            task_session_id: task.task_session_id,
+            waiting: is_waiting(&run),
             title: unseal_text(scope.as_ref(), &task.title_enc).map_err(|e| internal(&e))?,
             instructions,
             state: run.state,
@@ -513,4 +1531,116 @@ pub(crate) fn openapi_paths() -> Value {
             "get": {"summary": "What one run did, step by step"}
         }
     })
+}
+
+#[cfg(test)]
+mod fleet_tests {
+    use super::*;
+
+    fn bot(name: &str) -> BotRecord {
+        BotRecord {
+            id: Uuid::new_v4(),
+            org_id: orcinus_core::OrgId::new(),
+            name: name.into(),
+            owner_subject: orcinus_core::SubjectId::new(),
+            config: json!({"system_prompt": "  Does   research. ", "model": " m1 "}),
+            state: BotState::Active,
+            created_at: Utc::now(),
+            updated_at: Utc::now(),
+        }
+    }
+
+    #[test]
+    fn a_bot_is_found_by_name_ignoring_case_or_by_id() {
+        let bots = vec![bot("Researcher"), bot("Scribe")];
+        assert_eq!(
+            resolve_bot(&bots, " researcher ").unwrap().name,
+            "Researcher"
+        );
+        assert_eq!(
+            resolve_bot(&bots, &bots[1].id.to_string()).unwrap().name,
+            "Scribe"
+        );
+    }
+
+    #[test]
+    fn unknown_and_ambiguous_names_say_what_to_do() {
+        let bots = vec![bot("Twin"), bot("twin")];
+        assert!(
+            resolve_bot(&bots, "twin")
+                .unwrap_err()
+                .contains("use its id")
+        );
+        assert!(
+            resolve_bot(&bots, "ghost")
+                .unwrap_err()
+                .contains("list_bots")
+        );
+    }
+
+    #[test]
+    fn the_role_and_model_are_tidied() {
+        let b = bot("x");
+        assert_eq!(role_snippet(&b), "Does research.");
+        assert_eq!(bot_model(&b).as_deref(), Some("m1"));
+    }
+
+    #[test]
+    fn only_creating_a_bot_needs_asking() {
+        assert_eq!(tool_risk(LIST_BOTS_TOOL), Some(RiskClass::Read));
+        assert_eq!(tool_risk(DELEGATE_TOOL), Some(RiskClass::Read));
+        assert_eq!(tool_risk(START_TASK_TOOL), Some(RiskClass::Read));
+        assert_eq!(tool_risk(CREATE_BOT_TOOL), Some(RiskClass::ExternalWrite));
+        assert_eq!(tool_risk("shell_exec"), None);
+    }
+
+    fn named(name: &str) -> BotRecord {
+        let mut b = bot(name);
+        b.name = name.into();
+        b
+    }
+
+    #[test]
+    fn a_mention_reaches_the_longest_matching_bot_name() {
+        let bots = vec![named("Research"), named("Research Bot"), named("Scribe")];
+        let own = Uuid::new_v4();
+        let (found, said) = match_mention(&bots, own, "@Research Bot: find x").unwrap();
+        assert_eq!(
+            (found.name.as_str(), said.as_str()),
+            ("Research Bot", "find x")
+        );
+        let (found, said) = match_mention(&bots, own, "  @research, hello").unwrap();
+        assert_eq!((found.name.as_str(), said.as_str()), ("Research", "hello"));
+    }
+
+    #[test]
+    fn something_that_is_not_a_clean_mention_is_left_to_the_bot_here() {
+        let bots = vec![named("Scribe")];
+        let own = Uuid::new_v4();
+        assert!(match_mention(&bots, own, "hello @Scribe").is_none());
+        assert!(match_mention(&bots, own, "@Scribes please").is_none());
+        assert!(
+            match_mention(&bots, own, "@Scribe").is_none(),
+            "nothing was said to it"
+        );
+        assert!(match_mention(&bots, own, "@Nobody hi").is_none());
+        // Naming the bot you are already talking to is just a normal message.
+        assert!(match_mention(&bots, bots[0].id, "@Scribe hi").is_none());
+    }
+
+    #[test]
+    fn lending_the_computer_asks_first() {
+        let lend = json!({"bot": "x", "share_computer": true});
+        let own = json!({"bot": "x", "share_computer": false});
+        assert_eq!(
+            tool_risk_for(DELEGATE_TOOL, &lend),
+            Some(RiskClass::ExternalWrite)
+        );
+        assert_eq!(
+            tool_risk_for(MESSAGE_TOOL, &lend),
+            Some(RiskClass::ExternalWrite)
+        );
+        assert_eq!(tool_risk_for(DELEGATE_TOOL, &own), Some(RiskClass::Read));
+        assert_eq!(tool_risk_for(LIST_BOTS_TOOL, &lend), Some(RiskClass::Read));
+    }
 }

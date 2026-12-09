@@ -9,6 +9,7 @@ import type {
   StoredFallbackChain,
   StoredFallbackEntry,
   UpsertBudgetReq,
+  UsageRecord,
 } from "../../api/types";
 import {
   Badge,
@@ -110,6 +111,46 @@ function ProvenanceFigure({ label, valueText, kind }: ProvenanceFigureProps): Re
     </span>
   );
 }
+
+export interface ModelUsage {
+  readonly provider: string;
+  readonly model: string;
+  readonly requests: number;
+  readonly inputTokens: number;
+  readonly outputTokens: number;
+  readonly costMicroEur: number;
+  /** The weakest provenance among the rows added together. */
+  readonly kind: FigureKind;
+}
+
+const KIND_STRENGTH: Readonly<Record<FigureKind, number>> = {
+  provider_reported: 0,
+  computed: 1,
+  estimated: 2,
+};
+
+/** One row per provider/model, most expensive first. */
+export function aggregateUsage(records: readonly UsageRecord[]): ModelUsage[] {
+  const byModel = new Map<string, ModelUsage>();
+  for (const r of records) {
+    const key = `${r.provider}\u0000${r.model}`;
+    const prev = byModel.get(key);
+    const kind =
+      prev && KIND_STRENGTH[prev.kind] > KIND_STRENGTH[r.figure_kind] ? prev.kind : r.figure_kind;
+    byModel.set(key, {
+      provider: r.provider,
+      model: r.model,
+      requests: (prev?.requests ?? 0) + 1,
+      inputTokens: (prev?.inputTokens ?? 0) + (r.input_tokens ?? 0),
+      outputTokens: (prev?.outputTokens ?? 0) + (r.output_tokens ?? 0),
+      costMicroEur: (prev?.costMicroEur ?? 0) + (r.cost_micro_eur ?? 0),
+      kind,
+    });
+  }
+  return [...byModel.values()].sort((a, b) => b.costMicroEur - a.costMicroEur);
+}
+
+const RECENT_REQUESTS_SHOWN = 20;
 
 export function UsageView(): React.ReactElement {
   const { api, timeZone } = useOrcinusApp();
@@ -298,6 +339,11 @@ export function UsageView(): React.ReactElement {
 
   const limits = limitsQuery.data;
   const usageRecords = usageQuery.data ?? [];
+  const modelRows = aggregateUsage(usageRecords);
+  const recentRecords = [...usageRecords]
+    .sort((a, b) => b.created_at.localeCompare(a.created_at))
+    .slice(0, RECENT_REQUESTS_SHOWN);
+  const totalTokens = modelRows.reduce((sum, r) => sum + r.inputTokens + r.outputTokens, 0);
   const loadError = limitsQuery.error ?? usageQuery.error;
 
   return (
@@ -309,7 +355,7 @@ export function UsageView(): React.ReactElement {
         <p className="ui-card__description">
           <FormattedMessage
             id="usage.provenanceNotice"
-            defaultMessage="All metered spend and token figures carry explicit provenance labels (provider_reported, computed, or estimated)."
+            defaultMessage="What your providers have been used for. Each figure is labelled provider_reported, computed or estimated."
           />
         </p>
       </header>
@@ -333,11 +379,11 @@ export function UsageView(): React.ReactElement {
         </Banner>
       ) : null}
 
-      <Card
-        as="section"
-        title={intl.formatMessage({
+      <section
+        className="stack"
+        aria-label={intl.formatMessage({
           id: "usage.summaryTitle",
-          defaultMessage: "Metered usage summary",
+          defaultMessage: "Usage summary",
         })}
       >
         {limitsQuery.isLoading ? (
@@ -345,27 +391,34 @@ export function UsageView(): React.ReactElement {
             <FormattedMessage id="common.loading" defaultMessage="Loading..." />
           </p>
         ) : limits ? (
-          <div className="stack">
-            <div className="cluster">
-              <span>
-                <FormattedMessage
-                  id="usage.totalRecords"
-                  defaultMessage="Metered events: {count}"
-                  values={{ count: limits.usage_summary.total_records }}
-                />
-              </span>
+          <div className="cluster">
+            <Card
+              as="div"
+              title={intl.formatMessage({
+                id: "usage.totalCostLabel",
+                defaultMessage: "Total cost",
+              })}
+            >
               <ProvenanceFigure
-                label={intl.formatMessage({
-                  id: "usage.totalCostLabel",
-                  defaultMessage: "Total metered cost",
-                })}
                 valueText={formatMicroEur(limits.usage_summary.total_cost_micro_eur, intl.locale)}
                 kind={limits.usage_summary.cost_figure_kind}
               />
-            </div>
+            </Card>
+            <Card
+              as="div"
+              title={intl.formatMessage({ id: "usage.requestsLabel", defaultMessage: "Requests" })}
+            >
+              <strong>{intl.formatNumber(limits.usage_summary.total_records)}</strong>
+            </Card>
+            <Card
+              as="div"
+              title={intl.formatMessage({ id: "usage.tokensLabel", defaultMessage: "Tokens" })}
+            >
+              <strong>{intl.formatNumber(totalTokens, { notation: "compact" })}</strong>
+            </Card>
           </div>
         ) : null}
-      </Card>
+      </section>
 
       <Card
         as="section"
@@ -726,16 +779,13 @@ export function UsageView(): React.ReactElement {
 
       <Card
         as="section"
-        title={intl.formatMessage({
-          id: "usage.recordsTitle",
-          defaultMessage: "Metered usage records",
-        })}
+        title={intl.formatMessage({ id: "usage.byModelTitle", defaultMessage: "By model" })}
       >
         {usageQuery.isLoading ? (
           <p>
             <FormattedMessage id="common.loading" defaultMessage="Loading..." />
           </p>
-        ) : usageRecords.length === 0 ? (
+        ) : modelRows.length === 0 ? (
           <p>
             <FormattedMessage
               id="usage.noRecords"
@@ -744,78 +794,89 @@ export function UsageView(): React.ReactElement {
           </p>
         ) : (
           <div className="stack">
-            {usageRecords.map((record) => (
-              <article key={record.id} className="ui-card">
-                <div className="ui-card__header">
-                  <div>
-                    <h3 className="ui-card__title">
-                      {record.provider} / {record.model}
-                    </h3>
-                    <p className="ui-card__description">
-                      {formatExplicitTimestamp(record.created_at, timeZone, intl.locale)}
-                    </p>
-                  </div>
-                  {record.price_table_version ? (
-                    <Badge variant="neutral">
-                      {intl.formatMessage(
+            <table
+              aria-label={intl.formatMessage({
+                id: "usage.byModelTitle",
+                defaultMessage: "By model",
+              })}
+              style={{ width: "100%", borderCollapse: "collapse" }}
+            >
+              <thead>
+                <tr style={{ textAlign: "start" }}>
+                  <th scope="col">
+                    <FormattedMessage id="usage.modelColumn" defaultMessage="Model" />
+                  </th>
+                  <th scope="col">
+                    <FormattedMessage id="usage.requestsLabel" defaultMessage="Requests" />
+                  </th>
+                  <th scope="col">
+                    <FormattedMessage id="usage.tokensLabel" defaultMessage="Tokens" />
+                  </th>
+                  <th scope="col">
+                    <FormattedMessage id="usage.costLabel" defaultMessage="Cost" />
+                  </th>
+                  <th scope="col">
+                    <FormattedMessage id="usage.sourceColumn" defaultMessage="Source" />
+                  </th>
+                </tr>
+              </thead>
+              <tbody>
+                {modelRows.map((row) => (
+                  <tr key={`${row.provider}/${row.model}`}>
+                    <td>
+                      {row.provider} / {row.model}
+                    </td>
+                    <td>{intl.formatNumber(row.requests)}</td>
+                    <td
+                      title={intl.formatMessage(
+                        { id: "usage.tokenSplit", defaultMessage: "{input} in, {output} out" },
                         {
-                          id: "usage.priceTableVersion",
-                          defaultMessage: "Price table {version}",
+                          input: intl.formatNumber(row.inputTokens),
+                          output: intl.formatNumber(row.outputTokens),
                         },
-                        { version: record.price_table_version },
                       )}
-                    </Badge>
-                  ) : null}
-                </div>
-                <div className="cluster">
-                  <ProvenanceFigure
-                    label={intl.formatMessage({
-                      id: "usage.inputTokensLabel",
-                      defaultMessage: "Input tokens",
-                    })}
-                    valueText={
-                      record.input_tokens !== null
-                        ? intl.formatNumber(record.input_tokens)
-                        : intl.formatMessage({
-                            id: "usage.unavailable",
-                            defaultMessage: "N/A",
-                          })
-                    }
-                    kind={record.figure_kind}
-                  />
-                  <ProvenanceFigure
-                    label={intl.formatMessage({
-                      id: "usage.outputTokensLabel",
-                      defaultMessage: "Output tokens",
-                    })}
-                    valueText={
-                      record.output_tokens !== null
-                        ? intl.formatNumber(record.output_tokens)
-                        : intl.formatMessage({
-                            id: "usage.unavailable",
-                            defaultMessage: "N/A",
-                          })
-                    }
-                    kind={record.figure_kind}
-                  />
-                  <ProvenanceFigure
-                    label={intl.formatMessage({
-                      id: "usage.costLabel",
-                      defaultMessage: "Cost",
-                    })}
-                    valueText={
-                      record.cost_micro_eur !== null
+                    >
+                      {intl.formatNumber(row.inputTokens + row.outputTokens, {
+                        notation: "compact",
+                      })}
+                    </td>
+                    <td>{formatMicroEur(row.costMicroEur, intl.locale)}</td>
+                    <td>
+                      <Badge variant={badgeVariantForFigureKind(row.kind)}>{row.kind}</Badge>
+                    </td>
+                  </tr>
+                ))}
+              </tbody>
+            </table>
+            <details>
+              <summary>
+                <FormattedMessage id="usage.recentRequests" defaultMessage="Recent requests" />
+              </summary>
+              <ul
+                className="stack"
+                style={{ listStyle: "none", margin: 0, padding: 0 }}
+                aria-label={intl.formatMessage({
+                  id: "usage.recentRequests",
+                  defaultMessage: "Recent requests",
+                })}
+              >
+                {recentRecords.map((record) => (
+                  <li
+                    key={record.id}
+                    className="cluster"
+                    style={{ justifyContent: "space-between" }}
+                  >
+                    <span>{formatExplicitTimestamp(record.created_at, timeZone, intl.locale)}</span>
+                    <span>{record.model}</span>
+                    <span>
+                      {record.cost_micro_eur !== null
                         ? formatMicroEur(record.cost_micro_eur, intl.locale)
-                        : intl.formatMessage({
-                            id: "usage.unavailable",
-                            defaultMessage: "N/A",
-                          })
-                    }
-                    kind={record.figure_kind}
-                  />
-                </div>
-              </article>
-            ))}
+                        : intl.formatMessage({ id: "usage.unavailable", defaultMessage: "N/A" })}
+                    </span>
+                  </li>
+                ))}
+              </ul>
+            </details>
           </div>
         )}
       </Card>

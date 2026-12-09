@@ -2,13 +2,22 @@ pub mod agent_loop;
 pub mod api;
 pub mod automation;
 pub mod checkpoint;
+pub(crate) mod computer_api;
 pub mod connector_dispatch;
 pub mod context;
+pub mod credentials;
+pub mod desktop;
 pub mod error;
 pub mod lease;
+pub mod local_browser;
+pub mod model_settings;
+pub mod oauth_flow;
+pub(crate) mod pages;
+pub(crate) mod plan;
 pub mod runtime;
 pub mod sandbox;
 pub mod scheduler_hooks;
+pub(crate) mod steer;
 pub(crate) mod tasks;
 pub mod web;
 pub mod ws;
@@ -28,7 +37,7 @@ pub use connector_dispatch::{
     ConnectorAuthOutcome, ConnectorDispatchContext, ConnectorToolExecutor, DispatchTarget,
     PreparedConnectorCall,
 };
-pub use context::{AgentEvent, build_completion_request};
+pub use context::{AgentEvent, build_completion_request, build_steered_request};
 pub use error::AgentError;
 pub use lease::ControlLeaseService;
 pub use scheduler_hooks::{

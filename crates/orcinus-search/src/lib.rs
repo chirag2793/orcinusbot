@@ -241,6 +241,63 @@ impl SwappableSearchRegistry {
         }
     }
 
+    /// Builds a registry from environment-style settings. DuckDuckGo's free endpoint only
+    /// answers encyclopedia-style queries, so when an API key is present for a full web
+    /// search provider it is registered and becomes the active default.
+    ///
+    /// Keys: `ORCINUS_TAVILY_API_KEY`, `ORCINUS_BRAVE_API_KEY`, `ORCINUS_EXA_API_KEY`,
+    /// `ORCINUS_YOUCOM_API_KEY`, `ORCINUS_FIRECRAWL_API_KEY`. `ORCINUS_SEARCH_PROVIDER`
+    /// picks the active one explicitly; an unknown or unconfigured id is ignored and the
+    /// first keyed provider (in the order above) stays active.
+    #[must_use]
+    pub fn from_settings(get: impl Fn(&str) -> Option<String>) -> Self {
+        let registry = Self::new();
+        let key = |name: &str| {
+            get(name)
+                .map(|v| v.trim().to_string())
+                .filter(|v| !v.is_empty())
+                .map(secrecy::SecretString::from)
+        };
+        let mut first_keyed: Option<&'static str> = None;
+        let mut add = |id: &'static str, provider: Option<Arc<dyn SearchProvider>>| {
+            if let Some(p) = provider {
+                registry.register(p);
+                first_keyed.get_or_insert(id);
+            }
+        };
+        add(
+            TavilyProvider::ID,
+            key("ORCINUS_TAVILY_API_KEY")
+                .map(|k| Arc::new(TavilyProvider::new(k)) as Arc<dyn SearchProvider>),
+        );
+        add(
+            BraveProvider::ID,
+            key("ORCINUS_BRAVE_API_KEY")
+                .map(|k| Arc::new(BraveProvider::new(k)) as Arc<dyn SearchProvider>),
+        );
+        add(
+            ExaProvider::ID,
+            key("ORCINUS_EXA_API_KEY")
+                .map(|k| Arc::new(ExaProvider::new(k)) as Arc<dyn SearchProvider>),
+        );
+        add(
+            YouComProvider::ID,
+            key("ORCINUS_YOUCOM_API_KEY")
+                .map(|k| Arc::new(YouComProvider::new(k)) as Arc<dyn SearchProvider>),
+        );
+        add(
+            FirecrawlProvider::ID,
+            key("ORCINUS_FIRECRAWL_API_KEY")
+                .map(|k| Arc::new(FirecrawlProvider::new(k)) as Arc<dyn SearchProvider>),
+        );
+        let wanted = get("ORCINUS_SEARCH_PROVIDER").map(|v| v.trim().to_string());
+        let chosen = wanted.as_deref().is_some_and(|w| registry.swap(w).is_ok());
+        if let (false, Some(id)) = (chosen, first_keyed) {
+            let _ = registry.swap(id);
+        }
+        registry
+    }
+
     /// Registers or replaces a search provider by its [`SearchProvider::id`].
     pub fn register(&self, provider: Arc<dyn SearchProvider>) {
         let mut guard = self.state.write().unwrap_or_else(|e| e.into_inner());

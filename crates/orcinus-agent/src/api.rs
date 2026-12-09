@@ -30,6 +30,7 @@ use orcinus_mcp::{
     store_oauth_tokens,
 };
 use orcinus_mcp_first::all_builtin_manifests;
+use orcinus_sandbox::driver::SandboxDriver;
 use orcinus_sandbox::stream::{
     LeaseAuthorizer, StreamClientMessage, StreamGateway, StreamMode, StreamServerMessage,
 };
@@ -63,7 +64,7 @@ use crate::connector_dispatch::ConnectorDispatchContext;
 use crate::context::AgentEvent;
 use crate::error::AgentError;
 use crate::lease::{ControlLeaseService, DEFAULT_LEASE_TTL_SECS};
-use crate::sandbox::{SandboxManager, SandboxTools};
+use crate::sandbox::{SandboxManager, SandboxTools, VaultFillContext};
 use crate::tasks;
 use crate::ws::{WsClientFrame, WsHub, WsServerFrame, parse_ws_client_frame};
 
@@ -114,6 +115,13 @@ pub struct ApiState {
     pub run_cancels: Arc<Mutex<HashMap<Uuid, CancellationToken>>>,
 }
 
+/// Steps one chat request may take; every model call and every tool call is a step. Eight
+/// was too few for browsing: open, read, open, read used them all.
+const INTERACTIVE_MAX_STEPS: u32 = 24;
+
+/// A provider's model list and when it was read.
+pub type ModelCache = Option<(std::time::Instant, Vec<orcinus_llm::ModelInfo>)>;
+
 pub struct GovernanceHandles {
     pub signer: Arc<ApprovalSigner>,
     pub vault: Arc<VaultService>,
@@ -131,8 +139,15 @@ pub struct GovernanceHandles {
     pub manifest_envelopes: Arc<Mutex<HashMap<Uuid, SignedManifestEnvelope>>>,
     pub connector_dispatch: Option<Arc<ConnectorDispatchContext>>,
     pub sandboxes: Option<Arc<SandboxManager>>,
+    /// The model provider and key set from the web app (local edition).
+    pub model_settings: Option<Arc<crate::model_settings::ModelSettings>>,
     /// Receipt and webhook keys, and the memory index.
     pub automation: Arc<Automation>,
+    /// In-flight one-click OAuth authorizations, keyed by the `state` parameter.
+    pub oauth_pending: Arc<Mutex<HashMap<String, crate::oauth_flow::PendingOAuth>>>,
+    /// The provider's model list and when it was read, so the picker does not hit the provider
+    /// on every page load.
+    pub model_cache: Arc<Mutex<ModelCache>>,
 }
 
 impl GovernanceHandles {
@@ -160,7 +175,10 @@ impl GovernanceHandles {
             manifest_envelopes: Arc::new(Mutex::new(HashMap::new())),
             connector_dispatch: None,
             sandboxes: None,
+            model_settings: None,
             automation: Arc::new(Automation::ephemeral()),
+            oauth_pending: Arc::new(Mutex::new(HashMap::new())),
+            model_cache: Arc::new(Mutex::new(None)),
         }
     }
 
@@ -173,6 +191,12 @@ impl GovernanceHandles {
     #[must_use]
     pub fn with_tombstone_store(mut self, store: Arc<dyn TombstoneStore>) -> Self {
         self.tombstone_store = Some(store);
+        self
+    }
+
+    #[must_use]
+    pub fn with_sandboxes(mut self, sandboxes: Arc<SandboxManager>) -> Self {
+        self.sandboxes = Some(sandboxes);
         self
     }
 
@@ -623,6 +647,12 @@ pub fn openapi_spec() -> serde_json::Value {
     {
         paths.extend(more);
     }
+    if let (Some(paths), serde_json::Value::Object(more)) = (
+        spec["paths"].as_object_mut(),
+        crate::computer_api::openapi_paths(),
+    ) {
+        paths.extend(more);
+    }
     spec
 }
 
@@ -658,6 +688,51 @@ fn build_api_router_with_gov(state: ApiState, gov: Arc<GovernanceHandles>) -> Ro
         .route("/v1/usage/limits", get(get_usage_limits))
         .route("/v1/usage/limits/fallback", put(set_usage_fallback))
         .route("/v1/erasure", post(request_erasure))
+        .route(
+            "/v1/runs/{id}/help",
+            get(crate::computer_api::list_run_help),
+        )
+        .route(
+            "/v1/runs/{id}/help/resolve",
+            post(crate::computer_api::resolve_run_help),
+        )
+        .route(
+            "/v1/bots/{id}/files",
+            get(crate::computer_api::list_bot_files).post(crate::computer_api::upload_bot_file),
+        )
+        .route(
+            "/v1/bots/{id}/files/{file_id}",
+            get(crate::computer_api::download_bot_file),
+        )
+        .route(
+            "/v1/bots/{id}/profile",
+            delete(crate::computer_api::clear_bot_profile),
+        )
+        .route(
+            "/v1/bots/{id}/egress",
+            get(crate::computer_api::list_bot_egress_rules)
+                .put(crate::computer_api::upsert_bot_egress_rule),
+        )
+        .route(
+            "/v1/settings/model",
+            get(crate::model_settings::get_model_settings)
+                .put(crate::model_settings::put_model_settings)
+                .delete(crate::model_settings::delete_model_settings),
+        )
+        .route(
+            "/v1/bots/{id}/computer",
+            get(crate::computer_api::computer_status).post(crate::computer_api::wake_computer),
+        )
+        .route(
+            "/v1/bots/{id}/local-browser",
+            get(crate::computer_api::local_browser_status)
+                .post(crate::computer_api::enable_local_browser)
+                .delete(crate::computer_api::revoke_local_browser),
+        )
+        .route(
+            "/v1/bots/{id}/egress/{suffix}",
+            delete(crate::computer_api::delete_bot_egress_rule),
+        )
         .route("/v1/approvals", get(list_approvals))
         .route("/v1/approvals/{id}", get(get_approval))
         .route("/v1/approvals/{id}/decide", post(decide_approval))
@@ -689,15 +764,19 @@ fn build_api_router_with_gov(state: ApiState, gov: Arc<GovernanceHandles>) -> Ro
             delete(revoke_connector_grant_handler),
         )
         .route("/v1/bots/{id}/grants", post(grant_bot_connector_handler))
+        .route("/v1/models", get(list_models_handler))
+        .route("/v1/bots/{id}/undo/{undo_id}", post(undo_write_handler))
         .route("/v1/policy/lock", get(get_policy_lock))
         .route("/v1/ws", get(ws_upgrade))
         .merge(crate::automation::api::routes())
         .merge(tasks::routes())
+        .merge(crate::pages::routes())
+        .merge(crate::oauth_flow::routes())
         .layer(Extension(gov))
         .with_state(state)
 }
 
-struct FailClosedProvider;
+pub(crate) struct FailClosedProvider;
 
 #[async_trait]
 impl LlmProvider for FailClosedProvider {
@@ -788,6 +867,23 @@ pub fn verifier_from_env(edition: Edition) -> Arc<dyn AuthVerifier> {
     Arc::new(verifier)
 }
 
+/// Also accepts one more token, which only this process knows: what a signed-in browser
+/// session uses once the owner has signed in with a password.
+struct WithInternalToken {
+    inner: Arc<dyn AuthVerifier>,
+    token: String,
+    principal: AuthPrincipal,
+}
+
+impl AuthVerifier for WithInternalToken {
+    fn verify_bearer(&self, token: &str) -> Option<AuthPrincipal> {
+        if subtle::ConstantTimeEq::ct_eq(token.as_bytes(), self.token.as_bytes()).into() {
+            return Some(self.principal.clone());
+        }
+        self.inner.verify_bearer(token)
+    }
+}
+
 pub(crate) fn token_org_id(edition: Edition) -> OrgId {
     std::env::var("ORCINUS_ORG_ID")
         .ok()
@@ -829,6 +925,21 @@ fn runtime(
             }
         };
     let mut gov = GovernanceHandles::new(true);
+    // Local edition: the web app can set the provider and key, which win over the environment.
+    let provider: Arc<dyn LlmProvider> = if edition == Edition::Local
+        && let Some(file) = keys.model_file.clone()
+    {
+        let (settings, switch) = crate::model_settings::ModelSettings::load(
+            Some(file),
+            &keys.automation_seed,
+            provider,
+            default_provider_kind,
+        );
+        gov.model_settings = Some(settings);
+        switch
+    } else {
+        provider
+    };
     gov.vault = Arc::clone(&keys.vault);
     gov.signer = keys.signer;
     gov.automation = Arc::new(Automation::derive(&keys.automation_seed));
@@ -947,10 +1058,40 @@ pub async fn build_runtime_router(
     edition: Edition,
     keys: crate::runtime::RuntimeKeys,
 ) -> Result<Router, String> {
+    let credentials_file = keys.credentials_file.clone();
     let runtime = runtime(store, edition, keys)?;
     replay_erasures(&runtime).await?;
-    let Runtime { state, gov } = runtime;
-    if crate::runtime::secret_env("ORCINUS_API_TOKEN").is_none() {
+    let Runtime { mut state, gov } = runtime;
+    // Username and password sign-in (local edition): the browser session then carries a token
+    // made for this run, which the API accepts like any other.
+    let password = match (edition, credentials_file) {
+        (Edition::Local, Some(file)) => {
+            let store = crate::credentials::CredentialStore::open(Some(file))
+                .map_err(|_| "could not read or create the sign-in file".to_string())?;
+            let mut bytes = [0u8; 32];
+            rand::RngCore::fill_bytes(&mut rand::thread_rng(), &mut bytes);
+            let bearer = hex::encode(bytes);
+            let org_id = token_org_id(edition);
+            state.auth = Arc::new(WithInternalToken {
+                inner: Arc::clone(&state.auth),
+                token: bearer.clone(),
+                principal: AuthPrincipal {
+                    org_id,
+                    subject_id: owner_subject(org_id),
+                    residency: crate::runtime::residency_from_env(),
+                },
+            });
+            if store.must_change().await {
+                tracing::warn!(
+                    "sign in at the web app with admin / admin from this computer; \
+                     you will be asked to choose a new password"
+                );
+            }
+            Some(crate::web::PasswordSignIn { store, bearer })
+        }
+        _ => None,
+    };
+    if password.is_none() && crate::runtime::secret_env("ORCINUS_API_TOKEN").is_none() {
         tracing::warn!("ORCINUS_API_TOKEN is not set: nobody can sign in");
     }
     crate::runtime::spawn_maintenance(Arc::clone(&state.store));
@@ -959,7 +1100,8 @@ pub async fn build_runtime_router(
     let auth = Arc::clone(&state.auth);
     let api = build_governed_api_router(state, gov);
     let web_dir = std::env::var_os("ORCINUS_WEB_DIR").map(std::path::PathBuf::from);
-    Ok(crate::web::with_web(api, auth, edition, web_dir).layer(TraceLayer::new_for_http()))
+    Ok(crate::web::with_web(api, auth, edition, web_dir, password)
+        .layer(TraceLayer::new_for_http()))
 }
 
 /// The `worker` process: runs due routines and recovers abandoned runs until stopped. The server does the
@@ -1199,6 +1341,7 @@ async fn patch_bot(
 
 async fn delete_bot(
     State(state): State<ApiState>,
+    Extension(gov): Extension<Arc<GovernanceHandles>>,
     headers: HeaderMap,
     Path(bot_id): Path<Uuid>,
 ) -> Result<StatusCode, ApiError> {
@@ -1206,6 +1349,7 @@ async fn delete_bot(
     if !scope.bots().set_state(bot_id, BotState::Deleting).await? {
         return Err(ApiError::not_found("bot not found"));
     }
+    crate::computer_api::cleanup_bot_computer(&*scope, gov.sandboxes.as_ref(), bot_id).await;
     append_audit(&*scope, &principal, "bot.delete", &bot_id.to_string()).await?;
     Ok(StatusCode::NO_CONTENT)
 }
@@ -1219,10 +1363,17 @@ async fn list_sessions(
     if scope.bots().get(bot_id).await?.is_none() {
         return Err(ApiError::not_found("bot not found"));
     }
-    // A task's session is not a conversation of its own.
+    // A background task's session is not a conversation of its own, but a thread another bot
+    // opened with this one is: it is what the bot is being asked, and what it answered.
     let task_sessions = scope.background_tasks().task_session_ids().await?;
     let mut sessions = scope.sessions().list_by_bot(bot_id, 200, 0).await?;
-    sessions.retain(|s| !task_sessions.contains(&s.id));
+    sessions.retain(|s| {
+        !task_sessions.contains(&s.id)
+            || s.title.as_deref().is_some_and(|t| {
+                t.starts_with(tasks::THREAD_TITLE_PREFIX)
+                    || t.starts_with(tasks::DELEGATED_TITLE_PREFIX)
+            })
+    });
     Ok(Json(sessions))
 }
 
@@ -1330,8 +1481,13 @@ pub(crate) async fn spawn_run_execution(
     let enforce_policy = gov.enforce_policy;
     let vault = Arc::clone(&gov.vault);
     let connector_dispatch = gov.connector_dispatch.clone();
+    let local_browser = gov
+        .sandboxes
+        .as_ref()
+        .map(|manager| Arc::clone(manager.local_browser()));
 
     let gov = Arc::clone(&gov);
+    let model_for_wake = model_owned.clone();
     tokio::spawn(async move {
         let _guard = slot_guard;
         let (tx, mut rx) = mpsc::unbounded_channel();
@@ -1345,13 +1501,28 @@ pub(crate) async fn spawn_run_execution(
         let outcome = match state.store.scope(principal.org_id).await {
             Ok(bg_scope) => {
                 let session = bg_scope.sessions().get(session_id).await.ok().flatten();
-                let sandbox = gov
-                    .sandboxes
-                    .clone()
-                    .zip(session.as_ref().map(|s| s.bot_id));
+                // A task its parent lent a computer to works on the parent's, not its own.
+                let computer_owner =
+                    match tasks::shared_computer_owner(bg_scope.as_ref(), run_id).await {
+                        Ok(Some(owner)) => Some(owner),
+                        _ => session.as_ref().map(|s| s.bot_id),
+                    };
+                let sandbox = gov.sandboxes.clone().zip(computer_owner);
                 let mut tools: Arc<dyn ToolExecutor> = match &sandbox {
                     Some((manager, bot_id)) => {
-                        Arc::new(SandboxTools::new(Arc::clone(manager), *bot_id))
+                        let _ = manager
+                            .restore_profile_from_store(&*bg_scope, &gov.vault, *bot_id)
+                            .await;
+                        Arc::new(
+                            SandboxTools::new(Arc::clone(manager), *bot_id).with_vault_context(
+                                VaultFillContext {
+                                    store: Arc::clone(&state.store),
+                                    vault: Arc::clone(&gov.vault),
+                                    org_id: principal.org_id,
+                                    actor: principal.subject_id,
+                                },
+                            ),
+                        )
                     }
                     None => Arc::clone(&state.tools),
                 };
@@ -1363,6 +1534,16 @@ pub(crate) async fn spawn_run_execution(
                         org_id: principal.org_id,
                         bot_id: session.bot_id,
                         subject_id: session.subject_id,
+                        run_id,
+                    });
+                }
+                tools = Arc::new(crate::plan::PlanTools { inner: tools });
+                if let Some(session) = &session {
+                    tools = Arc::new(crate::pages::PageTools {
+                        inner: tools,
+                        state: state.clone(),
+                        principal: principal.clone(),
+                        bot_id: session.bot_id,
                         run_id,
                     });
                 }
@@ -1394,9 +1575,17 @@ pub(crate) async fn spawn_run_execution(
                         session: session.clone(),
                         run_id,
                         model: model_owned.clone(),
+                        from_person: false,
                     });
                 }
-                let base_prompt = bot_system_prompt(bg_scope.as_ref(), session_id).await;
+                let mut base_prompt =
+                    with_working_method(bot_system_prompt(bg_scope.as_ref(), session_id).await);
+                if let Some(carried) =
+                    crate::plan::carried_over(bg_scope.as_ref(), session_id, run_id).await
+                {
+                    base_prompt = format!("{base_prompt}\n\n{carried}");
+                }
+                let base_prompt = Some(base_prompt);
                 let context =
                     run_context::prepare(bg_scope.as_ref(), &gov, run_id, base_prompt).await;
                 let (system_prompt, unattended, mut refused) = match context {
@@ -1412,7 +1601,11 @@ pub(crate) async fn spawn_run_execution(
                     },
                     model: model_owned,
                     system_prompt,
-                    max_steps: if is_task { tasks::TASK_MAX_STEPS } else { 8 },
+                    max_steps: if is_task {
+                        tasks::TASK_MAX_STEPS
+                    } else {
+                        INTERACTIVE_MAX_STEPS
+                    },
                     sandbox_id: sandbox.as_ref().map(|(_, id)| SandboxId::from_uuid(*id)),
                 };
                 let mut gov_ctx = if enforce_policy {
@@ -1424,6 +1617,7 @@ pub(crate) async fn spawn_run_execution(
                 if let Some(cd) = connector_dispatch {
                     gov_ctx = gov_ctx.with_connector_dispatch(cd);
                 }
+                gov_ctx.local_browser = local_browser;
                 if unattended {
                     gov_ctx.approval_ttl_secs = run_context::ROUTINE_APPROVAL_TTL_SECS;
                 }
@@ -1445,7 +1639,14 @@ pub(crate) async fn spawn_run_execution(
                     // sees anything.
                     Some(err) => Err(err),
                     None => tokio::select! {
-                        done = execution => done,
+                        done = execution => {
+                            if let Some((ref manager, bot_id)) = sandbox {
+                                let _ = manager
+                                    .seal_and_store_profile(&*bg_scope, &gov.vault, bot_id)
+                                    .await;
+                            }
+                            done
+                        }
                         () = keep_lease(&*bg_scope, run_id, &cfg.worker_id) => Ok(RunState::Running),
                     },
                 }
@@ -1456,6 +1657,9 @@ pub(crate) async fn spawn_run_execution(
         if let Err(err) = outcome {
             tracing::warn!(%run_id, %err, "run failed");
             mark_run_failed(&state, principal.org_id, run_id).await;
+            if let Ok(scope) = state.store.scope(principal.org_id).await {
+                tasks::record_failure(scope.as_ref(), run_id, &err.to_string()).await;
+            }
             let _ = tx.send(AgentEvent::Error {
                 run_id,
                 message: err.to_string(),
@@ -1467,6 +1671,24 @@ pub(crate) async fn spawn_run_execution(
         if let Ok(scope) = state.store.scope(principal.org_id).await {
             receipts::settle_quietly(scope.as_ref(), &gov.automation, run_id).await;
             tasks::report_quietly(scope.as_ref(), run_id).await;
+        }
+        tasks::start_queued(&state, &gov, &principal, run_id).await;
+        if let Err(err) =
+            tasks::wake_after_reply(&state, &gov, &principal, &model_for_wake, run_id).await
+        {
+            tracing::warn!(%run_id, %err, "could not give the asking bot a turn");
+        }
+        if let Err(err) = crate::steer::follow_up_if_missed(
+            &state,
+            &gov,
+            &principal,
+            &model_for_wake,
+            session_id,
+            run_id,
+        )
+        .await
+        {
+            tracing::warn!(%run_id, %err, "could not answer a message sent at the end of a run");
         }
     });
 }
@@ -1510,7 +1732,7 @@ async fn keep_lease(scope: &dyn OrgScope, run_id: Uuid, worker_id: &str) {
 
 /// The model a run was using: the one this process started it with, else the one in its
 /// first checkpoint, else the bot's configured model.
-async fn run_model(
+pub(crate) async fn run_model(
     gov: &GovernanceHandles,
     scope: &dyn OrgScope,
     run: &RunRecord,
@@ -1537,6 +1759,51 @@ async fn run_model(
         .get("model")
         .and_then(|v| v.as_str())
         .map(str::to_string)
+}
+
+/// How every bot is told to work: plan, batch, then verify. This is guidance to the model, not
+/// enforcement; the loop's budgets, repeat nudge and step cap are what actually bound a run.
+pub(crate) const WORKING_METHOD: &str = "\
+Working method:
+1. For anything needing more than two or three tool calls, first write a short plan with update_plan (one line per step), then keep it current: one step in_progress, finished steps done.
+2. Batch independent lookups: pass several queries to web_search in `queries`, and several files to read_file in `paths`, instead of one call per item.
+3. A page may be longer than one snapshot. When a snapshot looks cut off, call browser_read and follow its `offset` until you have what you need.
+4. For programs with a window rather than a web page, use the desktop_* tools (desktop_run, desktop_windows, desktop_screenshot, desktop_click, desktop_type, desktop_key, desktop_focus). You cannot see the screen, so use desktop_windows to find where things are and check results from files or the shell.
+5. If you have list_bots and delegate_to_bot, split work that suits other bots: call list_bots, hand each independent piece to the bot whose role fits (delegate_to_bot, with complete instructions), and tell the user who has what. Their results are posted back here; summarise them when they arrive. For follow-ups and questions use message_bot: that bot remembers the conversation, its reply arrives here, and you get a turn to answer it. Use create_bot only when no existing bot fits.
+6. For a report people will come back to, write it with publish_page (Markdown, one slug per report) and update the same page next time instead of pasting it into chat.
+7. Before you answer, check the result against what was asked. If a step failed or returned nothing, say so plainly rather than guessing, and change approach rather than repeating the same call.";
+
+#[must_use]
+pub(crate) fn with_working_method(base: Option<String>) -> String {
+    match base {
+        Some(b) if !b.trim().is_empty() => format!("{b}\n\n{WORKING_METHOD}"),
+        _ => WORKING_METHOD.to_string(),
+    }
+}
+
+#[cfg(test)]
+mod working_method_tests {
+    use super::*;
+
+    #[test]
+    fn the_bots_own_prompt_comes_first_and_is_kept() {
+        let p = with_working_method(Some("You are Ada.".into()));
+        assert!(p.starts_with("You are Ada."));
+        assert!(p.contains("Working method:"));
+    }
+
+    #[test]
+    fn a_bot_without_a_prompt_still_gets_the_method() {
+        assert_eq!(with_working_method(None), WORKING_METHOD);
+        assert_eq!(with_working_method(Some("  ".into())), WORKING_METHOD);
+    }
+
+    #[test]
+    fn the_method_names_the_tools_that_exist() {
+        for name in ["web_search", "read_file", "browser_read"] {
+            assert!(WORKING_METHOD.contains(name));
+        }
+    }
 }
 
 async fn bot_system_prompt(scope: &dyn OrgScope, session_id: Uuid) -> Option<String> {
@@ -1590,6 +1857,30 @@ async fn start_session_run(
             false,
         )
         .await?;
+
+    // "@Name ..." goes straight to that bot, and its reply comes back into this conversation.
+    match tasks::route_mention(state, gov, principal, session, msg.id, content, model).await {
+        Ok(Some(task_run)) => {
+            append_audit(scope, principal, "message.mention", &task_run.to_string()).await?;
+            return Ok(PostMessageResp {
+                message_id: msg.id,
+                run_id: task_run,
+                seq: msg.seq,
+            });
+        }
+        Ok(None) => {}
+        Err(err) => tracing::warn!(%err, "could not route an @mention; the bot here answers"),
+    }
+
+    // The bot is already working: it reads this before its next step, so no second run starts.
+    if let Some(active) = crate::steer::active_run(scope, session.id).await? {
+        append_audit(scope, principal, "run.steered", &active.id.to_string()).await?;
+        return Ok(PostMessageResp {
+            message_id: msg.id,
+            run_id: active.id,
+            seq: msg.seq,
+        });
+    }
 
     let run_id = Uuid::new_v4();
     let run = RunRecord {
@@ -1937,6 +2228,8 @@ async fn request_erasure(
         .lock()
         .await
         .purge_subject(target_subject);
+    crate::computer_api::cleanup_bot_computer(&*scope, gov.sandboxes.as_ref(), target_subject.0)
+        .await;
     Ok((StatusCode::ACCEPTED, Json(receipt)))
 }
 
@@ -2144,7 +2437,7 @@ async fn revoke_secret_grant(
     Ok(StatusCode::NO_CONTENT)
 }
 
-fn map_mcp_api_err(err: McpError) -> ApiError {
+pub(crate) fn map_mcp_api_err(err: McpError) -> ApiError {
     match err {
         McpError::PolicyLocked(m)
         | McpError::PolicyDenied(m)
@@ -2197,7 +2490,7 @@ async fn seed_builtin_catalog_if_empty(
     Ok(scope.connectors_catalog().list_listings(None).await?)
 }
 
-async fn resolve_connector_install(
+pub(crate) async fn resolve_connector_install(
     scope: &dyn OrgScope,
     id: Uuid,
 ) -> Result<ConnectorInstallRecord, ApiError> {
@@ -2228,7 +2521,7 @@ async fn merged_trust_roots(
     Ok(roots)
 }
 
-fn derive_origin_pattern(manifest: &ConnectorManifest) -> String {
+pub(crate) fn derive_origin_pattern(manifest: &ConnectorManifest) -> String {
     manifest
         .auth
         .token_url
@@ -2601,6 +2894,85 @@ async fn grant_bot_connector_handler(
     Ok((StatusCode::CREATED, Json(grant)))
 }
 
+/// Puts a file back as it was before one of the bot's recent writes.
+async fn undo_write_handler(
+    State(state): State<ApiState>,
+    Extension(gov): Extension<Arc<GovernanceHandles>>,
+    headers: HeaderMap,
+    Path((bot_id, undo_id)): Path<(Uuid, Uuid)>,
+) -> Result<StatusCode, ApiError> {
+    let (principal, scope) = authenticate(&state, &headers).await?;
+    if scope.bots().get(bot_id).await?.is_none() {
+        return Err(ApiError::not_found("bot not found"));
+    }
+    let Some(manager) = gov.sandboxes.as_ref() else {
+        return Err(ApiError::not_found("this server has no bot computers"));
+    };
+    manager
+        .undo_write(bot_id, undo_id)
+        .await
+        .map_err(|_| ApiError::not_found("nothing to undo"))?;
+    append_audit(&*scope, &principal, "file.undo", &bot_id.to_string()).await?;
+    Ok(StatusCode::NO_CONTENT)
+}
+
+const MODEL_CACHE_TTL: std::time::Duration = std::time::Duration::from_secs(300);
+
+#[derive(Serialize)]
+pub struct ModelsView {
+    pub provider: ProviderKind,
+    pub models: Vec<orcinus_llm::ModelInfo>,
+    /// What a new bot should use: `ORCINUS_LLM_MODEL` when set, else the provider's first model.
+    pub default_model: Option<String>,
+    /// The provider answered with a list. False when it cannot list models or could not be
+    /// reached, in which case the person types a model id.
+    pub detected: bool,
+}
+
+#[derive(Deserialize)]
+struct ModelsQuery {
+    #[serde(default)]
+    refresh: bool,
+}
+
+async fn list_models_handler(
+    State(state): State<ApiState>,
+    Extension(gov): Extension<Arc<GovernanceHandles>>,
+    headers: HeaderMap,
+    axum::extract::Query(q): axum::extract::Query<ModelsQuery>,
+) -> Result<Json<ModelsView>, ApiError> {
+    let (_principal, _scope) = authenticate(&state, &headers).await?;
+    let cached = {
+        let guard = gov.model_cache.lock().await;
+        guard
+            .as_ref()
+            .filter(|(at, _)| !q.refresh && at.elapsed() < MODEL_CACHE_TTL)
+            .map(|(_, models)| models.clone())
+    };
+    let models = match cached {
+        Some(models) => models,
+        None => match state.provider.list_models().await {
+            Ok(models) => {
+                *gov.model_cache.lock().await = Some((std::time::Instant::now(), models.clone()));
+                models
+            }
+            // Not being able to list is not an error for the person: they can type an id.
+            Err(_) => Vec::new(),
+        },
+    };
+    let configured = std::env::var("ORCINUS_LLM_MODEL")
+        .ok()
+        .map(|m| m.trim().to_string())
+        .filter(|m| !m.is_empty());
+    let default_model = configured.or_else(|| models.first().map(|m| m.id.clone()));
+    Ok(Json(ModelsView {
+        provider: state.provider.kind(),
+        detected: !models.is_empty(),
+        models,
+        default_model,
+    }))
+}
+
 async fn get_policy_lock(
     State(state): State<ApiState>,
     Extension(gov): Extension<Arc<GovernanceHandles>>,
@@ -2772,6 +3144,7 @@ async fn authenticate_ws(state: &ApiState, headers: &HeaderMap) -> Result<AuthPr
 
 async fn sandbox_stream_upgrade(
     State(state): State<ApiState>,
+    Extension(gov): Extension<Arc<GovernanceHandles>>,
     headers: HeaderMap,
     Path(sandbox_id): Path<Uuid>,
     Query(query): Query<SandboxStreamQuery>,
@@ -2789,8 +3162,16 @@ async fn sandbox_stream_upgrade(
     } else {
         StreamMode::ViewOnly
     };
+    let sandboxes = gov.sandboxes.clone();
     Ok(ws.on_upgrade(move |socket| {
-        handle_sandbox_stream(state, None, principal, SandboxId(sandbox_id), mode, socket)
+        handle_sandbox_stream(
+            state,
+            sandboxes,
+            principal,
+            SandboxId(sandbox_id),
+            mode,
+            socket,
+        )
     }))
 }
 
@@ -2847,6 +3228,58 @@ async fn lease_mode(
     })
 }
 
+async fn forward_display_input(
+    state: &ApiState,
+    principal: &AuthPrincipal,
+    manager: &SandboxManager,
+    sandbox_id: SandboxId,
+    client_msg: StreamClientMessage,
+    last_png: &mut Vec<u8>,
+) -> StreamServerMessage {
+    let forward_res = match client_msg {
+        StreamClientMessage::Pointer { x, y, button } => {
+            manager
+                .driver()
+                .browser_input_pointer(sandbox_id, x, y, button)
+                .await
+        }
+        StreamClientMessage::Key { key, pressed } => {
+            manager
+                .driver()
+                .browser_input_key(sandbox_id, &key, pressed)
+                .await
+        }
+        StreamClientMessage::Scroll { dx, dy } => {
+            manager
+                .driver()
+                .browser_input_scroll(sandbox_id, dx, dy)
+                .await
+        }
+        _ => return StreamServerMessage::Pong,
+    };
+    if let Err(e) = forward_res {
+        return StreamServerMessage::Error {
+            message: e.to_string(),
+        };
+    }
+    if let Ok(scope) = state.store.scope(principal.org_id).await {
+        let _ = append_audit(
+            &*scope,
+            principal,
+            "stream.control.input",
+            &sandbox_id.to_string(),
+        )
+        .await;
+    }
+    match manager.driver().screenshot(sandbox_id).await {
+        Ok(png) if !png.is_empty() => {
+            *last_png = png.clone();
+            StreamServerMessage::ScreenPng { png }
+        }
+        _ => StreamServerMessage::Pong,
+    }
+}
+
 async fn handle_sandbox_stream(
     state: ApiState,
     terminal: Option<Arc<SandboxManager>>,
@@ -2861,29 +3294,65 @@ async fn handle_sandbox_stream(
     }));
     let (mut sender, mut receiver) = socket.split();
     let pty = Uuid::new_v4();
-    let terminal = match terminal {
-        Some(manager) => match manager.ensure(sandbox_id.0).await {
+    let sandbox_mgr = terminal;
+    let pty_mgr = match &sandbox_mgr {
+        Some(manager) => match async {
+            let scope = state
+                .store
+                .scope(principal.org_id)
+                .await
+                .map_err(|e| orcinus_sandbox::driver::DriverError::Runtime(e.to_string()))?;
+            manager.prepare(&*scope, sandbox_id.0).await?;
+            manager.ensure(sandbox_id.0).await
+        }
+        .await
+        {
             Ok(id) => manager
                 .driver()
                 .pty_open(id, pty)
                 .await
-                .map(|()| Arc::clone(&manager)),
+                .map(|()| Arc::clone(manager)),
             Err(e) => Err(e),
         }
         .map_err(|e| tracing::warn!(err = %e, "cannot open a sandbox terminal"))
         .ok(),
         None => None,
     };
+    if sandbox_mgr.is_some() {
+        let status_text = if matches!(mode, StreamMode::Control { .. }) {
+            "Human control active (bot paused)"
+        } else {
+            "Live view connected (view-only; take control to type or click)"
+        };
+        if let Ok(raw) = serde_json::to_string(&StreamServerMessage::StatusLine {
+            text: status_text.into(),
+        }) {
+            let _ = sender.send(AxumWsMsg::Text(raw.into())).await;
+        }
+    }
+    let mut last_png: Vec<u8> = Vec::new();
     let mut output = tokio::time::interval(std::time::Duration::from_millis(150));
     output.set_missed_tick_behavior(tokio::time::MissedTickBehavior::Delay);
+    let mut screen_tick = tokio::time::interval(std::time::Duration::from_millis(250));
+    screen_tick.set_missed_tick_behavior(tokio::time::MissedTickBehavior::Delay);
     loop {
         let reply = tokio::select! {
-            _ = output.tick(), if terminal.is_some() => {
-                let Some(manager) = &terminal else { continue };
+            _ = output.tick(), if pty_mgr.is_some() => {
+                let Some(manager) = &pty_mgr else { continue };
                 match manager.driver().pty_read(sandbox_id, pty).await {
                     Ok(data) if data.is_empty() => continue,
                     Ok(data) => StreamServerMessage::TerminalOutput { session_id: pty, data },
                     Err(_) => break,
+                }
+            }
+            _ = screen_tick.tick(), if sandbox_mgr.is_some() => {
+                let Some(manager) = &sandbox_mgr else { continue };
+                match manager.driver().screenshot(sandbox_id).await {
+                    Ok(png) if !png.is_empty() && png != last_png => {
+                        last_png = png.clone();
+                        StreamServerMessage::ScreenPng { png }
+                    }
+                    _ => continue,
                 }
             }
             inbound = receiver.next() => {
@@ -2898,14 +3367,14 @@ async fn handle_sandbox_stream(
                     Ok(client_msg) => {
                         let current = lease_mode(&state, &principal, sandbox_id).await;
                         let effective = current.as_ref().unwrap_or(&mode);
-                        if let Some(manager) = &terminal {
+                        if let Some(manager) = &sandbox_mgr {
                             manager.touch(sandbox_id.0).await;
                         }
                         match gw.authorize_input(sandbox_id, effective, &client_msg).await {
                             Err(e) => StreamServerMessage::Error { message: e.to_string() },
-                            Ok(()) => match (client_msg, &terminal) {
-                                (StreamClientMessage::TerminalInput { data, .. }, Some(manager)) => {
-                                    match manager.driver().pty_input(sandbox_id, pty, data).await {
+                            Ok(()) => match (&client_msg, &pty_mgr, &sandbox_mgr) {
+                                (StreamClientMessage::TerminalInput { data, .. }, Some(manager), _) => {
+                                    match manager.driver().pty_input(sandbox_id, pty, data.clone()).await {
                                         Ok(data) => StreamServerMessage::TerminalOutput {
                                             session_id: pty,
                                             data,
@@ -2913,12 +3382,28 @@ async fn handle_sandbox_stream(
                                         Err(e) => StreamServerMessage::Error { message: e.to_string() },
                                     }
                                 }
-                                (StreamClientMessage::TerminalInput { .. }, None) => {
+                                (StreamClientMessage::TerminalInput { .. }, None, _) => {
                                     StreamServerMessage::Error {
                                         message: "no sandbox terminal is available".into(),
                                     }
                                 }
-                                // There is no display yet, so pointer and key input go nowhere.
+                                (
+                                    StreamClientMessage::Pointer { .. }
+                                    | StreamClientMessage::Key { .. }
+                                    | StreamClientMessage::Scroll { .. },
+                                    _,
+                                    Some(manager),
+                                ) => {
+                                    forward_display_input(
+                                        &state,
+                                        &principal,
+                                        manager,
+                                        sandbox_id,
+                                        client_msg,
+                                        &mut last_png,
+                                    )
+                                    .await
+                                }
                                 _ => StreamServerMessage::Pong,
                             },
                         }
@@ -2935,7 +3420,7 @@ async fn handle_sandbox_stream(
             break;
         }
     }
-    if let Some(manager) = terminal {
+    if let Some(manager) = pty_mgr {
         let _ = manager.driver().pty_close(sandbox_id, pty).await;
     }
 }

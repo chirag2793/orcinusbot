@@ -11,6 +11,7 @@ pub mod residency;
 pub mod types;
 pub mod usage;
 
+pub use adapters::models::ModelInfo;
 pub use error::LlmError;
 pub use fake::{FakeProvider, FakeResponse};
 pub use pricing::{PriceEntry, PriceTable};

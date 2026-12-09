@@ -70,7 +70,7 @@ const LOCKED_MARKETPLACE_POLICY: PolicyLockState = {
 const SAMPLE_CONNECTORS: ConnectorListingView[] = [
   {
     id: "conn-verified-1",
-    connector_id: "github-enterprise",
+    connector_id: "github",
     version: "1.4.0",
     publisher: "Orcinus Verified",
     review_status: "verified",
@@ -83,6 +83,7 @@ const SAMPLE_CONNECTORS: ConnectorListingView[] = [
   },
   {
     id: "conn-unverified-2",
+    install_id: "install-2",
     connector_id: "community-webhook-relay",
     version: "0.3.1",
     publisher: "Community Publisher",
@@ -132,64 +133,138 @@ function renderConnectorsView(
 }
 
 describe("ConnectorsView", () => {
-  it("lists connectors with permissions, trust badges, review_status, and install_state", async () => {
+  it("shows a catalog of app cards with names, a connected count, and categories", async () => {
     const api = new OrcinusApiClient({ csrfToken: "csrf-test" });
     vi.spyOn(api, "listConnectors").mockResolvedValue(SAMPLE_CONNECTORS);
     vi.spyOn(api, "listBots").mockResolvedValue(SAMPLE_BOTS);
 
     const { container } = renderConnectorsView(api);
 
-    expect(await screen.findByText("github-enterprise")).toBeInTheDocument();
-    expect(screen.getByText("community-webhook-relay")).toBeInTheDocument();
-
-    expect(screen.getByText("repo:read")).toBeInTheDocument();
-    expect(screen.getByText("issues:write")).toBeInTheDocument();
-    expect(screen.getByText("net:egress")).toBeInTheDocument();
-
-    expect(screen.getByText("Verified")).toBeInTheDocument();
-    expect(screen.getByText("Unverified")).toBeInTheDocument();
-    expect(screen.getByText(/connected/i)).toBeInTheDocument();
-    expect(screen.getByText(/installed/i)).toBeInTheDocument();
-    expect(screen.getByText(/unreviewed/i)).toBeInTheDocument();
+    expect(await screen.findByRole("heading", { name: "GitHub" })).toBeInTheDocument();
+    // Connectors this build does not know get a readable name from their id.
+    expect(screen.getByRole("heading", { name: "Community Webhook Relay" })).toBeInTheDocument();
+    expect(screen.getByText("1 connected")).toBeInTheDocument();
+    // Apps are grouped by what they do.
+    expect(screen.getByRole("heading", { name: "Developer tools" })).toBeInTheDocument();
+    expect(screen.getByRole("button", { name: "Manage GitHub" })).toBeInTheDocument();
+    expect(
+      screen.getByRole("button", { name: "Connect Community Webhook Relay" }),
+    ).toBeInTheDocument();
 
     const axeResults = await axe.run(container);
     expect(axeResults.violations).toEqual([]);
   });
 
-  it("disables unverified connector Grant control with PolicyLockIndicator when require_verified_marketplace is true", async () => {
+  it("filters by search and category", async () => {
     const api = new OrcinusApiClient({ csrfToken: "csrf-test" });
     vi.spyOn(api, "listConnectors").mockResolvedValue(SAMPLE_CONNECTORS);
     vi.spyOn(api, "listBots").mockResolvedValue(SAMPLE_BOTS);
-    const grantSpy = vi.spyOn(api, "grantConnector");
+    const user = userEvent.setup();
+    renderConnectorsView(api);
+
+    await screen.findByRole("heading", { name: "GitHub" });
+    await user.type(screen.getByRole("searchbox", { name: /Search apps/i }), "webhook");
+    expect(screen.queryByRole("heading", { name: "GitHub" })).not.toBeInTheDocument();
+    expect(screen.getByRole("heading", { name: "Community Webhook Relay" })).toBeInTheDocument();
+
+    await user.clear(screen.getByRole("searchbox", { name: /Search apps/i }));
+    await user.click(screen.getByRole("button", { name: "Design & Creative" }));
+    expect(screen.queryByRole("heading", { name: "GitHub" })).not.toBeInTheDocument();
+    expect(screen.getByText(/No connectors available/i)).toBeInTheDocument();
+  });
+
+  it("can show only the apps that are connected", async () => {
+    const api = new OrcinusApiClient({ csrfToken: "csrf-test" });
+    vi.spyOn(api, "listConnectors").mockResolvedValue(SAMPLE_CONNECTORS);
+    vi.spyOn(api, "listBots").mockResolvedValue(SAMPLE_BOTS);
+    const user = userEvent.setup();
+    renderConnectorsView(api);
+
+    await screen.findByRole("heading", { name: "Community Webhook Relay" });
+    await user.click(screen.getByRole("switch", { name: "Connected only" }));
+    expect(screen.getByRole("heading", { name: "GitHub" })).toBeInTheDocument();
+    expect(
+      screen.queryByRole("heading", { name: "Community Webhook Relay" }),
+    ).not.toBeInTheDocument();
+  });
+
+  it("shows trust, review status, install state and permissions in the detail dialog", async () => {
+    const api = new OrcinusApiClient({ csrfToken: "csrf-test" });
+    vi.spyOn(api, "listConnectors").mockResolvedValue(SAMPLE_CONNECTORS);
+    vi.spyOn(api, "listBots").mockResolvedValue(SAMPLE_BOTS);
+    const user = userEvent.setup();
+    renderConnectorsView(api);
+
+    await user.click(
+      await screen.findByRole("button", { name: "Connect Community Webhook Relay" }),
+    );
+    const dialog = await screen.findByRole("dialog");
+    expect(within(dialog).getByText("net:egress")).toBeInTheDocument();
+    expect(within(dialog).getByText("Unverified")).toBeInTheDocument();
+    expect(within(dialog).getByText(/unreviewed/i)).toBeInTheDocument();
+    expect(within(dialog).getByText(/installed/i)).toBeInTheDocument();
+    expect(within(dialog).getByText(/not verified by Orcinus/i)).toBeInTheDocument();
+  });
+
+  it("starts one-click OAuth with the client id and opens the provider", async () => {
+    const api = new OrcinusApiClient({ csrfToken: "csrf-test" });
+    vi.spyOn(api, "listConnectors").mockResolvedValue(SAMPLE_CONNECTORS);
+    vi.spyOn(api, "listBots").mockResolvedValue(SAMPLE_BOTS);
+    const installSpy = vi.spyOn(api, "installConnector");
+    const startSpy = vi.spyOn(api, "startConnectorOAuth").mockResolvedValue({
+      authorization_url: "https://github.com/login/oauth/authorize?state=x",
+      redirect_uri: "http://127.0.0.1:8081/v1/oauth/callback",
+    });
+    const openSpy = vi.spyOn(window, "open").mockReturnValue(null);
+    const user = userEvent.setup();
+    renderConnectorsView(api);
+
+    await user.click(
+      await screen.findByRole("button", { name: "Connect Community Webhook Relay" }),
+    );
+    const dialog = await screen.findByRole("dialog");
+    const connect = within(dialog).getByRole("button", { name: "Connect" });
+    expect(connect).toBeDisabled();
+    await user.type(within(dialog).getByLabelText(/OAuth client ID/i), "my-client");
+    await user.type(within(dialog).getByLabelText(/Client secret/i), "s3cret");
+    await user.click(connect);
+
+    await waitFor(() => {
+      expect(startSpy).toHaveBeenCalledWith("install-2", {
+        client_id: "my-client",
+        client_secret: "s3cret",
+      });
+    });
+    // Already installed: no second install.
+    expect(installSpy).not.toHaveBeenCalled();
+    expect(openSpy).toHaveBeenCalledWith(
+      "https://github.com/login/oauth/authorize?state=x",
+      "_blank",
+      "noopener",
+    );
+  });
+
+  it("disables unverified connectors with a visible policy lock when require_verified_marketplace is true", async () => {
+    const api = new OrcinusApiClient({ csrfToken: "csrf-test" });
+    vi.spyOn(api, "listConnectors").mockResolvedValue(SAMPLE_CONNECTORS);
+    vi.spyOn(api, "listBots").mockResolvedValue(SAMPLE_BOTS);
 
     const { container } = renderConnectorsView(api, LOCKED_MARKETPLACE_POLICY);
 
-    await screen.findByText("community-webhook-relay");
-
-    const unverifiedCard = screen.getByText("community-webhook-relay").closest("article");
+    await screen.findByRole("heading", { name: "Community Webhook Relay" });
+    const unverifiedCard = screen
+      .getByRole("heading", { name: "Community Webhook Relay" })
+      .closest("article");
     if (!unverifiedCard) {
       throw new Error("Expected unverified connector card");
     }
-
-    const verifiedCard = screen.getByText("github-enterprise").closest("article");
-    if (!verifiedCard) {
-      throw new Error("Expected verified connector card");
-    }
-
-    // Unverified connector grant button disabled and PolicyLockIndicator displayed
-    const lockedGrantButton = within(unverifiedCard).getByRole("button", {
-      name: /Grant access/i,
-    });
-    expect(lockedGrantButton).toBeDisabled();
+    expect(
+      within(unverifiedCard).getByRole("button", { name: /Connect Community Webhook Relay/i }),
+    ).toBeDisabled();
     expect(within(unverifiedCard).getByText(/Locked by policy:/i)).toBeInTheDocument();
     expect(within(unverifiedCard).getByText(/enforced server-side/i)).toBeInTheDocument();
 
-    // Verified connector grant button remains enabled
-    const verifiedGrantButton = within(verifiedCard).getByRole("button", {
-      name: /Grant access/i,
-    });
-    expect(verifiedGrantButton).toBeEnabled();
-    expect(grantSpy).not.toHaveBeenCalled();
+    expect(screen.getByRole("button", { name: "Manage GitHub" })).toBeEnabled();
 
     const axeResults = await axe.run(container);
     expect(axeResults.violations).toEqual([]);
@@ -217,17 +292,12 @@ describe("ConnectorsView", () => {
     const user = userEvent.setup();
     renderConnectorsView(api);
 
-    await screen.findByText("github-enterprise");
+    await user.click(await screen.findByRole("button", { name: "Manage GitHub" }));
+    const detail = await screen.findByRole("dialog");
 
-    const verifiedCard = screen.getByText("github-enterprise").closest("article");
-    if (!verifiedCard) {
-      throw new Error("Expected verified connector card");
-    }
-
-    await user.click(within(verifiedCard).getByRole("combobox", { name: /Target bot/i }));
+    await user.click(within(detail).getByRole("combobox", { name: /Target bot/i }));
     await user.click(screen.getByRole("option", { name: "TriageBot" }));
-
-    await user.click(within(verifiedCard).getByRole("button", { name: /Grant access/i }));
+    await user.click(within(detail).getByRole("button", { name: /Grant access/i }));
 
     await waitFor(() => {
       expect(grantSpy).toHaveBeenCalledWith("conn-verified-1", {
@@ -238,12 +308,16 @@ describe("ConnectorsView", () => {
 
     expect((await screen.findAllByText(/cgrant-1/)).length).toBeGreaterThanOrEqual(1);
 
-    // Revoke requires ConfirmDialog
+    // Revoke requires confirmation.
     await user.click(screen.getByRole("button", { name: /Revoke access/i }));
     expect(revokeSpy).not.toHaveBeenCalled();
 
-    const dialog = await screen.findByRole("dialog");
-    await user.click(within(dialog).getByRole("button", { name: /Confirm/i }));
+    const dialogs = await screen.findAllByRole("dialog");
+    const confirm = dialogs[dialogs.length - 1];
+    if (!confirm) {
+      throw new Error("Expected confirm dialog");
+    }
+    await user.click(within(confirm).getByRole("button", { name: /Confirm/i }));
 
     await waitFor(() => {
       expect(revokeSpy).toHaveBeenCalledWith("conn-verified-1", "cgrant-1");

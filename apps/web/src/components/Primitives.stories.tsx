@@ -95,7 +95,7 @@ export const Badges: Story = {
         <FormattedMessage id="story.badge.danger" defaultMessage="Denied" />
       </Badge>
       <Badge variant="taint">
-        <FormattedMessage id="story.badge.taint" defaultMessage="Tainted input" />
+        <FormattedMessage id="story.badge.taint" defaultMessage="Untrusted content" />
       </Badge>
     </div>
   ),

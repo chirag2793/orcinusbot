@@ -6,14 +6,16 @@ use orcinus_core::{ActorId, OrgId, OrgResidency, SubjectId, Waiver, ZdrStatus};
 use uuid::Uuid;
 
 use crate::{
-    ApprovalRecord, AuditRow, BackgroundTaskRecord, BotRecord, BotSkillAllowRecord, BotState,
-    BudgetRecord, ChainStatus, ConnectorBreakerState, ConnectorGrantRecord, ConnectorInstallRecord,
+    ApprovalRecord, AuditRow, BackgroundTaskRecord, BotEgressRuleRecord, BotFileDirection,
+    BotFileRecord, BotRecord, BotSkillAllowRecord, BotState, BrowserProfileRecord, BudgetRecord,
+    ChainStatus, ConnectorBreakerState, ConnectorGrantRecord, ConnectorInstallRecord,
     ConnectorInstallState, ConnectorListingRecord, ConnectorRateStateRecord, ConnectorReviewStatus,
     ConnectorToolRiskRecord, ConnectorTrust, ConnectorVisibility, ControlLeaseRecord,
-    DekEnvelopeRecord, ErasureRequestRecord, EventDeliveryRecord, EventDeliveryState,
-    EventSubscriptionRecord, GuestFormat, GuestImageRecord, GuestOs, ImportMode,
-    ImportSessionRecord, ImportSource, MediaArtifactRecord, MemoryRecord, MemoryStatus,
-    MessageRole, NewAudit, NewSecretRecord, PolicyLockStateRecord, PolicyRuleRecord, ProposalKind,
+    DekEnvelopeRecord, EgressRuleEffect, ErasureRequestRecord, EventDeliveryRecord,
+    EventDeliveryState, EventSubscriptionRecord, GuestFormat, GuestImageRecord, GuestOs,
+    HelpRequestReason, HelpRequestRecord, HelpRequestState, ImportMode, ImportSessionRecord,
+    ImportSource, MediaArtifactRecord, MemoryRecord, MemoryStatus, MessageRole, NewAudit,
+    NewSecretRecord, PageRecord, PolicyLockStateRecord, PolicyRuleRecord, ProposalKind,
     ProposalRecord, ProposalState, ProviderZdrPolicyRecord, ReceiptRecord, RetentionPolicyRecord,
     RoutineAutonomy, RoutineCatchup, RoutineFireRecord, RoutineFireState, RoutineRecord, RunRecord,
     RunState, RunStepRecord, SandboxRecord, SecretGrantRecord, SessionRecord, SkillVersionRecord,
@@ -2278,6 +2280,90 @@ pub async fn run_all_007(store: &dyn Store) {
     assert_eq!(upd.last_manifest_version, "0.7.1");
 }
 
+/// Pages (016): one page per bot and slug, versions that grow, ordering, tenant isolation.
+pub async fn run_all_016_pages(store: &dyn Store) {
+    let org_a = OrgId::new();
+    let org_b = OrgId::new();
+    store.ensure_org(org_a, OrgResidency::Eu).await.unwrap();
+    store.ensure_org(org_b, OrgResidency::Eu).await.unwrap();
+    let a = store.scope(org_a).await.unwrap();
+    let b = store.scope(org_b).await.unwrap();
+    let t0 = Utc.with_ymd_and_hms(2026, 6, 1, 12, 0, 0).unwrap();
+    let bot = Uuid::new_v4();
+    let other_bot = Uuid::new_v4();
+    let page = |bot_id: Uuid, slug: &str, body: u8, at| PageRecord {
+        id: Uuid::new_v4(),
+        org_id: org_a,
+        bot_id,
+        slug: slug.into(),
+        title_enc: vec![1],
+        content_enc: vec![body],
+        tainted: false,
+        version: 1,
+        created_at: at,
+        updated_at: at,
+    };
+
+    let first = a.pages().upsert(page(bot, "weekly", 1, t0)).await.unwrap();
+    assert_eq!((first.version, first.content_enc.clone()), (1, vec![1]));
+
+    // Writing the same slug again keeps the page and its id, and bumps the version.
+    let mut again = page(bot, "weekly", 2, t0 + chrono::Duration::minutes(5));
+    again.tainted = true;
+    let second = a.pages().upsert(again).await.unwrap();
+    assert_eq!(second.id, first.id, "the page keeps its identity");
+    assert_eq!((second.version, second.content_enc.clone()), (2, vec![2]));
+    assert!(second.tainted);
+    assert_eq!(second.created_at, first.created_at);
+    assert_eq!(second.updated_at, t0 + chrono::Duration::minutes(5));
+
+    // Another slug, and the same slug under another bot, are separate pages.
+    let daily = a
+        .pages()
+        .upsert(page(bot, "daily", 3, t0 + chrono::Duration::minutes(10)))
+        .await
+        .unwrap();
+    let theirs = a
+        .pages()
+        .upsert(page(
+            other_bot,
+            "weekly",
+            4,
+            t0 + chrono::Duration::minutes(1),
+        ))
+        .await
+        .unwrap();
+    assert_ne!(theirs.id, first.id);
+
+    let all = a.pages().list(None).await.unwrap();
+    let ids: Vec<Uuid> = all.iter().map(|p| p.id).collect();
+    assert_eq!(ids, vec![daily.id, first.id, theirs.id], "newest first");
+    let mine = a.pages().list(Some(bot)).await.unwrap();
+    assert_eq!(mine.len(), 2);
+    assert_eq!(
+        a.pages().get(first.id).await.unwrap().map(|p| p.version),
+        Some(2)
+    );
+    assert_eq!(
+        a.pages()
+            .get_by_slug(bot, "daily")
+            .await
+            .unwrap()
+            .map(|p| p.id),
+        Some(daily.id)
+    );
+    assert!(a.pages().get_by_slug(bot, "nope").await.unwrap().is_none());
+
+    // Another organisation sees none of it and cannot remove it.
+    assert!(b.pages().get(first.id).await.unwrap().is_none());
+    assert!(b.pages().list(None).await.unwrap().is_empty());
+    assert!(!b.pages().delete(first.id).await.unwrap());
+
+    assert!(a.pages().delete(first.id).await.unwrap());
+    assert!(!a.pages().delete(first.id).await.unwrap());
+    assert!(a.pages().get(first.id).await.unwrap().is_none());
+}
+
 /// Background tasks (004 US11): ordering, single reporter, tenant isolation, erasure.
 pub async fn run_all_004_tasks(store: &dyn Store) {
     let org_a = OrgId::new();
@@ -2355,6 +2441,254 @@ pub async fn run_all_004_tasks(store: &dyn Store) {
     assert!(
         !a.background_tasks()
             .mark_reported(first.run_id, now)
+            .await
+            .unwrap()
+    );
+}
+
+/// Shared contract suite covering Migration 013 browser profiles, help requests, bot files,
+/// per-bot egress rules, and cross-tenant isolation.
+pub async fn run_all_013(store: &dyn Store) {
+    let org_a = OrgId::new();
+    let org_b = OrgId::new();
+    store.ensure_org(org_a, OrgResidency::Eu).await.unwrap();
+    store.ensure_org(org_b, OrgResidency::Other).await.unwrap();
+
+    let scope_a = store.scope(org_a).await.unwrap();
+    let scope_b = store.scope(org_b).await.unwrap();
+    let now = Utc.with_ymd_and_hms(2026, 6, 1, 12, 0, 0).unwrap();
+
+    let sub = SubjectId::new();
+    let bot_id = Uuid::new_v4();
+    scope_a
+        .bots()
+        .upsert(BotRecord {
+            id: bot_id,
+            org_id: org_a,
+            name: "computer-bot".into(),
+            owner_subject: sub,
+            config: serde_json::json!({}),
+            state: BotState::Active,
+            created_at: now,
+            updated_at: now,
+        })
+        .await
+        .unwrap();
+
+    let dek_id = Uuid::new_v4();
+    scope_a
+        .dek_envelopes()
+        .upsert(DekEnvelopeRecord {
+            key_id: dek_id,
+            org_id: org_a,
+            scope: "org".into(),
+            subject_id: None,
+            wrapped_dek: vec![1, 2, 3],
+            kek_ref: "local://test".into(),
+            state: "active".into(),
+            created_at: now,
+            shredded_at: None,
+        })
+        .await
+        .unwrap();
+
+    let session_id = Uuid::new_v4();
+    scope_a
+        .sessions()
+        .create(SessionRecord {
+            id: session_id,
+            org_id: org_a,
+            bot_id,
+            subject_id: sub,
+            title: Some("browser".into()),
+            created_at: now,
+        })
+        .await
+        .unwrap();
+
+    let run_id = Uuid::new_v4();
+    scope_a
+        .runs()
+        .create(RunRecord {
+            id: run_id,
+            org_id: org_a,
+            session_id,
+            bot_id,
+            state: RunState::Running,
+            claimed_by: None,
+            claim_expires_at: None,
+            tainted: false,
+            created_at: now,
+            finished_at: None,
+        })
+        .await
+        .unwrap();
+
+    // 1. Browser profile CRUD & deletion + tenant isolation
+    scope_a
+        .computer()
+        .upsert_browser_profile(BrowserProfileRecord {
+            bot_id,
+            org_id: org_a,
+            object_ref: "s3://profiles/bot-1.enc".into(),
+            key_id: dek_id,
+            size_bytes: 4096,
+            updated_at: now,
+        })
+        .await
+        .unwrap();
+    let prof = scope_a
+        .computer()
+        .get_browser_profile(bot_id)
+        .await
+        .unwrap()
+        .expect("profile stored");
+    assert_eq!(prof.size_bytes, 4096);
+    assert!(
+        scope_b
+            .computer()
+            .get_browser_profile(bot_id)
+            .await
+            .unwrap()
+            .is_none()
+    );
+    assert!(
+        scope_a
+            .computer()
+            .delete_browser_profile(bot_id)
+            .await
+            .unwrap()
+    );
+    assert!(
+        scope_a
+            .computer()
+            .get_browser_profile(bot_id)
+            .await
+            .unwrap()
+            .is_none()
+    );
+
+    // 2. Help requests CAS transition + tenant isolation
+    let hr_id = Uuid::new_v4();
+    scope_a
+        .computer()
+        .create_help_request(HelpRequestRecord {
+            id: hr_id,
+            org_id: org_a,
+            run_id,
+            reason: HelpRequestReason::SignIn,
+            state: HelpRequestState::Waiting,
+            created_at: now,
+            expires_at: now + ChronoDuration::minutes(30),
+        })
+        .await
+        .unwrap();
+    assert_eq!(
+        scope_a
+            .computer()
+            .list_help_requests_for_run(run_id)
+            .await
+            .unwrap()
+            .len(),
+        1
+    );
+    assert!(
+        scope_b
+            .computer()
+            .get_help_request(hr_id)
+            .await
+            .unwrap()
+            .is_none()
+    );
+    assert!(
+        scope_a
+            .computer()
+            .transition_help_request(hr_id, HelpRequestState::Waiting, HelpRequestState::Done)
+            .await
+            .unwrap()
+    );
+    assert!(
+        !scope_a
+            .computer()
+            .transition_help_request(hr_id, HelpRequestState::Waiting, HelpRequestState::Expired)
+            .await
+            .unwrap()
+    );
+
+    // 3. Bot files + tenant isolation + bulk bot delete
+    let f_id = Uuid::new_v4();
+    scope_a
+        .computer()
+        .record_bot_file(BotFileRecord {
+            id: f_id,
+            org_id: org_a,
+            bot_id,
+            run_id: Some(run_id),
+            name: "report.csv".into(),
+            size_bytes: 512,
+            digest: [0x11u8; 32],
+            direction: BotFileDirection::FromBot,
+            created_at: now,
+        })
+        .await
+        .unwrap();
+    assert!(
+        scope_a
+            .computer()
+            .get_bot_file(f_id)
+            .await
+            .unwrap()
+            .is_some()
+    );
+    assert!(
+        scope_b
+            .computer()
+            .get_bot_file(f_id)
+            .await
+            .unwrap()
+            .is_none()
+    );
+    assert_eq!(
+        scope_a
+            .computer()
+            .delete_bot_files_for_bot(bot_id)
+            .await
+            .unwrap(),
+        1
+    );
+
+    // 4. Per-bot egress rules + tenant isolation
+    scope_a
+        .computer()
+        .upsert_egress_rule(BotEgressRuleRecord {
+            bot_id,
+            org_id: org_a,
+            suffix: "example.com".into(),
+            effect: EgressRuleEffect::Allow,
+        })
+        .await
+        .unwrap();
+    assert_eq!(
+        scope_a
+            .computer()
+            .list_egress_rules(bot_id)
+            .await
+            .unwrap()
+            .len(),
+        1
+    );
+    assert!(
+        scope_b
+            .computer()
+            .list_egress_rules(bot_id)
+            .await
+            .unwrap()
+            .is_empty()
+    );
+    assert!(
+        scope_a
+            .computer()
+            .delete_egress_rule(bot_id, "example.com")
             .await
             .unwrap()
     );

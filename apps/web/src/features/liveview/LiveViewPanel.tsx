@@ -1,7 +1,9 @@
+import { ComputerCard } from "./ComputerCard";
+import { terminalSpans } from "./terminalText";
 import * as React from "react";
 import { FormattedMessage, useIntl } from "react-intl";
 import { ApiError } from "../../api/client";
-import type { StreamClientMessage, StreamServerMessage } from "../../api/types";
+import type { BotFileRecord, StreamClientMessage, StreamServerMessage } from "../../api/types";
 import type { WebSocketFactory, WebSocketLike } from "../../api/wsClient";
 import {
   Badge,
@@ -22,6 +24,7 @@ export type LiveViewTransportKind = "ws-png" | "novnc" | "webrtc";
 
 export interface LiveViewAdapterCallbacks {
   readonly onPngFrame: (pngBytes: Uint8Array) => void;
+  readonly onStatusLine?: (text: string) => void;
   readonly onTerminalOutput: (sessionId: string, text: string) => void;
   readonly onConnectionChange: (state: "connecting" | "connected" | "disconnected") => void;
   readonly onError: (message: string) => void;
@@ -33,6 +36,7 @@ export interface LiveViewAdapter {
   disconnect(): void;
   sendPointer(x: number, y: number, button: number): boolean;
   sendKey(key: string, pressed: boolean): boolean;
+  sendScroll?(dx: number, dy: number): boolean;
   sendTerminalInput(sessionId: string, data: number[]): boolean;
   attachExternalSurface?(container: HTMLElement): () => void;
 }
@@ -52,6 +56,12 @@ export type LiveViewStreamAdapterFactory = (
 
 export interface LiveViewPanelProps {
   readonly sandboxId?: string;
+  /** The bot whose computer this is, shown instead of the raw sandbox id. */
+  readonly botName?: string;
+  readonly botId?: string;
+  readonly runId?: string;
+  readonly helpReason?: string | null;
+  readonly onHelpResolved?: () => void;
   readonly terminalSessionId?: string;
   readonly defaultTransport?: LiveViewTransportKind;
   readonly streamAdapterFactory?: LiveViewStreamAdapterFactory;
@@ -108,6 +118,13 @@ function parseStreamServerMessage(raw: unknown): StreamServerMessage | null {
         return null;
       }
       return { type: "screen_png", png };
+    }
+    case "status_line": {
+      const text = parsed["text"];
+      if (typeof text !== "string") {
+        return null;
+      }
+      return { type: "status_line", text };
     }
     case "terminal_output": {
       const sessionId = parsed["session_id"];
@@ -195,6 +212,9 @@ export function createDefaultLiveViewAdapter({
       case "screen_png":
         callbacks.onPngFrame(Uint8Array.from(msg.png));
         break;
+      case "status_line":
+        callbacks.onStatusLine?.(msg.text);
+        break;
       case "terminal_output":
         callbacks.onTerminalOutput(msg.session_id, decoder.decode(Uint8Array.from(msg.data)));
         break;
@@ -275,6 +295,9 @@ export function createDefaultLiveViewAdapter({
     sendKey(key: string, pressed: boolean): boolean {
       return sendOnSocket(streamSocket, { type: "key", key, pressed });
     },
+    sendScroll(dx: number, dy: number): boolean {
+      return sendOnSocket(streamSocket, { type: "scroll", dx, dy });
+    },
     sendTerminalInput(sessionId: string, data: number[]): boolean {
       if (sendOnSocket(terminalSocket, { type: "terminal_input", session_id: sessionId, data })) {
         return true;
@@ -286,6 +309,11 @@ export function createDefaultLiveViewAdapter({
 
 export function LiveViewPanel({
   sandboxId: initialSandboxId,
+  botName,
+  botId,
+  runId,
+  helpReason: initialHelpReason = null,
+  onHelpResolved,
   terminalSessionId = DEFAULT_TERMINAL_SESSION_ID,
   defaultTransport = "ws-png",
   streamAdapterFactory,
@@ -298,6 +326,8 @@ export function LiveViewPanel({
 
   const [sandboxId, setSandboxId] = React.useState<string>(initialSandboxId ?? DEFAULT_SANDBOX_ID);
   const [transport, setTransport] = React.useState<LiveViewTransportKind>(defaultTransport);
+  // Bumped when the computer wakes, so the screen and terminal connect afresh.
+  const [reconnects, setReconnects] = React.useState(0);
   const [connectionState, setConnectionState] = React.useState<
     "connecting" | "connected" | "disconnected"
   >("disconnected");
@@ -310,12 +340,44 @@ export function LiveViewPanel({
   const [nowMs, setNowMs] = React.useState<number>(() => Date.now());
 
   const [frameSrc, setFrameSrc] = React.useState<string | null>(null);
+  // The computer sends a one-pixel placeholder until a browser page is open; that is not a
+  // picture of anything.
+  const [frameBlank, setFrameBlank] = React.useState(false);
   const previousObjectUrlRef = React.useRef<string | null>(null);
   const externalSurfaceRef = React.useRef<HTMLDivElement | null>(null);
   const adapterRef = React.useRef<LiveViewAdapter | null>(null);
 
   const [terminalBuffer, setTerminalBuffer] = React.useState<string>("");
   const [terminalCommand, setTerminalCommand] = React.useState<string>("");
+  const [statusLine, setStatusLine] = React.useState<string | null>(null);
+  const [helpReason, setHelpReason] = React.useState<string | null>(initialHelpReason);
+  const [botFiles, setBotFiles] = React.useState<readonly BotFileRecord[]>([]);
+  const [uploadFilename, setUploadFilename] = React.useState<string>("");
+  const [uploadContent, setUploadContent] = React.useState<string>("");
+
+  React.useEffect(() => {
+    setHelpReason(initialHelpReason);
+  }, [initialHelpReason]);
+
+  React.useEffect(() => {
+    if (!botId) {
+      return;
+    }
+    let cancelled = false;
+    void api
+      .listBotFiles(botId)
+      .then((files) => {
+        if (!cancelled) {
+          setBotFiles(files);
+        }
+      })
+      .catch(() => {
+        // Optional refresh; ignored when offline or unauthenticated in isolated unit tests.
+      });
+    return () => {
+      cancelled = true;
+    };
+  }, [api, botId]);
 
   React.useEffect(() => {
     if (initialSandboxId !== undefined) {
@@ -418,6 +480,9 @@ export function LiveViewPanel({
       onError(message) {
         setLeaseError(message);
       },
+      onStatusLine(text) {
+        setStatusLine(text);
+      },
     };
 
     const adapter = streamAdapterFactory
@@ -456,7 +521,7 @@ export function LiveViewPanel({
         previousObjectUrlRef.current = null;
       }
     };
-  }, [sandboxId, streamAdapterFactory, transport, webSocketFactory]);
+  }, [sandboxId, streamAdapterFactory, transport, webSocketFactory, reconnects]);
 
   const handleTakeControl = async (): Promise<void> => {
     setIsLeasePending(true);
@@ -519,6 +584,51 @@ export function LiveViewPanel({
     adapterRef.current?.sendPointer(x, y, event.button);
   };
 
+  const handleCanvasWheel = (event: React.WheelEvent<HTMLDivElement>): void => {
+    if (!hasActiveLeaseRef.current) {
+      return;
+    }
+    adapterRef.current?.sendScroll?.(Math.round(event.deltaX), Math.round(event.deltaY));
+  };
+
+  const handleResolveHelp = async (): Promise<void> => {
+    if (!runId) {
+      return;
+    }
+    try {
+      await api.resolveRunHelp(runId, { accept: true });
+      setHelpReason(null);
+      onHelpResolved?.();
+    } catch (err) {
+      setLeaseError(err instanceof ApiError ? err.message : "Failed to hand back");
+    }
+  };
+
+  const handleUploadFile = async (event: React.SyntheticEvent<HTMLFormElement>): Promise<void> => {
+    event.preventDefault();
+    const targetBotId = botId ?? sandboxId;
+    if (!uploadFilename.trim()) {
+      return;
+    }
+    const bytes = new TextEncoder().encode(uploadContent);
+    let binary = "";
+    for (const b of bytes) {
+      binary += String.fromCharCode(b);
+    }
+    try {
+      const created = await api.uploadBotFile(targetBotId, {
+        filename: uploadFilename.trim(),
+        content_base64: btoa(binary),
+        ...(runId ? { run_id: runId } : {}),
+      });
+      setBotFiles((prev) => [...prev, created]);
+      setUploadFilename("");
+      setUploadContent("");
+    } catch (err) {
+      setLeaseError(err instanceof ApiError ? err.message : "Failed to upload file");
+    }
+  };
+
   const handleCanvasKeyDown = (event: React.KeyboardEvent<HTMLDivElement>): void => {
     if (!hasActiveLeaseRef.current) {
       return;
@@ -532,6 +642,8 @@ export function LiveViewPanel({
     }
     adapterRef.current?.sendKey(event.key, false);
   };
+
+  const terminalShown = React.useMemo(() => terminalSpans(terminalBuffer), [terminalBuffer]);
 
   const handleSendTerminalCommand = (event: React.SubmitEvent<HTMLFormElement>): void => {
     event.preventDefault();
@@ -580,7 +692,7 @@ export function LiveViewPanel({
   }
 
   return (
-    <div className="stack">
+    <div className="stack liveview">
       <header className="cluster" style={{ justifyContent: "space-between" }}>
         <div className="cluster">
           <Heading style={{ margin: 0, fontSize: embedded ? "var(--text-lg)" : "var(--text-2xl)" }}>
@@ -613,6 +725,16 @@ export function LiveViewPanel({
           </div>
         )}
       </header>
+
+      {botName !== undefined ? (
+        <ComputerCard
+          botId={botId ?? sandboxId}
+          botName={botName}
+          onAwake={() => {
+            setReconnects((n) => n + 1);
+          }}
+        />
+      ) : null}
 
       <Banner
         variant="control"
@@ -672,17 +794,69 @@ export function LiveViewPanel({
           <TabsTrigger value="terminal">
             <FormattedMessage id="liveview.terminalTab" defaultMessage="Terminal" />
           </TabsTrigger>
+          <TabsTrigger value="files">
+            <FormattedMessage id="liveview.filesTab" defaultMessage="Files" />
+          </TabsTrigger>
         </TabsList>
+
+        {helpReason && (
+          <Banner variant="warning" role="alert">
+            <div className="cluster" style={{ justifyContent: "space-between", width: "100%" }}>
+              <span>
+                <FormattedMessage
+                  id="liveview.helpNeededBanner"
+                  defaultMessage="Your bot needs your help: {reason}"
+                  values={{ reason: helpReason }}
+                />
+              </span>
+              {runId && (
+                <Button
+                  type="button"
+                  variant="primary"
+                  size="sm"
+                  onClick={() => {
+                    void handleResolveHelp();
+                  }}
+                >
+                  <FormattedMessage
+                    id="liveview.helpDoneHandBack"
+                    defaultMessage="Done — Hand back"
+                  />
+                </Button>
+              )}
+            </div>
+          </Banner>
+        )}
+
+        {statusLine && (
+          <div
+            data-testid="liveview-status-line"
+            style={{
+              fontSize: "0.875rem",
+              color: "var(--text-muted)",
+              padding: "var(--space-1) 0",
+            }}
+          >
+            {statusLine}
+          </div>
+        )}
 
         <TabsContent value="screen">
           <Card
-            title={intl.formatMessage(
-              {
-                id: "liveview.sandboxLabel",
-                defaultMessage: "Sandbox {sandboxId}",
-              },
-              { sandboxId },
-            )}
+            title={
+              botName !== undefined && botName !== ""
+                ? intl.formatMessage(
+                    { id: "liveview.botScreen", defaultMessage: "{botName} Desktop" },
+                    { botName },
+                  )
+                : intl.formatMessage(
+                    {
+                      id: "liveview.sandboxLabel",
+                      defaultMessage: "Sandbox {sandboxId}",
+                    },
+                    { sandboxId },
+                  )
+            }
           >
             <div
               ref={externalSurfaceRef}
@@ -695,6 +869,7 @@ export function LiveViewPanel({
               aria-disabled={!hasActiveLease}
               tabIndex={hasActiveLease ? 0 : -1}
               onMouseDown={handleCanvasMouseDown}
+              onWheel={handleCanvasWheel}
               onKeyDown={handleCanvasKeyDown}
               onKeyUp={handleCanvasKeyUp}
               style={{
@@ -711,14 +886,29 @@ export function LiveViewPanel({
                 cursor: hasActiveLease ? "crosshair" : "not-allowed",
               }}
             >
+              {frameSrc && frameBlank ? (
+                <p style={{ color: "var(--text-secondary)", margin: "var(--space-4)" }}>
+                  <FormattedMessage
+                    id="liveview.nothingOnScreen"
+                    defaultMessage="Nothing on screen yet. The screen shows a browser page once the bot opens one; commands and files it has used appear under Terminal and Files."
+                  />
+                </p>
+              ) : null}
               {frameSrc ? (
                 <img
                   src={frameSrc}
+                  onLoad={(e) => {
+                    setFrameBlank(e.currentTarget.naturalWidth <= 1);
+                  }}
                   alt={intl.formatMessage({
                     id: "liveview.screenFrameAlt",
                     defaultMessage: "Live sandbox display frame",
                   })}
-                  style={{ maxWidth: "100%", height: "auto", display: "block" }}
+                  style={{
+                    maxWidth: "100%",
+                    height: "auto",
+                    display: frameBlank ? "none" : "block",
+                  }}
                 />
               ) : (
                 <p style={{ color: "var(--text-secondary)", margin: "var(--space-4)" }}>
@@ -735,10 +925,14 @@ export function LiveViewPanel({
 
         <TabsContent value="terminal">
           <Card
-            title={intl.formatMessage({
-              id: "liveview.terminalTab",
-              defaultMessage: "Terminal",
-            })}
+            title={
+              botName !== undefined
+                ? intl.formatMessage(
+                    { id: "liveview.terminalOf", defaultMessage: "{botName} Terminal" },
+                    { botName },
+                  )
+                : intl.formatMessage({ id: "liveview.terminalTab", defaultMessage: "Terminal" })
+            }
           >
             <pre
               role="log"
@@ -761,11 +955,19 @@ export function LiveViewPanel({
                 whiteSpace: "pre-wrap",
               }}
             >
-              {terminalBuffer ||
-                intl.formatMessage({
-                  id: "liveview.terminalEmpty",
-                  defaultMessage: "No terminal output yet.",
-                })}
+              {terminalShown.length > 0
+                ? terminalShown.map((span, index) => (
+                    <span
+                      key={index}
+                      className={`term-span${span.color !== null ? ` term-c${String(span.color)}` : ""}${span.bold ? " term-b" : ""}`}
+                    >
+                      {span.text}
+                    </span>
+                  ))
+                : intl.formatMessage({
+                    id: "liveview.terminalEmpty",
+                    defaultMessage: "No terminal output yet.",
+                  })}
             </pre>
 
             <form className="stack" onSubmit={handleSendTerminalCommand}>
@@ -801,6 +1003,63 @@ export function LiveViewPanel({
                 </Button>
               </div>
             </form>
+          </Card>
+        </TabsContent>
+
+        <TabsContent value="files">
+          <Card className="stack">
+            <form
+              className="stack"
+              onSubmit={(event) => {
+                void handleUploadFile(event);
+              }}
+            >
+              <Input
+                label={intl.formatMessage({
+                  id: "liveview.uploadFile",
+                  defaultMessage: "Upload file",
+                })}
+                placeholder="notes.txt"
+                value={uploadFilename}
+                onChange={(e) => {
+                  setUploadFilename(e.target.value);
+                }}
+              />
+              <Input
+                label="Content"
+                placeholder="File contents..."
+                value={uploadContent}
+                onChange={(e) => {
+                  setUploadContent(e.target.value);
+                }}
+              />
+              <div className="cluster" style={{ justifyContent: "flex-end" }}>
+                <Button type="submit" variant="primary" disabled={!uploadFilename.trim()}>
+                  <FormattedMessage id="liveview.uploadFile" defaultMessage="Upload file" />
+                </Button>
+              </div>
+            </form>
+            {botFiles.length === 0 ? (
+              <p style={{ color: "var(--text-muted)", margin: 0 }}>
+                <FormattedMessage
+                  id="liveview.noFiles"
+                  defaultMessage="No files transferred yet."
+                />
+              </p>
+            ) : (
+              <ul style={{ margin: 0, paddingLeft: "1.25rem" }}>
+                {botFiles.map((f) => (
+                  <li key={f.id}>
+                    <span>{f.name}</span> ({f.size_bytes} B){" "}
+                    <a
+                      href={`/v1/bots/${encodeURIComponent(f.bot_id)}/files/${encodeURIComponent(f.id)}`}
+                    >
+                      <FormattedMessage id="liveview.downloadFile" defaultMessage="Download" />
+                    </a>
+                  </li>
+                ))}
+              </ul>
+            )}
           </Card>
         </TabsContent>
       </Tabs>

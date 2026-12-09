@@ -40,6 +40,11 @@ pub struct RuntimeKeys {
     pub tombstone_file: Option<PathBuf>,
     /// Where bot workspaces go when the sandbox is switched on (local edition).
     pub sandbox_dir: Option<PathBuf>,
+    /// Where the owner's username and password are kept (local edition). Without it the
+    /// install token is the only way in.
+    pub credentials_file: Option<PathBuf>,
+    /// Where the model provider and sealed key chosen in the web app are kept.
+    pub model_file: Option<PathBuf>,
 }
 
 fn env(name: &str) -> Option<String> {
@@ -105,6 +110,8 @@ pub fn local_keys(kek: Zeroizing<[u8; 32]>) -> Result<RuntimeKeys, String> {
         automation_seed: seed,
         tombstone_file: None,
         sandbox_dir: None,
+        credentials_file: None,
+        model_file: None,
     })
 }
 
@@ -135,6 +142,8 @@ pub fn hosted_keys_from_env() -> Result<RuntimeKeys, String> {
         automation_seed: automation_seed(&seed),
         tombstone_file: None,
         sandbox_dir: None,
+        credentials_file: None,
+        model_file: None,
     })
 }
 
@@ -153,6 +162,26 @@ pub fn provider_from_env() -> Result<Option<ConfiguredProvider>, String> {
     let Some(name) = env("ORCINUS_LLM_PROVIDER") else {
         return Ok(None);
     };
+    provider_from_parts(
+        &name,
+        env("ORCINUS_LLM_BASE_URL"),
+        secret_env("ORCINUS_LLM_API_KEY"),
+        env("ORCINUS_LLM_REGION"),
+    )
+    .map(Some)
+}
+
+/// The providers a person can pick, by the name used in settings and the environment.
+pub const PROVIDER_NAMES: [&str; 5] =
+    ["anthropic", "openai", "gemini", "deepseek", "openai-compat"];
+
+/// Builds a provider from its parts, so the environment and the settings page share one path.
+pub fn provider_from_parts(
+    name: &str,
+    base_url: Option<String>,
+    api_key: Option<String>,
+    region: Option<String>,
+) -> Result<ConfiguredProvider, String> {
     let (kind, default_url) = match name.to_ascii_lowercase().as_str() {
         "anthropic" => (ProviderKind::Anthropic, Some("https://api.anthropic.com")),
         "openai" => (ProviderKind::OpenAi, Some("https://api.openai.com/v1")),
@@ -162,18 +191,18 @@ pub fn provider_from_env() -> Result<Option<ConfiguredProvider>, String> {
         ),
         "deepseek" => (ProviderKind::DeepSeek, Some("https://api.deepseek.com/v1")),
         "openai-compat" => (ProviderKind::OpenAiCompat, None),
-        other => return Err(format!("unknown ORCINUS_LLM_PROVIDER `{other}`")),
+        other => return Err(format!("unknown model provider `{other}`")),
     };
-    let base_url = env("ORCINUS_LLM_BASE_URL")
+    let base_url = base_url
         .or_else(|| default_url.map(str::to_string))
-        .ok_or("ORCINUS_LLM_BASE_URL must be set for openai-compat")?;
+        .ok_or("a base URL is needed for an OpenAI-compatible provider")?;
     let cfg = AdapterConfig {
-        api_key: secret_env("ORCINUS_LLM_API_KEY").map(SecretString::from),
+        api_key: api_key.map(SecretString::from),
         base_url,
         // A key supplied by the operator has unverified data retention. The residency
         // check uses this, so an EU organisation stays blocked without a waiver.
         zdr_metadata: Some(ProviderZdrMetadata {
-            region: env("ORCINUS_LLM_REGION").map_or(Region::Unknown, |r| Region::parse(&r)),
+            region: region.map_or(Region::Unknown, |r| Region::parse(&r)),
             zdr_status: ZdrStatus::ByoKeyUnverified,
         }),
         allow_insecure_localhost: true,
@@ -187,7 +216,7 @@ pub fn provider_from_env() -> Result<Option<ConfiguredProvider>, String> {
         ProviderKind::OpenAiCompat => OpenAiCompatAdapter::new(cfg).map(|p| Arc::new(p) as _),
         ProviderKind::Fake => return Err("the fake provider is for tests only".to_string()),
     };
-    Ok(Some((provider.map_err(|e| e.to_string())?, kind)))
+    Ok((provider.map_err(|e| e.to_string())?, kind))
 }
 
 /// Durable erasure records for the hosted edition. Without a bucket, erasure requests
@@ -214,7 +243,9 @@ pub fn connector_dispatch(edition: Edition, vault: Arc<VaultService>) -> Connect
     let limiter = Arc::new(ConnectorRateLimiter::new(RateLimitConfig::default()));
     let mut ctx = ConnectorDispatchContext::new(edition, Arc::clone(&limiter))
         .with_vault(vault)
-        .with_search_registry(Arc::new(SwappableSearchRegistry::new()));
+        .with_search_registry(Arc::new(SwappableSearchRegistry::from_settings(|k| {
+            std::env::var(k).ok()
+        })));
     let mut ids: Vec<String> = [
         "github",
         "slack",

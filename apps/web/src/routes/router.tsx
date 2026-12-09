@@ -21,6 +21,9 @@ import {
   Lock,
   Menu,
   MessageSquare,
+  PanelLeftClose,
+  PanelLeftOpen,
+  FileText,
   Monitor,
   Plug,
   Settings,
@@ -34,11 +37,14 @@ import { Badge, Banner, Button, Card, SkipLink, TooltipProvider } from "../compo
 import { BrandMark } from "../components/BrandMark";
 import { usePendingApprovals } from "../features/approvals/usePendingApprovals";
 import { AuthView } from "../features/auth/AuthView";
+import { ChangePasswordView } from "../features/auth/ChangePasswordView";
+import { CommandPalette } from "../features/chat/CommandPalette";
 import { ConversationList } from "../features/chat/ConversationList";
 import { useWorkspace, WorkspaceProvider } from "../features/chat/workspace";
 import { SettingsView } from "../features/settings/SettingsView";
 import { formatExplicitTimestamp } from "../i18n";
 import { useOrcinusApp } from "../state/sessionStore";
+import { useAdvancedMode } from "../state/interfaceMode";
 
 const LazyBotsAndChatView = React.lazy(() =>
   import("../features/chat/BotsAndChatView").then((m) => ({
@@ -61,6 +67,12 @@ const LazyApprovalsView = React.lazy(() =>
 const LazyRoutinesView = React.lazy(() =>
   import("../features/routines/RoutinesView").then((m) => ({
     default: m.RoutinesView,
+  })),
+);
+
+const LazyPagesView = React.lazy(() =>
+  import("../features/pages/PagesView").then((m) => ({
+    default: m.PagesView,
   })),
 );
 
@@ -90,6 +102,7 @@ export type AppRoutePath =
   | "/liveview"
   | "/approvals"
   | "/routines"
+  | "/pages"
   | "/usage"
   | "/vault"
   | "/connectors"
@@ -123,6 +136,7 @@ const WORK_ITEMS: readonly NavItemConfig[] = [
     requiredRoles: OPERATORS,
   },
   { to: "/routines", testId: "nav-routines", messageId: "nav.routines", icon: CalendarClock },
+  { to: "/pages", testId: "nav-pages", messageId: "nav.pages", icon: FileText },
 ];
 
 const MANAGE_ITEMS: readonly NavItemConfig[] = [
@@ -204,6 +218,24 @@ export function AppShell({ children }: AppShellProps = {}): React.ReactElement {
   } = useOrcinusApp();
 
   const [mobileMenuOpen, setMobileMenuOpen] = React.useState(false);
+  // The side panel can be folded away on a wide screen; the choice is remembered.
+  const [navCollapsed, setNavCollapsed] = React.useState(() => {
+    try {
+      return globalThis.localStorage.getItem("orcinus.nav-collapsed") === "1";
+    } catch {
+      return false;
+    }
+  });
+  const toggleNavCollapsed = (): void => {
+    setNavCollapsed((prev) => {
+      try {
+        globalThis.localStorage.setItem("orcinus.nav-collapsed", prev ? "0" : "1");
+      } catch {
+        // Not remembered; it still works for this visit.
+      }
+      return !prev;
+    });
+  };
   const [notificationsOpen, setNotificationsOpen] = React.useState(false);
   const [isSigningOut, setIsSigningOut] = React.useState(false);
 
@@ -224,6 +256,14 @@ export function AppShell({ children }: AppShellProps = {}): React.ReactElement {
   const navigate = useNavigate();
   const pendingCount = usePendingApprovals(10_000, currentPath).pending.length;
 
+  const advancedMode = useAdvancedMode();
+  // Simple shows what a person needs to get work done. A page that is open stays listed.
+  const ADVANCED_ONLY: readonly string[] = ["/liveview", "/usage", "/vault"];
+  const shown = (items: readonly NavItemConfig[]): readonly NavItemConfig[] =>
+    items.filter(
+      (item) => advancedMode || !ADVANCED_ONLY.includes(item.to) || item.to === currentPath,
+    );
+
   const renderNavItem = (item: NavItemConfig): React.ReactElement => {
     const Icon = item.icon;
     const isActive =
@@ -236,6 +276,7 @@ export function AppShell({ children }: AppShellProps = {}): React.ReactElement {
         <Link
           to={item.to}
           data-testid={item.testId}
+          data-label={intl.formatMessage({ id: item.messageId })}
           aria-current={isActive ? "page" : undefined}
           aria-describedby={showCount ? "nav-pending-approvals" : undefined}
           className="app-nav__link"
@@ -313,12 +354,38 @@ export function AppShell({ children }: AppShellProps = {}): React.ReactElement {
   const closeMenu = (): void => {
     setMobileMenuOpen(false);
   };
+  const manageRef = React.useRef<HTMLDetailsElement | null>(null);
+  // Folded, picking a page (or folding the panel) closes the pop-out.
+  React.useEffect(() => {
+    if (navCollapsed) {
+      manageRef.current?.removeAttribute("open");
+    }
+  }, [navCollapsed, currentPath]);
+  React.useEffect(() => {
+    if (!navCollapsed) {
+      return;
+    }
+    const closeOutside = (event: MouseEvent): void => {
+      const group = manageRef.current;
+      if (group?.open === true && !group.contains(event.target as Node)) {
+        group.removeAttribute("open");
+      }
+    };
+    document.addEventListener("mousedown", closeOutside);
+    return () => {
+      document.removeEventListener("mousedown", closeOutside);
+    };
+  }, [navCollapsed]);
 
   return (
     <TooltipProvider>
       <WorkspaceProvider>
-        <div className={`app-shell${signedIn ? "" : " app-shell--signed-out"}`}>
+        <div
+          className={`app-shell${signedIn ? "" : " app-shell--signed-out"}`}
+          data-nav={signedIn && navCollapsed ? "collapsed" : "open"}
+        >
           <SkipLink href="#main-content" />
+          {signedIn ? <CommandPalette /> : null}
 
           {signedIn ? (
             <aside className="app-nav" data-testid="app-nav">
@@ -328,6 +395,30 @@ export function AppShell({ children }: AppShellProps = {}): React.ReactElement {
                   <span>OrcinusBot</span>
                 </Link>
 
+                <button
+                  type="button"
+                  className="icon-button app-nav__collapse"
+                  aria-expanded={!navCollapsed}
+                  aria-controls="primary-navigation"
+                  aria-label={
+                    navCollapsed
+                      ? intl.formatMessage({
+                          id: "nav.expand",
+                          defaultMessage: "Show the side panel",
+                        })
+                      : intl.formatMessage({
+                          id: "nav.collapse",
+                          defaultMessage: "Hide the side panel",
+                        })
+                  }
+                  onClick={toggleNavCollapsed}
+                >
+                  {navCollapsed ? (
+                    <PanelLeftOpen size={18} aria-hidden="true" />
+                  ) : (
+                    <PanelLeftClose size={18} aria-hidden="true" />
+                  )}
+                </button>
                 <button
                   type="button"
                   className="icon-button app-nav__toggle"
@@ -365,18 +456,28 @@ export function AppShell({ children }: AppShellProps = {}): React.ReactElement {
                   }}
                 />
                 <ul className="app-nav__list">
-                  {WORK_ITEMS.map(renderNavItem)}
+                  {shown(WORK_ITEMS).map(renderNavItem)}
                   {loginEnabled ? renderNavItem(ACCOUNT_ITEM) : null}
                 </ul>
                 <details
+                  ref={manageRef}
                   className="app-nav__manage"
-                  open={MANAGE_ITEMS.some((item) => item.to === currentPath) || undefined}
+                  // Folded, the group is a pop-out menu from the dots, closed until asked for.
+                  open={
+                    (!navCollapsed && MANAGE_ITEMS.some((item) => item.to === currentPath)) ||
+                    undefined
+                  }
                 >
-                  <summary className="app-nav__link">
+                  <summary
+                    className="app-nav__link"
+                    data-label={intl.formatMessage({ id: "nav.manage", defaultMessage: "Manage" })}
+                  >
                     <Ellipsis size={18} aria-hidden="true" />
-                    <FormattedMessage id="nav.manage" defaultMessage="Manage" />
+                    <span>
+                      <FormattedMessage id="nav.manage" defaultMessage="Manage" />
+                    </span>
                   </summary>
-                  <ul className="app-nav__list">{MANAGE_ITEMS.map(renderNavItem)}</ul>
+                  <ul className="app-nav__list">{shown(MANAGE_ITEMS).map(renderNavItem)}</ul>
                 </details>
                 <div className="app-nav__footer">
                   <span className="conn" data-state={wsState} data-testid="ws-status-badge">
@@ -535,7 +636,12 @@ export function AppShell({ children }: AppShellProps = {}): React.ReactElement {
               tabIndex={-1}
               className={`app-content${CHAT_PATHS.includes(currentPath) && signedIn ? " app-content--chat" : ""}`}
             >
-              <React.Suspense fallback={<RouteLoadingFallback />}>
+              {/* Keyed so a new page fades in; the chat pages share one key so moving between
+                  them keeps the conversation. */}
+              <React.Suspense
+                key={CHAT_PATHS.includes(currentPath) ? "chat" : currentPath}
+                fallback={<RouteLoadingFallback />}
+              >
                 {children ?? <Outlet />}
               </React.Suspense>
             </main>
@@ -546,8 +652,21 @@ export function AppShell({ children }: AppShellProps = {}): React.ReactElement {
   );
 }
 
+/** Until the starting password is replaced, nothing else in the app is reachable. */
+function PasswordGate({ children }: { readonly children: React.ReactNode }): React.ReactElement {
+  const { session } = useOrcinusApp();
+  if (session?.authenticated && session.password_change_required === true) {
+    return <ChangePasswordView />;
+  }
+  return <>{children}</>;
+}
+
 const rootRoute = createRootRoute({
-  component: () => <AppShell />,
+  component: () => (
+    <PasswordGate>
+      <AppShell />
+    </PasswordGate>
+  ),
 });
 
 const indexRoute = createRoute({
@@ -578,7 +697,7 @@ function SelectedBotLiveView(): React.ReactElement {
   return (
     <LazyLiveViewPanel
       key={selectedBot?.id ?? "none"}
-      {...(selectedBot ? { sandboxId: selectedBot.id } : {})}
+      {...(selectedBot ? { sandboxId: selectedBot.id, botName: selectedBot.name } : {})}
     />
   );
 }
@@ -619,6 +738,16 @@ const routinesRoute = createRoute({
   component: () => (
     <ProtectedRoute>
       <LazyRoutinesView />
+    </ProtectedRoute>
+  ),
+});
+
+const pagesRoute = createRoute({
+  getParentRoute: () => rootRoute,
+  path: "/pages",
+  component: () => (
+    <ProtectedRoute>
+      <LazyPagesView />
     </ProtectedRoute>
   ),
 });
@@ -671,6 +800,7 @@ const routeTree = rootRoute.addChildren([
   liveViewRoute,
   approvalsRoute,
   routinesRoute,
+  pagesRoute,
   usageRoute,
   vaultRoute,
   connectorsRoute,

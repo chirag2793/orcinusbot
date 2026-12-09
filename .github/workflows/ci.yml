@@ -137,6 +137,13 @@ jobs:
           cargo test --locked -p orcinus-sandbox --test drivers_007_contract
           cargo test --locked -p orcinus-tests --test security -- fuzz_007 leak_canaries_007 failure_injection_007
           ./scripts/vm-matrix.sh --verify-local
+      - name: bot-computer-013-conformance
+        run: |
+          cargo test --locked -p orcinus-sandbox --lib
+          cargo test --locked -p orcinus-tests --test security -- egress_escape_013 browser_cdp_013 failure_injection_013 fuzz_013 leak_canaries_013
+          cargo test --locked -p orcinus-tests --test props -- bot_computer_013
+          cargo test --locked -p orcinus-tests --test integration -- bot_computer_013
+          cargo test --locked -p orcinus-tests --test supplychain -- bot_computer_013_gates
       - name: Check benchmark regression threshold (<=20%)
         run: ./scripts/check-bench.sh
 
@@ -152,7 +159,7 @@ jobs:
       matrix:
         include:
           - crate: orcinus-sandbox
-            targets: "frame_decoder path_confine telemetry_ingest cdp_msg element_ref"
+            targets: "frame_decoder path_confine telemetry_ingest cdp_msg element_ref cdp_ax_tree proxy_request_line download_filename host_guest_frame"
           - crate: orcinus-llm
             targets: "sse_anthropic sse_openai sse_gemini sse_deepseek"
           - crate: orcinus-agent

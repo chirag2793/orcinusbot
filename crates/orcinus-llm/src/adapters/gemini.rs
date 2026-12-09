@@ -181,4 +181,14 @@ impl LlmProvider for GeminiAdapter {
     fn limits_of(&self, headers: &http::HeaderMap) -> Vec<LabelledFigure> {
         limits_of(ProviderKind::Gemini, headers)
     }
+
+    async fn list_models(&self) -> Result<Vec<crate::adapters::models::ModelInfo>, LlmError> {
+        crate::adapters::models::fetch_models(
+            &self.client,
+            &self.cfg,
+            &self.base_url,
+            ProviderKind::Gemini,
+        )
+        .await
+    }
 }

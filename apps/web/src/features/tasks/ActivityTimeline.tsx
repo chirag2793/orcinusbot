@@ -1,12 +1,14 @@
-import type * as React from "react";
-import { Wrench } from "lucide-react";
+import * as React from "react";
+import { Circle, CircleCheck, CircleDot, Undo2, Wrench } from "lucide-react";
 import { FormattedMessage } from "react-intl";
 import type { ActivityStep } from "../../api/types";
 import { SafeMarkdown } from "../../components/SafeMarkdown";
-import { Badge } from "../../components/ui";
+import { Badge, Button } from "../../components/ui";
+import { useOrcinusApp } from "../../state/sessionStore";
+import { useAdvancedMode } from "../../state/interfaceMode";
 
 /** A plain sentence for a step, chosen from the tool's name, never from model text. */
-function StepLabel({ tool }: { readonly tool: string }): React.ReactElement {
+export function StepLabel({ tool }: { readonly tool: string }): React.ReactElement {
   switch (tool) {
     case "shell_exec":
       return <FormattedMessage id="activity.command" defaultMessage="Running a command" />;
@@ -18,6 +20,18 @@ function StepLabel({ tool }: { readonly tool: string }): React.ReactElement {
       return <FormattedMessage id="activity.search" defaultMessage="Searching the web" />;
     case "memory_remember":
       return <FormattedMessage id="activity.remember" defaultMessage="Saving to memory" />;
+    case "update_plan":
+      return <FormattedMessage id="activity.plan" defaultMessage="Updating its task list" />;
+    case "list_bots":
+      return <FormattedMessage id="activity.listBots" defaultMessage="Looking at the team" />;
+    case "delegate_to_bot":
+      return (
+        <FormattedMessage id="activity.delegate" defaultMessage="Handing work to another bot" />
+      );
+    case "message_bot":
+      return <FormattedMessage id="activity.messageBot" defaultMessage="Messaging another bot" />;
+    case "create_bot":
+      return <FormattedMessage id="activity.createBot" defaultMessage="Creating a bot" />;
     case "start_background_task":
       return (
         <FormattedMessage id="activity.startTask" defaultMessage="Starting a background task" />
@@ -35,18 +49,144 @@ function StepLabel({ tool }: { readonly tool: string }): React.ReactElement {
   }
 }
 
+interface PlanRow {
+  readonly text: string;
+  readonly status: "pending" | "in_progress" | "done";
+}
+
+/** The items of an `update_plan` call, or null when the arguments are not a plan. */
+function readPlan(argsRedacted: string | undefined): readonly PlanRow[] | null {
+  if (!argsRedacted) {
+    return null;
+  }
+  try {
+    const parsed = JSON.parse(argsRedacted) as { items?: unknown };
+    if (!Array.isArray(parsed.items)) {
+      return null;
+    }
+    const rows: PlanRow[] = [];
+    for (const item of parsed.items as readonly Record<string, unknown>[]) {
+      const status = item["status"];
+      if (
+        typeof item["text"] !== "string" ||
+        (status !== "pending" && status !== "in_progress" && status !== "done")
+      ) {
+        return null;
+      }
+      rows.push({ text: item["text"], status });
+    }
+    return rows;
+  } catch {
+    return null;
+  }
+}
+
+function PlanChecklist({ rows }: { readonly rows: readonly PlanRow[] }): React.ReactElement {
+  return (
+    <ul className="plan" aria-label="Task list">
+      {rows.map((row, index) => (
+        <li key={`${String(index)}-${row.text}`} className={`plan__item plan__item--${row.status}`}>
+          {row.status === "done" ? (
+            <CircleCheck size={14} aria-hidden="true" />
+          ) : row.status === "in_progress" ? (
+            <CircleDot size={14} aria-hidden="true" />
+          ) : (
+            <Circle size={14} aria-hidden="true" />
+          )}{" "}
+          <span>{row.text}</span>
+        </li>
+      ))}
+    </ul>
+  );
+}
+
+const UNDO_ID = /undo_id: ([0-9a-f-]{36})/;
+
+/** Puts a file back as it was before the bot's write, instead of asking before every write. */
+function UndoButton({
+  botId,
+  undoId,
+}: {
+  readonly botId: string;
+  readonly undoId: string;
+}): React.ReactElement {
+  const { api } = useOrcinusApp();
+  const [state, setState] = React.useState<"idle" | "busy" | "done" | "failed">("idle");
+  if (state === "done") {
+    return (
+      <span className="tool-line__status">
+        <FormattedMessage id="chat.undone" defaultMessage="Undone" />
+      </span>
+    );
+  }
+  return (
+    <>
+      <Button
+        variant="ghost"
+        size="sm"
+        disabled={state === "busy"}
+        onClick={() => {
+          setState("busy");
+          api
+            .undoWrite(botId, undoId)
+            .then(() => {
+              setState("done");
+            })
+            .catch(() => {
+              setState("failed");
+            });
+        }}
+      >
+        <Undo2 size={14} aria-hidden="true" />
+        <FormattedMessage id="chat.undo" defaultMessage="Undo" />
+      </Button>
+      {state === "failed" ? (
+        <span role="alert" className="tool-line__status">
+          <FormattedMessage id="chat.undoFailed" defaultMessage="Couldn't undo this write." />
+        </span>
+      ) : null}
+    </>
+  );
+}
+
 /** What a run said and did, in order. */
 export function ActivityTimeline({
   steps,
+  botId,
 }: {
   readonly steps: readonly ActivityStep[];
+  /** The bot whose computer these steps ran on; lets a file write be undone. */
+  readonly botId?: string;
 }): React.ReactElement {
+  const advanced = useAdvancedMode();
+  const undoOf = (step: ActivityStep, bot: string | undefined): React.ReactNode => {
+    const id = step.tool === "write_file" ? UNDO_ID.exec(step.summary_redacted ?? "")?.[1] : null;
+    return bot && id ? <UndoButton botId={bot} undoId={id} /> : null;
+  };
   return (
     <>
-      {steps.map((step, index) =>
-        step.kind === "note" ? (
+      {steps.map((step, index) => {
+        const plan = step.tool === "update_plan" ? readPlan(step.args_redacted) : null;
+        if (plan) {
+          return <PlanChecklist key={step.call_id ?? String(index)} rows={plan} />;
+        }
+        return step.kind === "note" ? (
           <div key={`note-${String(index)}`} className="turn__body">
             <SafeMarkdown content={step.text ?? ""} />
+          </div>
+        ) : !advanced ? (
+          <div key={step.call_id ?? String(index)} className="tool-line">
+            <Wrench size={14} aria-hidden="true" />{" "}
+            <span>
+              <StepLabel tool={step.tool ?? ""} />
+            </span>{" "}
+            <span className="tool-line__status">{step.status}</span>{" "}
+            {step.tainted ? (
+              <Badge variant="taint">
+                <FormattedMessage id="approvals.taintedBadge" defaultMessage="Untrusted content" />
+              </Badge>
+            ) : null}
+            {undoOf(step, botId)}
           </div>
         ) : (
           <details key={step.call_id ?? String(index)} className="tool-line">
@@ -58,11 +198,15 @@ export function ActivityTimeline({
               <code>{step.tool}</code> <span className="tool-line__status">{step.status}</span>{" "}
               {step.tainted ? (
                 <Badge variant="taint">
-                  <FormattedMessage id="approvals.taintedBadge" defaultMessage="Tainted input" />
+                  <FormattedMessage
+                    id="approvals.taintedBadge"
+                    defaultMessage="Untrusted content"
+                  />
                 </Badge>
               ) : null}
             </summary>
             <div className="tool-line__detail">
+              {undoOf(step, botId)}
               <div>
                 <strong>
                   <FormattedMessage id="chat.toolArgsLabel" defaultMessage="Args (redacted):" />
@@ -82,8 +226,8 @@ export function ActivityTimeline({
               ) : null}
             </div>
           </details>
-        ),
-      )}
+        );
+      })}
     </>
   );
 }

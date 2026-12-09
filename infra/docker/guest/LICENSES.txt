@@ -1,0 +1,15 @@
+Orcinus Guest Image Third-Party Licence & Update Record (013-bot-computer T002)
+================================================================================
+
+1. Chromium (`chromium` Alpine 3.21 package):
+   - Licence: BSD-3-Clause and Chromium open-source third-party licences.
+   - Sandbox posture: internal multi-process user-namespace + seccomp sandbox ENABLED
+     (never launched with `--no-sandbox`).
+   - Update path: bumped via `apk upgrade` against pinned `alpine:3.21` digest in CI,
+     verified by guest image rebuild + Cosign digest signing in `release.yml`.
+
+2. Supporting font/runtime libraries (`nss`, `freetype`, `harfbuzz`, `ca-certificates`,
+   `font-noto`, `ttf-freefont`):
+   - Licences: MPL-2.0 (`nss`), FTL / GPLv2+exception / MIT (`freetype`, `harfbuzz`),
+     OFL-1.1 (`font-noto`, `ttf-freefont`). Executed strictly inside isolated guest
+     image as external system binaries/fonts; zero GPL Rust crate linkage.

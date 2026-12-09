@@ -5,6 +5,8 @@ mod repo_003;
 mod repo_005;
 mod repo_006;
 mod repo_007;
+mod repo_013;
+mod repo_pages;
 mod repo_tasks;
 mod tls;
 
@@ -19,12 +21,13 @@ use orcinus_store::audit::{self, AuditKeyWrapper, GENESIS_PREV_HASH};
 use orcinus_store::migrations::{self, migration_checksum};
 use orcinus_store::{
     ApprovalRepo, AuditRepo, AuditRow, BackgroundTaskRepo, BotRepo, BudgetRepo, ChainReport,
-    ConnectorCatalogRepo, ConnectorGrantRepo, ConnectorInstallRepo, DekEnvelopeRepo, DesktopRepo,
-    ErasureRepo, EventRepo, LeaseRepo, MediaArtifactRepo, MemoryRepo, MessageRepo, NewAudit,
-    OrgScope, OrganizationRecord, PolicyRuleRepo, ProposalRepo, ProviderConnectionRepo,
-    ProviderPolicyRepo, ProviderZdrPolicyRecord, ReceiptRepo, RetentionPolicyRecord, RetentionRepo,
-    RoutineRepo, RunRepo, SandboxRepo, SecretGrantRepo, SecretRepo, SessionRepo, SkillRepo,
-    StepRepo, Store, StoreError, SubjectKeyRecord, SubjectKeyRepo, TokenMapRepo, UsageRepo,
+    ComputerRepo, ConnectorCatalogRepo, ConnectorGrantRepo, ConnectorInstallRepo, DekEnvelopeRepo,
+    DesktopRepo, ErasureRepo, EventRepo, LeaseRepo, MediaArtifactRepo, MemoryRepo, MessageRepo,
+    NewAudit, OrgScope, OrganizationRecord, PageRepo, PolicyRuleRepo, ProposalRepo,
+    ProviderConnectionRepo, ProviderPolicyRepo, ProviderZdrPolicyRecord, ReceiptRepo,
+    RetentionPolicyRecord, RetentionRepo, RoutineRepo, RunRepo, SandboxRepo, SecretGrantRepo,
+    SecretRepo, SessionRepo, SkillRepo, StepRepo, Store, StoreError, SubjectKeyRecord,
+    SubjectKeyRepo, TokenMapRepo, UsageRepo,
 };
 use sqlx::postgres::{PgConnectOptions, PgPoolOptions, PgSslMode};
 use sqlx::{Executor, PgPool, Postgres, Row, Transaction};
@@ -446,6 +449,14 @@ impl OrgScope for PgOrgScope {
     }
 
     fn background_tasks(&self) -> &dyn BackgroundTaskRepo {
+        self
+    }
+
+    fn pages(&self) -> &dyn PageRepo {
+        self
+    }
+
+    fn computer(&self) -> &dyn ComputerRepo {
         self
     }
 }

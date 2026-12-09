@@ -162,7 +162,10 @@ pub(crate) async fn prepare(
 
 /// Whether a conversation holds anything untrusted. Earlier runs' content is still in front
 /// of the model, so a new run is not clean just because it has read nothing yet.
-async fn session_tainted(scope: &dyn OrgScope, session_id: Uuid) -> Result<bool, AgentError> {
+pub(crate) async fn session_tainted(
+    scope: &dyn OrgScope,
+    session_id: Uuid,
+) -> Result<bool, AgentError> {
     let mut after = 0u64;
     loop {
         let page = scope

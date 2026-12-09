@@ -43,6 +43,15 @@ export function applyTheme(theme: ThemeName, target?: HTMLElement): void {
   if (!root) {
     return;
   }
+  const changing =
+    root.getAttribute(THEME_ATTRIBUTE) !== null && root.getAttribute(THEME_ATTRIBUTE) !== theme;
+  if (changing) {
+    // Colours ease across for a moment instead of flipping.
+    root.classList.add("theme-fading");
+    window.setTimeout(() => {
+      root.classList.remove("theme-fading");
+    }, 350);
+  }
   root.setAttribute(THEME_ATTRIBUTE, theme);
 }
 

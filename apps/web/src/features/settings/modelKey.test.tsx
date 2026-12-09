@@ -1,0 +1,162 @@
+import { render, screen, waitFor } from "@testing-library/react";
+import userEvent from "@testing-library/user-event";
+import { describe, expect, it, vi } from "vitest";
+import { createApiClient, type FetchLike } from "../../api/client";
+import type { ModelSettingsView, UiSession } from "../../api/types";
+import { OrcinusWsClient, type WebSocketFactory, type WebSocketLike } from "../../api/wsClient";
+import { OrcinusAppProvider } from "../../state/sessionStore";
+import { ModelKeyCard } from "./ModelKeyCard";
+import { ModelKeyNudge } from "./ModelKeyNudge";
+
+const SESSION: UiSession = {
+  authenticated: true,
+  edition: "local",
+  subject_id: "u",
+  org_id: "o",
+  display_name: "owner",
+  roles: ["owner"],
+  device_id: null,
+  device_bound: false,
+  csrf_token: "c",
+  expires_at: null,
+};
+
+const NONE: ModelSettingsView = {
+  source: "none",
+  provider: null,
+  base_url: null,
+  has_key: false,
+  key_hint: null,
+  providers: ["anthropic", "openai", "gemini", "deepseek", "openai-compat"],
+};
+
+function ws(): OrcinusWsClient {
+  const socket: WebSocketLike = {
+    readyState: 3,
+    send: vi.fn(),
+    close: vi.fn(),
+    onopen: null,
+    onclose: null,
+    onerror: null,
+    onmessage: null,
+  };
+  const factory: WebSocketFactory = () => socket;
+  return new OrcinusWsClient({ url: "ws://localhost/ws", webSocketFactory: factory });
+}
+
+function json(body: unknown, status = 200): Response {
+  return new Response(JSON.stringify(body), {
+    status,
+    headers: { "Content-Type": "application/json" },
+  });
+}
+
+function urlOf(input: RequestInfo | URL): string {
+  if (typeof input === "string") return input;
+  if (input instanceof URL) return input.toString();
+  return input.url;
+}
+
+function app(fetchImpl: FetchLike, child: React.ReactElement): React.ReactElement {
+  return (
+    <OrcinusAppProvider
+      apiClient={createApiClient({ fetchImpl })}
+      wsClient={ws()}
+      initialSession={SESSION}
+    >
+      {child}
+    </OrcinusAppProvider>
+  );
+}
+
+describe("model key settings", () => {
+  it("saves a key, reports the check, and never shows the key back", async () => {
+    const user = userEvent.setup();
+    const sent: unknown[] = [];
+    const fetchMock = vi.fn<FetchLike>((input, init) => {
+      if (urlOf(input).endsWith("/v1/settings/model")) {
+        if (init?.method === "PUT") {
+          sent.push(JSON.parse(init.body as string));
+          return Promise.resolve(
+            json({
+              settings: {
+                ...NONE,
+                source: "saved",
+                provider: "anthropic",
+                has_key: true,
+                key_hint: "…1234",
+              },
+              verified: true,
+              detail: null,
+            }),
+          );
+        }
+        return Promise.resolve(json(NONE));
+      }
+      return Promise.resolve(json({}, 404));
+    });
+    render(app(fetchMock, <ModelKeyCard />));
+
+    expect(await screen.findByText("No key yet")).toBeInTheDocument();
+    await user.type(screen.getByLabelText("API key"), "sk-ant-secret-1234");
+    await user.click(screen.getByRole("button", { name: /save and check/i }));
+
+    expect(await screen.findByText(/Saved\. Your bots use it/)).toBeInTheDocument();
+    expect(screen.getByText("Key saved …1234")).toBeInTheDocument();
+    expect(sent).toEqual([
+      { provider: "anthropic", api_key: "sk-ant-secret-1234", base_url: null },
+    ]);
+    // The box is emptied, and the key is nowhere on the page.
+    expect(screen.getByLabelText("API key")).toHaveValue("");
+    expect(document.body.textContent).not.toContain("sk-ant-secret");
+  });
+
+  it("says so when the provider turns the key down", async () => {
+    const user = userEvent.setup();
+    const fetchMock = vi.fn<FetchLike>((input, init) => {
+      if (urlOf(input).endsWith("/v1/settings/model")) {
+        return Promise.resolve(
+          init?.method === "PUT"
+            ? json({ settings: NONE, verified: false, detail: "401 invalid x-api-key" })
+            : json(NONE),
+        );
+      }
+      return Promise.resolve(json({}, 404));
+    });
+    render(app(fetchMock, <ModelKeyCard />));
+    await user.type(await screen.findByLabelText("API key"), "wrong");
+    await user.click(screen.getByRole("button", { name: /save and check/i }));
+    expect(await screen.findByText("401 invalid x-api-key")).toBeInTheDocument();
+  });
+
+  it("hides itself on a server that takes its model from the environment", async () => {
+    const fetchMock = vi.fn<FetchLike>(() => Promise.resolve(json({ error: "nope" }, 404)));
+    const { container } = render(app(fetchMock, <ModelKeyCard />));
+    await waitFor(() => {
+      expect(fetchMock).toHaveBeenCalled();
+    });
+    await waitFor(() => {
+      expect(container.querySelector("form")).toBeNull();
+    });
+  });
+});
+
+describe("model key nudge", () => {
+  it("points a fresh install at the key page", async () => {
+    const fetchMock = vi.fn<FetchLike>(() => Promise.resolve(json(NONE)));
+    render(app(fetchMock, <ModelKeyNudge />));
+    const link = await screen.findByRole("link", { name: /add your api key/i });
+    expect(link).toHaveAttribute("href", "/settings?section=models");
+  });
+
+  it("stays quiet once a key is in place", async () => {
+    const fetchMock = vi.fn<FetchLike>(() =>
+      Promise.resolve(json({ ...NONE, source: "saved", has_key: true })),
+    );
+    render(app(fetchMock, <ModelKeyNudge />));
+    await waitFor(() => {
+      expect(fetchMock).toHaveBeenCalled();
+    });
+    expect(screen.queryByTestId("model-key-nudge")).not.toBeInTheDocument();
+  });
+});

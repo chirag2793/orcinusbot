@@ -185,10 +185,13 @@ async fn start_app(edition: Edition, gov: Arc<GovernanceHandles>) -> TestApp {
         },
     );
 
-    let provider = Arc::new(FakeProvider::new(Some(ProviderZdrMetadata {
-        region: Region::EuCentral1,
-        zdr_status: ZdrStatus::PlatformManagedZdr,
-    })));
+    let provider = Arc::new(
+        FakeProvider::new(Some(ProviderZdrMetadata {
+            region: Region::EuCentral1,
+            zdr_status: ZdrStatus::PlatformManagedZdr,
+        }))
+        .with_models(&["model-new", "model-old"]),
+    );
     let state = ApiState {
         store: store.clone(),
         edition,
@@ -992,4 +995,122 @@ async fn governed_connector_dispatch_enforces_taint_grants_approvals_and_search(
     .unwrap();
     assert_eq!(state2, RunState::Completed);
     assert_eq!(*seen_tokens.lock().await, vec![true, true]);
+}
+
+#[tokio::test]
+async fn oauth_start_builds_pkce_url_and_callback_rejects_unknown_or_cancelled_state() {
+    let app = start_app(Edition::Local, Arc::new(GovernanceHandles::new(true))).await;
+    let manifest = manifest_by_id("github").unwrap();
+    let listing = seed_signed_listing(&app, &manifest).await;
+    let install: ConnectorInstallRecord = app
+        .client
+        .post(format!(
+            "{}/v1/connectors/{}/install",
+            app.base_url, listing.id
+        ))
+        .bearer_auth(&app.token)
+        .send()
+        .await
+        .unwrap()
+        .json()
+        .await
+        .unwrap();
+
+    // Needs a client id.
+    let missing = app
+        .client
+        .post(format!(
+            "{}/v1/connectors/{}/oauth/start",
+            app.base_url, install.id
+        ))
+        .bearer_auth(&app.token)
+        .json(&json!({"client_id": "  "}))
+        .send()
+        .await
+        .unwrap();
+    assert_eq!(missing.status(), StatusCode::BAD_REQUEST);
+
+    let start: serde_json::Value = app
+        .client
+        .post(format!(
+            "{}/v1/connectors/{}/oauth/start",
+            app.base_url, install.id
+        ))
+        .bearer_auth(&app.token)
+        .json(&json!({"client_id": "my-client", "client_secret": "s3cret"}))
+        .send()
+        .await
+        .unwrap()
+        .json()
+        .await
+        .unwrap();
+    let url = reqwest::Url::parse(start["authorization_url"].as_str().unwrap()).unwrap();
+    let q: HashMap<_, _> = url.query_pairs().into_owned().collect();
+    assert_eq!(q["client_id"], "my-client");
+    assert_eq!(q["code_challenge_method"], "S256");
+    assert!(q["redirect_uri"].ends_with("/v1/oauth/callback"));
+    assert!(!url.as_str().contains("s3cret"));
+    let state = q["state"].clone();
+
+    // Unknown state is refused.
+    let bad = app
+        .client
+        .get(format!(
+            "{}/v1/oauth/callback?code=abc&state=nope",
+            app.base_url
+        ))
+        .send()
+        .await
+        .unwrap();
+    assert_eq!(bad.status(), StatusCode::BAD_REQUEST);
+
+    // A provider-side denial consumes the pending authorization and leaves the install unconnected.
+    let denied = app
+        .client
+        .get(format!(
+            "{}/v1/oauth/callback?error=access_denied&state={state}",
+            app.base_url
+        ))
+        .send()
+        .await
+        .unwrap();
+    assert_eq!(denied.status(), StatusCode::BAD_REQUEST);
+    let replay = app
+        .client
+        .get(format!(
+            "{}/v1/oauth/callback?code=abc&state={state}",
+            app.base_url
+        ))
+        .send()
+        .await
+        .unwrap();
+    assert_eq!(replay.status(), StatusCode::BAD_REQUEST);
+    assert!(app.gov.oauth_pending.lock().await.is_empty());
+}
+
+#[tokio::test]
+async fn models_endpoint_reports_what_the_provider_offers_and_a_default() {
+    let app = start_app(Edition::Local, Arc::new(GovernanceHandles::new(true))).await;
+    let found: serde_json::Value = app
+        .client
+        .get(format!("{}/v1/models", app.base_url))
+        .bearer_auth(&app.token)
+        .send()
+        .await
+        .unwrap()
+        .json()
+        .await
+        .unwrap();
+    assert_eq!(found["detected"], true);
+    assert_eq!(found["models"][0]["id"], "model-new");
+    assert_eq!(found["models"].as_array().unwrap().len(), 2);
+    assert_eq!(found["default_model"], "model-new");
+
+    let unauth = app
+        .client
+        .get(format!("{}/v1/models", app.base_url))
+        .send()
+        .await
+        .unwrap();
+    assert_eq!(unauth.status(), StatusCode::UNAUTHORIZED);
 }

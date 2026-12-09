@@ -13,7 +13,7 @@ import type {
   UsageRecord,
 } from "../../api/types";
 import { OrcinusAppProvider } from "../../state/sessionStore";
-import { UsageView } from "./UsageView";
+import { aggregateUsage, UsageView } from "./UsageView";
 
 beforeAll(() => {
   if (typeof HTMLElement.prototype.scrollIntoView !== "function") {
@@ -170,9 +170,9 @@ describe("UsageView", () => {
     expect(screen.getAllByText("computed").length).toBeGreaterThanOrEqual(3);
     expect(screen.getAllByText("estimated").length).toBeGreaterThanOrEqual(2);
 
-    // Every cost/token figure container has an explicit provenance badge
+    // Every remaining figure container (summary and budgets) keeps its provenance badge
     const figureCells = screen.getAllByTestId("provenance-figure");
-    expect(figureCells.length).toBeGreaterThanOrEqual(10);
+    expect(figureCells.length).toBeGreaterThanOrEqual(5);
     for (const cell of figureCells) {
       expect(
         within(cell).getByText(/^(provider_reported|computed|estimated)$/),
@@ -183,8 +183,9 @@ describe("UsageView", () => {
     expect(screen.getAllByText("ask").length).toBeGreaterThanOrEqual(1);
     expect(screen.getAllByText("stop").length).toBeGreaterThanOrEqual(1);
 
-    // Explicit timestamps rendered
-    expect(screen.getByText(/09:15:00/)).toBeInTheDocument();
+    // Explicit timestamps are in the collapsed request list
+    await userEvent.click(screen.getByText(/recent requests/i));
+    expect(screen.getByText(/09:15:00/)).toBeVisible();
     expect(screen.getAllByText(/UTC/).length).toBe(2);
 
     // Never renders subscription plan quotas (US6)
@@ -329,5 +330,54 @@ describe("UsageView", () => {
         ],
       });
     });
+  });
+});
+
+describe("usage summary by model", () => {
+  const base = makeSampleUsageRecords().find((r) => r.provider === "anthropic") as UsageRecord;
+  const record = (over: Partial<UsageRecord>): UsageRecord => ({ ...base, ...over });
+
+  it("adds requests, tokens and cost per provider/model and keeps the weakest provenance", () => {
+    const rows = aggregateUsage([
+      record({ id: "a", input_tokens: 1000, output_tokens: 100, cost_micro_eur: 1_000_000 }),
+      record({
+        id: "b",
+        input_tokens: 500,
+        output_tokens: 50,
+        cost_micro_eur: 500_000,
+        figure_kind: "estimated",
+      }),
+      record({ id: "c", provider: "deepseek", model: "deepseek-flash", cost_micro_eur: null }),
+    ]);
+    const sonnet = rows.find((r) => r.model === "claude-sonnet-4");
+    expect(sonnet).toMatchObject({
+      requests: 2,
+      inputTokens: 1500,
+      outputTokens: 150,
+      costMicroEur: 1_500_000,
+      kind: "estimated",
+    });
+    expect(rows).toHaveLength(2);
+    expect(rows[0]?.model).toBe("claude-sonnet-4"); // most expensive first
+  });
+
+  it("shows one row per model and hides the per-request list until asked", async () => {
+    const api = new OrcinusApiClient({ csrfToken: "csrf-test" });
+    vi.spyOn(api, "getUsageLimits").mockResolvedValue(makeSampleUsageLimits());
+    vi.spyOn(api, "listUsage").mockResolvedValue(
+      Array.from({ length: 40 }, (_, i) =>
+        record({ id: `r${String(i)}`, input_tokens: 100, output_tokens: 10 }),
+      ),
+    );
+    renderUsageView(api);
+
+    const table = await screen.findByRole("table", { name: /by model/i });
+    expect(within(table).getAllByRole("row")).toHaveLength(2); // header + one model
+    expect(within(table).getByText("40")).toBeInTheDocument(); // requests
+    expect(screen.queryByText(/input tokens/i)).not.toBeInTheDocument();
+
+    await userEvent.click(screen.getByText(/recent requests/i));
+    const list = screen.getByRole("list", { name: /recent requests/i });
+    expect(within(list).getAllByRole("listitem")).toHaveLength(20); // capped
   });
 });

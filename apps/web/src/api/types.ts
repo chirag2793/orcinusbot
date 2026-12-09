@@ -10,6 +10,8 @@ export type UiSession = Schemas["UiSession"];
 export type OidcStartReq = Schemas["OidcStartReq"];
 export type OidcStartResp = Schemas["OidcStartResp"];
 export type LocalLoginReq = Schemas["LocalLoginReq"];
+export type PasswordLoginReq = Schemas["PasswordLoginReq"];
+export type PasswordChangeReq = Schemas["PasswordChangeReq"];
 export type LogoutResp = Schemas["LogoutResp"];
 
 export type BotState = Schemas["BotState"];
@@ -30,6 +32,8 @@ export type RunRecord = Schemas["RunRecord"];
 export type ActivityStep = Schemas["ActivityStep"];
 export type RunActivity = Schemas["RunActivity"];
 export type BackgroundTask = Schemas["BackgroundTask"];
+export type PageSummary = Schemas["PageSummary"];
+export type PageView = Schemas["PageView"];
 
 export type ApprovalView = Schemas["ApprovalView"];
 export type DecideApprovalReq = Schemas["DecideApprovalReq"];
@@ -70,6 +74,10 @@ export type ConnectorTrust = Schemas["ConnectorTrust"];
 export type ConnectorInstallState = Schemas["ConnectorInstallState"];
 export type ConnectorReviewStatus = Schemas["ConnectorReviewStatus"];
 export type ConnectorListingView = Schemas["ConnectorListingView"];
+export type ModelsView = Schemas["ModelsView"];
+export type ModelInfo = Schemas["ModelInfo"];
+export type OAuthStartReq = Schemas["OAuthStartReq"];
+export type OAuthStartResp = Schemas["OAuthStartResp"];
 export type GrantConnectorReq = Schemas["GrantConnectorReq"];
 export type ConnectorGrantView = Schemas["ConnectorGrantView"];
 
@@ -153,6 +161,7 @@ export type StreamClientMessage =
   | { type: "ping" }
   | { type: "pointer"; x: number; y: number; button: number }
   | { type: "key"; key: string; pressed: boolean }
+  | { type: "scroll"; dx: number; dy: number }
   | { type: "terminal_input"; session_id: string; data: number[] }
   | { type: "close" };
 
@@ -160,5 +169,65 @@ export type StreamClientMessage =
 export type StreamServerMessage =
   | { type: "pong" }
   | { type: "screen_png"; png: number[] }
+  | { type: "status_line"; text: string }
   | { type: "terminal_output"; session_id: string; data: number[] }
   | { type: "error"; message: string };
+
+export interface HelpRequestRecord {
+  readonly id: string;
+  readonly org_id: string;
+  readonly run_id: string;
+  readonly bot_id: string;
+  readonly reason: string;
+  readonly state: string;
+  readonly resolved_at?: string | null;
+  readonly created_at: string;
+}
+
+export interface ResolveHelpReq {
+  readonly help_request_id?: string;
+  readonly accept?: boolean;
+}
+
+export interface BotFileRecord {
+  readonly id: string;
+  readonly org_id: string;
+  readonly bot_id: string;
+  readonly run_id?: string | null;
+  readonly name: string;
+  readonly size_bytes: number;
+  readonly digest: number[];
+  readonly direction: "from_user" | "from_bot" | "FromUser" | "FromBot";
+  readonly tainted: boolean;
+  readonly created_at: string;
+}
+
+export interface UploadBotFileReq {
+  readonly filename: string;
+  readonly content_base64: string;
+  readonly run_id?: string;
+}
+
+export interface BotEgressRuleRecord {
+  readonly bot_id: string;
+  readonly org_id: string;
+  readonly suffix: string;
+  readonly effect: "allow" | "block";
+}
+
+export interface UpsertEgressRuleReq {
+  readonly domain_suffix: string;
+  readonly effect: "allow" | "block";
+}
+
+export type ModelSettingsView = Schemas["ModelSettingsView"];
+export type SaveModelReq = Schemas["SaveModelReq"];
+export type SaveModelResult = Schemas["SaveModelResult"];
+export type ComputerStatus = Schemas["ComputerStatus"];
+
+export interface LocalBrowserStatus {
+  readonly available: boolean;
+  readonly active: boolean;
+  readonly expires_at: string | null;
+  readonly browser: string | null;
+}

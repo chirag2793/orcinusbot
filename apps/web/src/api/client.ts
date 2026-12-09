@@ -2,10 +2,23 @@ import type {
   AcquireLeaseReq,
   ApprovalView,
   BackgroundTask,
+  PageSummary,
+  PageView,
   RunActivity,
+  BotEgressRuleRecord,
+  LocalBrowserStatus,
+  ComputerStatus,
+  ModelSettingsView,
+  SaveModelReq,
+  SaveModelResult,
+  UpsertEgressRuleReq,
+  BotFileRecord,
   BotRecord,
   ConnectorGrantView,
   ConnectorListingView,
+  ModelsView,
+  OAuthStartReq,
+  OAuthStartResp,
   ControlLeaseRecord,
   CreateBotReq,
   CreateSessionReq,
@@ -14,6 +27,7 @@ import type {
   GrantConnectorReq,
   GrantSecretReq,
   HealthResponse,
+  HelpRequestRecord,
   LabelledBudgetView,
   LocalLoginReq,
   LogoutResp,
@@ -25,6 +39,7 @@ import type {
   PostMessageResp,
   PutSecretReq,
   RequestErasureBody,
+  ResolveHelpReq,
   RoutineReceiptView,
   RoutineRunView,
   RoutineView,
@@ -35,7 +50,10 @@ import type {
   StoredFallbackChain,
   ToggleRoutineReq,
   UiSession,
+  PasswordLoginReq,
+  PasswordChangeReq,
   UpdateBotReq,
+  UploadBotFileReq,
   UpsertBudgetReq,
   UsageLimitsView,
   UsageRecord,
@@ -295,6 +313,26 @@ export class OrcinusApiClient {
     return session;
   }
 
+  async passwordLogin(req: PasswordLoginReq): Promise<UiSession> {
+    const session = await this.request<UiSession>("POST", "/auth/password/login", {
+      body: req,
+    });
+    if (session.csrf_token) {
+      this.setCsrfToken(session.csrf_token);
+    }
+    return session;
+  }
+
+  async changePassword(req: PasswordChangeReq): Promise<UiSession> {
+    const session = await this.request<UiSession>("POST", "/auth/password/change", {
+      body: req,
+    });
+    if (session.csrf_token) {
+      this.setCsrfToken(session.csrf_token);
+    }
+    return session;
+  }
+
   async logout(): Promise<LogoutResp> {
     const res = await this.request<LogoutResp>("POST", "/auth/logout", {
       body: {},
@@ -358,6 +396,18 @@ export class OrcinusApiClient {
       `/v1/sessions/${encodeSegment(sessionId)}/messages`,
       { body: req },
     );
+  }
+
+  listPages(): Promise<PageSummary[]> {
+    return this.request<PageSummary[]>("GET", "/v1/pages");
+  }
+
+  getPage(id: string): Promise<PageView> {
+    return this.request<PageView>("GET", `/v1/pages/${encodeSegment(id)}`);
+  }
+
+  deletePage(id: string): Promise<void> {
+    return this.requestNoContent("DELETE", `/v1/pages/${encodeSegment(id)}`);
   }
 
   listSessionTasks(sessionId: string): Promise<BackgroundTask[]> {
@@ -506,10 +556,36 @@ export class OrcinusApiClient {
     );
   }
 
+  undoWrite(botId: string, undoId: string): Promise<void> {
+    return this.requestNoContent(
+      "POST",
+      `/v1/bots/${encodeSegment(botId)}/undo/${encodeSegment(undoId)}`,
+    );
+  }
+
+  listModels(refresh = false): Promise<ModelsView> {
+    return this.request<ModelsView>("GET", refresh ? "/v1/models?refresh=true" : "/v1/models");
+  }
+
   // --- Connectors (005 contract) ---
 
   listConnectors(): Promise<ConnectorListingView[]> {
     return this.request<ConnectorListingView[]>("GET", "/v1/connectors");
+  }
+
+  installConnector(listingId: string): Promise<{ id: string }> {
+    return this.request<{ id: string }>(
+      "POST",
+      `/v1/connectors/${encodeSegment(listingId)}/install`,
+    );
+  }
+
+  startConnectorOAuth(connectorId: string, req: OAuthStartReq): Promise<OAuthStartResp> {
+    return this.request<OAuthStartResp>(
+      "POST",
+      `/v1/connectors/${encodeSegment(connectorId)}/oauth/start`,
+      { body: req },
+    );
   }
 
   grantConnector(connectorId: string, req: GrantConnectorReq): Promise<ConnectorGrantView> {
@@ -531,6 +607,92 @@ export class OrcinusApiClient {
 
   getPolicyLock(): Promise<PolicyLockState> {
     return this.request<PolicyLockState>("GET", "/v1/policy/lock");
+  }
+
+  // --- Bot Computer (013 contract) ---
+
+  listRunHelp(runId: string): Promise<HelpRequestRecord[]> {
+    return this.request<HelpRequestRecord[]>("GET", `/v1/runs/${encodeSegment(runId)}/help`);
+  }
+
+  resolveRunHelp(runId: string, req: ResolveHelpReq = {}): Promise<HelpRequestRecord> {
+    return this.request<HelpRequestRecord>(
+      "POST",
+      `/v1/runs/${encodeSegment(runId)}/help/resolve`,
+      { body: req },
+    );
+  }
+
+  listBotFiles(botId: string): Promise<BotFileRecord[]> {
+    return this.request<BotFileRecord[]>("GET", `/v1/bots/${encodeSegment(botId)}/files`);
+  }
+
+  uploadBotFile(botId: string, req: UploadBotFileReq): Promise<BotFileRecord> {
+    return this.request<BotFileRecord>("POST", `/v1/bots/${encodeSegment(botId)}/files`, {
+      body: req,
+    });
+  }
+
+  clearBotProfile(botId: string): Promise<void> {
+    return this.requestNoContent("DELETE", `/v1/bots/${encodeSegment(botId)}/profile`);
+  }
+
+  listBotEgressRules(botId: string): Promise<BotEgressRuleRecord[]> {
+    return this.request<BotEgressRuleRecord[]>("GET", `/v1/bots/${encodeSegment(botId)}/egress`);
+  }
+
+  getModelSettings(): Promise<ModelSettingsView> {
+    return this.request<ModelSettingsView>("GET", "/v1/settings/model");
+  }
+
+  saveModelSettings(req: SaveModelReq): Promise<SaveModelResult> {
+    return this.request<SaveModelResult>("PUT", "/v1/settings/model", { body: req });
+  }
+
+  clearModelSettings(): Promise<ModelSettingsView> {
+    return this.request<ModelSettingsView>("DELETE", "/v1/settings/model");
+  }
+
+  getComputer(botId: string): Promise<ComputerStatus> {
+    return this.request<ComputerStatus>("GET", `/v1/bots/${encodeSegment(botId)}/computer`);
+  }
+
+  wakeComputer(botId: string): Promise<ComputerStatus> {
+    return this.request<ComputerStatus>("POST", `/v1/bots/${encodeSegment(botId)}/computer`, {
+      body: {},
+    });
+  }
+
+  getLocalBrowser(botId: string): Promise<LocalBrowserStatus> {
+    return this.request<LocalBrowserStatus>(
+      "GET",
+      `/v1/bots/${encodeSegment(botId)}/local-browser`,
+    );
+  }
+
+  enableLocalBrowser(botId: string, ttlMinutes?: number): Promise<LocalBrowserStatus> {
+    return this.request<LocalBrowserStatus>(
+      "POST",
+      `/v1/bots/${encodeSegment(botId)}/local-browser`,
+      { body: ttlMinutes === undefined ? {} : { ttl_minutes: ttlMinutes } },
+    );
+  }
+
+  revokeLocalBrowser(botId: string): Promise<void> {
+    return this.requestNoContent("DELETE", `/v1/bots/${encodeSegment(botId)}/local-browser`);
+  }
+
+  upsertBotEgressRule(botId: string, req: UpsertEgressRuleReq): Promise<BotEgressRuleRecord> {
+    return this.request<BotEgressRuleRecord>("PUT", `/v1/bots/${encodeSegment(botId)}/egress`, {
+      body: req,
+    });
+  }
+
+  deleteBotEgressRule(botId: string, suffix: string): Promise<void> {
+    return this.requestNoContent(
+      "DELETE",
+      `/v1/bots/${encodeSegment(botId)}/egress/${encodeSegment(suffix)}`,
+    );
   }
 }
 
