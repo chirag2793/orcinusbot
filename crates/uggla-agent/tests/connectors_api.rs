@@ -365,6 +365,7 @@ async fn hosted_rejects_unverified_and_policy_lock_rejects_unverified_installs()
             disable_chrome_ext: false,
             require_verified_marketplace: true,
             disable_cloud_stt: false,
+            ..Default::default()
         },
     ));
     let locked = start_app(Edition::Local, gov_locked).await;
@@ -405,11 +406,13 @@ async fn install_connect_vault_grants_revoke_and_policy_lock_roundtrip() {
                 disable_chrome_ext: false,
                 require_verified_marketplace: true,
                 disable_cloud_stt: true,
+                ..Default::default()
             })
             .with_surface_settings(LocalSurfaceSettings {
                 local_pc_enabled: true, // must be overridden by disable_local_pc: true
                 chrome_ext_enabled: true,
                 cloud_stt_enabled: true, // must be overridden by disable_cloud_stt: true
+                ..Default::default()
             }),
     );
     let app = start_app(Edition::Hosted, gov).await;

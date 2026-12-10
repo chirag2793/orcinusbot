@@ -16,8 +16,8 @@
 - [x] T014 Computer state kept between sessions: documented as covered by 013 (sealed profiles, persistent workspaces).
 - [x] T015 OpenAPI, generated client types, web UI and tests.
 - [ ] T016 Run the Postgres store contract for 017 on a developer machine (CI covers it).
-- [ ] T017 Reserve summary cost against the budget before the call.
-- [ ] T018 Free a paused task's slot so other tasks can start.
-- [ ] T019 Restart a stalled job from another server process (today: only the process that runs it).
-- [ ] T020 Full-text index for search, beyond the latest 200 conversations per bot.
-- [ ] T021 Push notifications through a service worker, so they arrive with the tab closed.
+- [x] T017 Reserve summary cost against the budget before the call. (done 2026-12-10: the summary reserves its estimate on the org, bot and conversation budgets, settles the real cost and releases on error; at a cap it is skipped. Test: `a_summary_is_skipped_when_it_would_go_over_the_budget`)
+- [x] T018 Free a paused task's slot so other tasks can start. (done 2026-12-10: a paused task that has stopped no longer counts towards the three; on resume it starts if a slot is free, otherwise it waits in the queue. Test: `a_paused_task_gives_up_its_slot_and_waits_its_turn_when_resumed`)
+- [ ] T019 Restart a stalled job from another server process (today: only the process that runs it). Deferred (local edition, 2026-12-10): the local edition runs one server process, so the process that runs a job is always the one asked to restart it. Needed only for hosted, multi-worker installs.
+- [x] T020 Search beyond the first 200 conversations per bot. (done 2026-12-10: search reads every conversation a page at a time and keeps the 50 newest hits; the old code read only the 200 oldest. Test: `search_reaches_every_conversation_not_only_the_first_two_hundred`.) A full-text index over sealed messages (a keyed-hash index) is deferred until a hosted install has the volume to need it.
+- [ ] T021 Push notifications through a service worker, so they arrive with the tab closed. Deferred (local edition, 2026-12-10): Web Push delivers through the browser vendor's push service, so every notification would leave the machine; the local edition keeps notifications in the open app.

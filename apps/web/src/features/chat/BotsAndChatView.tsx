@@ -187,21 +187,34 @@ function dayKey(iso: string, timeZone: string): string {
   return key;
 }
 
-/** Memoised: a streamed update redraws the list, and this need not change with it. */
-const AuthorHeader = React.memo(function AuthorHeader({
+/**
+ * The left column of a bot's reply: its avatar on the first of a run of replies, empty space
+ * on the rest so the cards line up. The name is only read out, the picture is enough to see.
+ */
+function AuthorColumn({
   name,
   config,
 }: {
-  readonly name: string;
-  readonly config: Readonly<Record<string, unknown>>;
+  readonly name: string | undefined;
+  readonly config: Readonly<Record<string, unknown>> | undefined;
 }): React.ReactElement {
   return (
-    <div className="chat-author">
-      <BotAvatar name={name} config={config} />
-      <strong>{name}</strong>
+    <div className="turn__avatar">
+      {name !== undefined ? (
+        <>
+          <BotAvatar name={name} config={config} />
+          <span className="sr-only">{name}</span>
+        </>
+      ) : null}
     </div>
   );
-});
+}
+
+interface AuthorProps {
+  /** Set on the first reply of a run of replies, to show the bot's avatar beside it. */
+  readonly authorName?: string | undefined;
+  readonly authorConfig?: Readonly<Record<string, unknown>> | undefined;
+}
 
 function isBotTurn(item: TimelineItem): boolean {
   return item.kind === "run" || item.message.role === "assistant";
@@ -305,6 +318,8 @@ const TimelineMessageRow = React.memo(function TimelineMessageRow({
   timeZone,
   copyLabels,
   onRetry,
+  authorName,
+  authorConfig,
 }: {
   readonly item: Extract<TimelineItem, { kind: "message" }>;
   readonly timeZone: string;
@@ -312,7 +327,7 @@ const TimelineMessageRow = React.memo(function TimelineMessageRow({
   readonly copyLabels: CopyLabels | undefined;
   /** Given to the newest message of the person, to send it again. */
   readonly onRetry?: ((text: string) => void) | undefined;
-}): React.ReactElement {
+} & AuthorProps): React.ReactElement {
   const { message, timestamp } = item;
   // A reply from another bot arriving is not something the person typed.
   const autoReply =
@@ -325,6 +340,44 @@ const TimelineMessageRow = React.memo(function TimelineMessageRow({
           defaultMessage="{botName} replied, so your bot is answering."
           values={{ botName: autoReply[1] }}
         />
+      </article>
+    );
+  }
+  const meta = (
+    <div className="turn__meta">
+      {message.tainted ? <TaintBadge /> : null}
+      <Timestamp iso={timestamp} timeZone={timeZone} />
+      {copyLabels ? <CopyButton text={message.content} labels={copyLabels} /> : null}
+      {copyLabels && onRetry ? (
+        <button
+          type="button"
+          className="turn__copy"
+          onClick={() => {
+            onRetry(message.content);
+          }}
+        >
+          {copyLabels.retry}
+        </button>
+      ) : null}
+    </div>
+  );
+  if (message.role === "assistant") {
+    return (
+      <article
+        data-timeline-item="true"
+        data-message-id={message.id}
+        className="turn turn--assistant"
+      >
+        <span className="sr-only">{message.role}</span>
+        <AuthorColumn name={authorName} config={authorConfig} />
+        <div className="turn__main">
+          <div className="turn__card">
+            <div className="turn__body">
+              <SafeMarkdown content={message.content} />
+            </div>
+          </div>
+          {meta}
+        </div>
       </article>
     );
   }
@@ -342,22 +395,7 @@ const TimelineMessageRow = React.memo(function TimelineMessageRow({
           <SafeMarkdown content={message.content} />
         </div>
       )}
-      <div className="turn__meta">
-        {message.tainted ? <TaintBadge /> : null}
-        <Timestamp iso={timestamp} timeZone={timeZone} />
-        {copyLabels ? <CopyButton text={message.content} labels={copyLabels} /> : null}
-        {copyLabels && onRetry ? (
-          <button
-            type="button"
-            className="turn__copy"
-            onClick={() => {
-              onRetry(message.content);
-            }}
-          >
-            {copyLabels.retry}
-          </button>
-        ) : null}
-      </div>
+      {meta}
     </article>
   );
 });
@@ -390,44 +428,63 @@ const TimelineRunRow = React.memo(function TimelineRunRow({
   timeZone,
   botId,
   copyLabels,
+  authorName,
+  authorConfig,
 }: {
   readonly item: Extract<TimelineItem, { kind: "run" }>;
   readonly timeZone: string;
   readonly copyLabels: CopyLabels | undefined;
   readonly botId?: string | undefined;
-}): React.ReactElement {
+} & AuthorProps): React.ReactElement {
   const { run, timestamp } = item;
+  const active = isRunActive(run.state);
   return (
     <article data-timeline-item="true" data-run-id={run.runId} className="turn turn--assistant">
       <span className="sr-only">assistant</span>
-      {isRunActive(run.state) && run.steps.length === 0 && run.reply.length === 0 ? (
-        <span className="typing-dots" aria-hidden="true">
-          <span />
-          <span />
-          <span />
-        </span>
-      ) : null}
-      <ActivityTimeline steps={run.steps} {...(botId ? { botId } : {})} />
-      {run.reply.length > 0 ? (
-        <div className={`turn__body${isRunActive(run.state) ? " turn__body--streaming" : ""}`}>
-          <SafeMarkdown content={run.reply} />
+      <AuthorColumn name={authorName} config={authorConfig} />
+      <div className="turn__main">
+        <div className="turn__card">
+          {active && run.steps.length === 0 && run.reply.length === 0 ? (
+            <span className="typing-dots" aria-hidden="true">
+              <span />
+              <span />
+              <span />
+            </span>
+          ) : null}
+          {run.steps.length > 0 ? (
+            <div className="turn__activity">
+              <ActivityTimeline steps={run.steps} {...(botId ? { botId } : {})} />
+            </div>
+          ) : null}
+          {run.reply.length > 0 ? (
+            <div className={`turn__body${active ? " turn__body--streaming" : ""}`}>
+              <SafeMarkdown content={run.reply} />
+            </div>
+          ) : !active && run.state === "completed" && run.error === null ? (
+            <p className="turn__empty">
+              <FormattedMessage
+                id="chat.runNoReply"
+                defaultMessage="Finished without writing a reply."
+              />
+            </p>
+          ) : null}
         </div>
-      ) : null}
-      <div className="turn__meta">
-        {run.tainted ? <TaintBadge /> : null}
-        <span className="turn__state">
-          <RunStatus state={run.state} />
-        </span>
-        <Timestamp iso={timestamp} timeZone={timeZone} />
-        {copyLabels && run.reply.length > 0 && !isRunActive(run.state) ? (
-          <CopyButton text={run.reply} labels={copyLabels} />
+        <div className="turn__meta">
+          {run.tainted ? <TaintBadge /> : null}
+          <span className="turn__state">
+            <RunStatus state={run.state} />
+          </span>
+          <Timestamp iso={timestamp} timeZone={timeZone} />
+          {copyLabels && run.reply.length > 0 && !isRunActive(run.state) ? (
+            <CopyButton text={run.reply} labels={copyLabels} />
+          ) : null}
+        </div>
+        {run.error !== null ? (
+          <Banner variant="danger" role="alert">
+            {run.error}
+          </Banner>
         ) : null}
       </div>
-      {run.error !== null ? (
-        <Banner variant="danger" role="alert">
-          {run.error}
-        </Banner>
-      ) : null}
     </article>
   );
 });
@@ -664,7 +721,11 @@ export function BotsAndChatView(): React.ReactElement {
       });
       const nowIso = new Date().toISOString();
       capturedTimestampsRef.current.set(resp.message_id, nowIso);
-      runTimestampsRef.current.set(resp.run_id, nowIso);
+      // A message sent while the bot works joins the run already going (the server returns its
+      // id). That run keeps its place; restamping it would move all it did below this message.
+      if (!runTimestampsRef.current.has(resp.run_id)) {
+        runTimestampsRef.current.set(resp.run_id, nowIso);
+      }
       sentRef.current.set(resp.message_id, sessionId);
       setMessages((prev) =>
         prev.some((m) => m.id === resp.message_id)
@@ -769,7 +830,8 @@ export function BotsAndChatView(): React.ReactElement {
 
     for (const { turn, timestamp } of turns) {
       // A run that began a moment before the message it answers (older handoffs were stamped
-      // that way) is listed after it.
+      // that way) is listed after it. Only after that first message: one sent soon after joins
+      // the run while it works and belongs below what it had already done.
       const runMs = Date.parse(timestamp);
       const asked = items
         .filter(
@@ -780,7 +842,7 @@ export function BotsAndChatView(): React.ReactElement {
             Date.parse(i.timestamp) - runMs <= 2_000,
         )
         .map((i) => Date.parse(i.timestamp));
-      const fixed = asked.length > 0 ? new Date(Math.max(...asked) + 1).toISOString() : timestamp;
+      const fixed = asked.length > 0 ? new Date(Math.min(...asked) + 1).toISOString() : timestamp;
       items.push({ kind: "run", key: `run-${turn.runId}`, run: turn, timestamp: fixed });
     }
     return items.sort((a, b) => Date.parse(a.timestamp) - Date.parse(b.timestamp));
@@ -1097,6 +1159,9 @@ export function BotsAndChatView(): React.ReactElement {
                 const botTurn = isBotTurn(item);
                 const showAuthor =
                   botTurn && selectedBot !== null && (newDay || !previous || !isBotTurn(previous));
+                const author = showAuthor
+                  ? { authorName: botName, authorConfig: selectedBot.config }
+                  : {};
                 return (
                   <React.Fragment key={item.key}>
                     {newDay ? (
@@ -1110,11 +1175,9 @@ export function BotsAndChatView(): React.ReactElement {
                         })}
                       </div>
                     ) : null}
-                    {showAuthor ? (
-                      <AuthorHeader name={botName} config={selectedBot.config} />
-                    ) : null}
                     {item.kind === "message" ? (
                       <TimelineMessageRow
+                        {...author}
                         item={item}
                         timeZone={timeZone}
                         copyLabels={
@@ -1130,6 +1193,7 @@ export function BotsAndChatView(): React.ReactElement {
                       />
                     ) : (
                       <TimelineRunRow
+                        {...author}
                         item={item}
                         timeZone={timeZone}
                         botId={selectedBot?.id}

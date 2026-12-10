@@ -151,6 +151,9 @@ pub struct GovernanceHandles {
     /// The provider's model list and when it was read, so the picker does not hit the provider
     /// on every page load.
     pub model_cache: Arc<Mutex<ModelCache>>,
+    /// Folders on the person's computer shared with bots (spec 011). One for the server, so a
+    /// revoke stops every call in flight.
+    pub local_files: Arc<crate::local_files::LocalFiles>,
 }
 
 impl GovernanceHandles {
@@ -183,6 +186,7 @@ impl GovernanceHandles {
             automation: Arc::new(Automation::ephemeral()),
             oauth_pending: Arc::new(Mutex::new(HashMap::new())),
             model_cache: Arc::new(Mutex::new(None)),
+            local_files: Arc::new(crate::local_files::LocalFiles::new()),
         }
     }
 
@@ -377,6 +381,44 @@ pub struct ApprovalView {
     pub state: String,
     pub decision_scope: Option<String>,
     pub expires_at: String,
+    /// The bot that asked, so the person knows who wants to act (004 US4).
+    pub bot_id: Option<Uuid>,
+    pub bot_name: Option<String>,
+}
+
+impl ApprovalView {
+    /// Names the bot behind each approval, looking each run up once.
+    async fn with_bots(
+        scope: &dyn OrgScope,
+        rows: Vec<ApprovalRecord>,
+    ) -> Result<Vec<Self>, ApiError> {
+        let mut bots: HashMap<Uuid, Option<(Uuid, String)>> = HashMap::new();
+        let mut out = Vec::with_capacity(rows.len());
+        for row in rows {
+            let bot = match bots.get(&row.run_id) {
+                Some(known) => known.clone(),
+                None => {
+                    let found = match scope.runs().get(row.run_id).await? {
+                        Some(run) => scope
+                            .bots()
+                            .get(run.bot_id)
+                            .await?
+                            .map(|bot| (bot.id, bot.name)),
+                        None => None,
+                    };
+                    bots.insert(row.run_id, found.clone());
+                    found
+                }
+            };
+            let mut view = Self::from(row);
+            if let Some((id, name)) = bot {
+                view.bot_id = Some(id);
+                view.bot_name = Some(name);
+            }
+            out.push(view);
+        }
+        Ok(out)
+    }
 }
 
 impl From<ApprovalRecord> for ApprovalView {
@@ -393,6 +435,8 @@ impl From<ApprovalRecord> for ApprovalView {
             state: r.state,
             decision_scope: r.decision_scope,
             expires_at: r.expires_at.to_rfc3339(),
+            bot_id: None,
+            bot_name: None,
         }
     }
 }
@@ -777,6 +821,10 @@ fn build_api_router_with_gov(state: ApiState, gov: Arc<GovernanceHandles>) -> Ro
                 .delete(crate::computer_api::revoke_local_browser),
         )
         .route(
+            "/v1/bots/{id}/local-browser/focus",
+            post(crate::computer_api::focus_local_browser),
+        )
+        .route(
             "/v1/bots/{id}/egress/{suffix}",
             delete(crate::computer_api::delete_bot_egress_rule),
         )
@@ -819,6 +867,7 @@ fn build_api_router_with_gov(state: ApiState, gov: Arc<GovernanceHandles>) -> Ro
         .merge(tasks::routes())
         .merge(crate::pages::routes())
         .merge(crate::oauth_flow::routes())
+        .merge(crate::extra_surfaces_api::routes())
         .layer(Extension(gov))
         .with_state(state)
 }
@@ -1596,6 +1645,19 @@ pub(crate) async fn spawn_run_execution(
                         run_id,
                     });
                 }
+                // Only where every call is checked: each action on the person's files asks.
+                if enforce_policy && let Some(session) = &session {
+                    let lock = *gov.policy_lock.lock().await;
+                    tools = crate::local_files::LocalFilesTools::wrap(
+                        tools,
+                        Arc::clone(&gov.local_files),
+                        Arc::clone(&state.store),
+                        principal.org_id,
+                        session.bot_id,
+                        lock,
+                    )
+                    .await;
+                }
                 tools = Arc::new(crate::plan::PlanTools { inner: tools });
                 tools = Arc::new(crate::session_memory::NotesTools {
                     inner: tools,
@@ -2099,11 +2161,22 @@ async fn resume_run(
         ));
     }
     append_audit(&*scope, &principal, "run.resume", &run_id.to_string()).await?;
+    if crate::tasks::is_waiting(&run) {
+        // Paused while it waited for a slot: back in the queue, which may start it now.
+        crate::tasks::start_queued(&state, &gov, &principal, run_id).await;
+        return Ok(Json(
+            serde_json::json!({ "run_id": run_id, "paused": false }),
+        ));
+    }
     // Stopped and waiting: start it again now. This process paused it, so it can take its lease
     // straight back; otherwise the recovery loop picks it up once the old lease runs out.
     let executing = state.run_cancels.lock().await.contains_key(&run_id);
+    // A paused task gave up its slot (T018); if every slot is taken now, it waits its turn.
     if run.state == RunState::Queued
         && !executing
+        && crate::tasks::may_resume_now(&*scope, &gov.worker_id, &run)
+            .await
+            .map_err(|e| ApiError::internal(e.to_string()))?
         && scope
             .runs()
             .claim(run_id, &gov.worker_id, Utc::now(), RUN_LEASE_SECS)
@@ -2409,7 +2482,7 @@ async fn list_approvals(
 ) -> Result<Json<Vec<ApprovalView>>, ApiError> {
     let (_principal, scope) = authenticate(&state, &headers).await?;
     let rows = scope.approvals().list_pending().await?;
-    Ok(Json(rows.into_iter().map(ApprovalView::from).collect()))
+    Ok(Json(ApprovalView::with_bots(&*scope, rows).await?))
 }
 
 async fn get_approval(
@@ -2423,7 +2496,8 @@ async fn get_approval(
         .get(approval_id)
         .await?
         .ok_or_else(|| ApiError::not_found("approval not found"))?;
-    Ok(Json(ApprovalView::from(row)))
+    let mut views = ApprovalView::with_bots(&*scope, vec![row]).await?;
+    Ok(Json(views.remove(0)))
 }
 
 async fn decide_approval(
@@ -2452,6 +2526,15 @@ async fn decide_approval(
         None => existing.request_hash,
     };
 
+    // Overwriting or deleting the person's own files is approved one action at a time (011).
+    if req.approve
+        && req.scope != "once"
+        && crate::local_files::one_at_a_time(&existing.summary, &existing.risk_class)
+    {
+        return Err(ApiError::bad_request(
+            "Replacing or deleting your files is approved one action at a time.",
+        ));
+    }
     let always_target = req
         .tool_glob
         .as_deref()
@@ -3148,13 +3231,29 @@ async fn get_policy_lock(
     Extension(gov): Extension<Arc<GovernanceHandles>>,
     headers: HeaderMap,
 ) -> Result<Json<PolicyLockState>, ApiError> {
-    let (_principal, _scope) = authenticate(&state, &headers).await?;
+    let (_principal, scope) = authenticate(&state, &headers).await?;
     let lock = *gov.policy_lock.lock().await;
-    let raw_settings = *gov.surface_settings.lock().await;
+    // The stored org-wide switches are the ones that count; memory starts empty after a restart.
+    let raw_settings = {
+        let mut settings = gov.surface_settings.lock().await;
+        for rec in scope
+            .extra_surfaces()
+            .list_surface_enablements(Some(Uuid::nil()))
+            .await?
+        {
+            if let Some(surface) = Surface::from_db_str(&rec.surface) {
+                crate::extra_surfaces_api::apply_setting(&mut settings, surface, rec.enabled);
+            }
+        }
+        *settings
+    };
     let settings = LocalSurfaceSettings {
         local_pc_enabled: raw_settings.is_enabled(Surface::LocalPc, &lock),
         chrome_ext_enabled: raw_settings.is_enabled(Surface::ChromeExt, &lock),
         cloud_stt_enabled: raw_settings.is_enabled(Surface::CloudStt, &lock),
+        windows_guest_enabled: raw_settings.is_enabled(Surface::WindowsGuest, &lock),
+        macos_guest_enabled: raw_settings.is_enabled(Surface::MacosGuest, &lock),
+        guest_gpu_enabled: raw_settings.is_enabled(Surface::GuestGpu, &lock),
     };
     Ok(Json(PolicyLockState { lock, settings }))
 }

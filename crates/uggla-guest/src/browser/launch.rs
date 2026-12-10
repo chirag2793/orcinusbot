@@ -46,6 +46,9 @@ pub struct LocalLaunchConfig {
     pub devtools_port: u16,
     /// Headless is for tests and machines without a display.
     pub headless: bool,
+    /// Shown in the window's title bar and the task switcher, so the user can tell the bot's
+    /// window from their own (spec 016, T009).
+    pub window_name: Option<String>,
 }
 
 /// Flags for the local, visible browser. The process sandbox stays ON (`--no-sandbox` is never
@@ -65,11 +68,29 @@ pub fn build_local_chromium_args(cfg: &LocalLaunchConfig) -> Vec<String> {
         format!("--user-data-dir={}", cfg.profile_dir),
         format!("--remote-debugging-port={}", cfg.devtools_port),
     ];
+    if let Some(name) = cfg
+        .window_name
+        .as_deref()
+        .map(window_label)
+        .filter(|n| !n.is_empty())
+    {
+        args.push(format!("--window-name={name}"));
+    }
     if cfg.headless {
         args.push("--headless=new".to_string());
     }
     args.push("about:blank".to_string());
     args
+}
+
+/// A window name safe to pass as one argument: printable characters only, at most 80.
+fn window_label(name: &str) -> String {
+    name.chars()
+        .filter(|c| !c.is_control())
+        .take(80)
+        .collect::<String>()
+        .trim()
+        .to_string()
 }
 
 #[cfg(test)]
@@ -81,7 +102,27 @@ mod local_tests {
             profile_dir: "/home/u/.local/share/uggla/browser/bot-1".into(),
             devtools_port: 9333,
             headless,
+            window_name: None,
         }
+    }
+
+    #[test]
+    fn the_window_is_named_after_the_bot_without_control_characters() {
+        let mut c = cfg(false);
+        c.window_name = Some("Uggla: Research\nOwl is using this window".into());
+        let args = build_local_chromium_args(&c);
+        let named: Vec<_> = args
+            .iter()
+            .filter(|a| a.starts_with("--window-name="))
+            .collect();
+        assert_eq!(named.len(), 1);
+        assert!(!named[0].contains('\n'), "{named:?}");
+        assert!(named[0].contains("ResearchOwl is using this window"));
+        assert!(
+            !build_local_chromium_args(&cfg(false))
+                .iter()
+                .any(|a| a.starts_with("--window-name"))
+        );
     }
 
     #[test]

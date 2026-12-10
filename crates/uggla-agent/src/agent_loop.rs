@@ -965,6 +965,8 @@ pub async fn execute_or_resume_run_governed(
                     Some(RiskClass::Read)
                 } else if let Some(risk) = crate::tasks::tool_risk_for(&tc.name, &args) {
                     Some(risk)
+                } else if crate::local_files::is_local_files_tool(&tc.name) {
+                    Some(crate::local_files::classify(scope, run.bot_id, &tc.name, &args).await)
                 } else if crate::sandbox::is_computer_tool(&tc.name) {
                     // The bot's own computer: routine work goes ahead without asking.
                     Some(RiskClass::Read)
@@ -988,18 +990,21 @@ pub async fn execute_or_resume_run_governed(
                 } else {
                     None
                 };
-                let dec = evaluate(
-                    &rules,
-                    &PolicyInput {
-                        org_id: scope.org_id(),
-                        bot_id: run.bot_id,
-                        tool_name: tc.name.clone(),
-                        risk_class,
-                        origin: origin.clone(),
-                        tainted: run_tainted,
-                        initiator: InitiatorKind::Bot,
-                        now,
-                    },
+                let dec = crate::local_files::require_asking(
+                    &tc.name,
+                    evaluate(
+                        &rules,
+                        &PolicyInput {
+                            org_id: scope.org_id(),
+                            bot_id: run.bot_id,
+                            tool_name: tc.name.clone(),
+                            risk_class,
+                            origin: origin.clone(),
+                            tainted: run_tainted,
+                            initiator: InitiatorKind::Bot,
+                            now,
+                        },
+                    ),
                 );
                 match dec.effect {
                     PolicyEffect::Deny => {

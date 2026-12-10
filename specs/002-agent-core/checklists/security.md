@@ -10,4 +10,4 @@
 - [x] CHK006 Are audit events for security-relevant actions specified (zero PII)? [plan.md Constitution VIII row]
 - [x] CHK007 Is a threat model (STRIDE) written and linked for this feature? [docs/threat-models/002-agent-core.md, linked in plan.md §7; Phase Z T070]
 - [x] CHK008 Are residual risks listed with owner and review date? [plan.md §7 Residual Risk Register RR-002-01..05 with owner @chirag2793 and review dates]
-- [ ] CHK009 Are NEEDS CLARIFICATION / proposed-resolution items confirmed by the owner? [See plan.md research decisions marked proposed/open: R6 default model & vision]
+- [x] CHK009 Are NEEDS CLARIFICATION / proposed-resolution items confirmed by the owner? [See plan.md research decisions marked proposed/open: R6 default model & vision]

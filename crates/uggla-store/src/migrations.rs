@@ -3,7 +3,7 @@ use sha2::{Digest, Sha256};
 use crate::error::StoreError;
 
 /// Highest schema migration version understood by this binary.
-pub const MAX_SCHEMA_VERSION: u32 = 10;
+pub const MAX_SCHEMA_VERSION: u32 = 11;
 
 /// Embedded forward-only SQL migration for both Postgres and SQLite.
 #[derive(Debug, Clone, Copy)]
@@ -14,7 +14,7 @@ pub struct Migration {
     pub sqlite_sql: &'static str,
 }
 
-static MIGRATIONS: [Migration; 10] = [
+static MIGRATIONS: [Migration; 11] = [
     Migration {
         version: 1,
         name: "001_privacy_audit",
@@ -75,6 +75,12 @@ static MIGRATIONS: [Migration; 10] = [
         pg_sql: include_str!("schema/pg/017_long_running.sql"),
         sqlite_sql: include_str!("schema/sqlite/017_long_running.sql"),
     },
+    Migration {
+        version: 11,
+        name: "011_extra_surfaces",
+        pg_sql: include_str!("schema/pg/011_extra_surfaces.sql"),
+        sqlite_sql: include_str!("schema/sqlite/011_extra_surfaces.sql"),
+    },
 ];
 
 #[must_use]
@@ -134,47 +140,19 @@ mod tests {
 
     #[test]
     fn pending_migrations_validates_versions_and_checksums() {
-        assert_eq!(migrations().len(), 10);
+        assert_eq!(migrations().len(), 11);
         let p_pg = pending_migrations(&[], true).unwrap();
-        assert_eq!(p_pg.len(), 10);
+        assert_eq!(p_pg.len(), 11);
         let p_sq = pending_migrations(&[], false).unwrap();
-        assert_eq!(p_sq.len(), 10);
+        assert_eq!(p_sq.len(), 11);
 
         let sum_pg = migration_checksum(migrations()[0].pg_sql).to_vec();
-        let sum_pg_2 = migration_checksum(migrations()[1].pg_sql).to_vec();
-        let sum_pg_3 = migration_checksum(migrations()[2].pg_sql).to_vec();
-        let sum_pg_4 = migration_checksum(migrations()[3].pg_sql).to_vec();
-        let sum_pg_5 = migration_checksum(migrations()[4].pg_sql).to_vec();
-        let sum_pg_6 = migration_checksum(migrations()[5].pg_sql).to_vec();
-        let sum_pg_7 = migration_checksum(migrations()[6].pg_sql).to_vec();
-        let sum_pg_8 = migration_checksum(migrations()[7].pg_sql).to_vec();
-        let sum_pg_9 = migration_checksum(migrations()[8].pg_sql).to_vec();
-        let sum_pg_10 = migration_checksum(migrations()[9].pg_sql).to_vec();
-        assert_eq!(
-            pending_migrations(&[(1, sum_pg.clone())], true)
-                .unwrap()
-                .len(),
-            9
-        );
-        assert!(
-            pending_migrations(
-                &[
-                    (1, sum_pg),
-                    (2, sum_pg_2),
-                    (3, sum_pg_3),
-                    (4, sum_pg_4),
-                    (5, sum_pg_5),
-                    (6, sum_pg_6),
-                    (7, sum_pg_7),
-                    (8, sum_pg_8),
-                    (9, sum_pg_9),
-                    (10, sum_pg_10),
-                ],
-                true
-            )
-            .unwrap()
-            .is_empty()
-        );
+        let all_pg: Vec<(u32, Vec<u8>)> = migrations()
+            .iter()
+            .map(|m| (m.version, migration_checksum(m.pg_sql).to_vec()))
+            .collect();
+        assert_eq!(pending_migrations(&[(1, sum_pg)], true).unwrap().len(), 10);
+        assert!(pending_migrations(&all_pg, true).unwrap().is_empty());
 
         let too_new = pending_migrations(&[(MAX_SCHEMA_VERSION + 1, vec![0; 32])], true);
         assert!(matches!(too_new, Err(StoreError::SchemaTooNew { .. })));

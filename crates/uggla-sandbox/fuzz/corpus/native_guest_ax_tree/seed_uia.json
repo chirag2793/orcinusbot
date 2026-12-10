@@ -1,0 +1,1 @@
+{"window_id":"notepad.exe","snapshot_version":1,"root":{"automation_id":1,"control_type":"Window","name":"Notepad","interactive":false,"children":[{"automation_id":2,"control_type":"Button","name":"Save","interactive":true}]}}

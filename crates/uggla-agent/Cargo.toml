@@ -21,8 +21,10 @@ hmac.workspace = true
 http.workspace = true
 uggla-approvals.workspace = true
 uggla-core.workspace = true
+uggla-extdriver.workspace = true
 uggla-forecast.workspace = true
 uggla-llm.workspace = true
+uggla-localpc.workspace = true
 uggla-mcp.workspace = true
 uggla-mcp-first.workspace = true
 uggla-memory.workspace = true
@@ -83,4 +85,8 @@ harness = false
 
 [[bench]]
 name = "bot_computer_013_bench"
+harness = false
+
+[[bench]]
+name = "extra_surfaces_011_bench"
 harness = false

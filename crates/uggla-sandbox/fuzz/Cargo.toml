@@ -15,7 +15,11 @@ ciborium = "0.2"
 libfuzzer-sys = "0.4"
 serde_json = "1"
 uggla-core = { path = "../../uggla-core" }
+uggla-extdriver = { path = "../../uggla-extdriver" }
 uggla-guest = { path = "../../uggla-guest" }
+uggla-guest-macos = { path = "../../uggla-guest-macos" }
+uggla-guest-windows = { path = "../../uggla-guest-windows" }
+uggla-localpc = { path = "../../uggla-localpc" }
 uggla-sandbox = { path = ".." }
 
 [[bin]]
@@ -77,6 +81,27 @@ bench = false
 [[bin]]
 name = "host_guest_frame"
 path = "fuzz_targets/host_guest_frame.rs"
+test = false
+doc = false
+bench = false
+
+[[bin]]
+name = "localpc_path_confine"
+path = "fuzz_targets/localpc_path_confine.rs"
+test = false
+doc = false
+bench = false
+
+[[bin]]
+name = "extdriver_protocol"
+path = "fuzz_targets/extdriver_protocol.rs"
+test = false
+doc = false
+bench = false
+
+[[bin]]
+name = "native_guest_ax_tree"
+path = "fuzz_targets/native_guest_ax_tree.rs"
 test = false
 doc = false
 bench = false

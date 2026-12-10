@@ -14,6 +14,9 @@ import type {
   RunActivity,
   BotEgressRuleRecord,
   LocalBrowserStatus,
+  LocalPcGrant,
+  LocalPcGrantMode,
+  SurfaceName,
   ComputerStatus,
   ModelSettingsView,
   SaveModelReq,
@@ -762,8 +765,41 @@ export class UgglaApiClient {
     );
   }
 
+  /** Raises the bot's browser window. `shown` is false until the window has opened. */
+  focusLocalBrowser(botId: string): Promise<{ shown: boolean }> {
+    return this.request<{ shown: boolean }>(
+      "POST",
+      `/v1/bots/${encodeSegment(botId)}/local-browser/focus`,
+      { body: {} },
+    );
+  }
+
   revokeLocalBrowser(botId: string): Promise<void> {
     return this.requestNoContent("DELETE", `/v1/bots/${encodeSegment(botId)}/local-browser`);
+  }
+
+  /** Turns a surface on or off for the whole install; refused when policy locks it. */
+  setSurface(surface: SurfaceName, enabled: boolean): Promise<void> {
+    return this.request<unknown>("POST", "/v1/surfaces/enable", {
+      body: { surface, enabled },
+    }).then(() => undefined);
+  }
+
+  listLocalPcRoots(botId: string): Promise<LocalPcGrant[]> {
+    return this.request<LocalPcGrant[]>("GET", `/v1/bots/${encodeSegment(botId)}/local-pc/roots`);
+  }
+
+  grantLocalPcRoot(botId: string, rootPath: string, mode: LocalPcGrantMode): Promise<LocalPcGrant> {
+    return this.request<LocalPcGrant>("POST", `/v1/bots/${encodeSegment(botId)}/local-pc/roots`, {
+      body: { root_path: rootPath, mode },
+    });
+  }
+
+  revokeLocalPcRoot(botId: string, grantId: string): Promise<void> {
+    return this.requestNoContent(
+      "DELETE",
+      `/v1/bots/${encodeSegment(botId)}/local-pc/roots/${encodeSegment(grantId)}`,
+    );
   }
 
   upsertBotEgressRule(botId: string, req: UpsertEgressRuleReq): Promise<BotEgressRuleRecord> {

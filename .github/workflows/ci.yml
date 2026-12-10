@@ -379,3 +379,32 @@ jobs:
       - name: Run Lighthouse CI budgets
         working-directory: apps/web
         run: pnpm dlx @lhci/cli@0.14.x autorun --config=lighthouserc.json
+
+  extra-surfaces-011-cross-platform:
+    name: 011 Extra Surfaces Portable Suites (${{ matrix.os }})
+    strategy:
+      fail-fast: false
+      matrix:
+        os: [ubuntu-latest, macos-latest, windows-latest]
+    runs-on: ${{ matrix.os }}
+    steps:
+      - uses: actions/checkout@v4
+      - uses: dtolnay/rust-toolchain@master
+        with:
+          toolchain: "1.100.1"
+      - uses: Swatinem/rust-cache@v2
+      - name: Test 011 portable crates
+        run: cargo test --locked -p uggla-localpc -p uggla-extdriver -p uggla-guest-windows -p uggla-guest-macos -p uggla-sandbox --test gpu_placement
+
+  chrome-extension-011:
+    name: 011 Chrome MV3 Extension Lint & Reproducible Build
+    runs-on: ubuntu-24.04
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: "22"
+      - name: Lint MV3 manifest permissions & build deterministic bundle
+        run: |
+          node apps/chrome-extension/scripts/build-extension.mjs --lint-only
+          node apps/chrome-extension/scripts/build-extension.mjs

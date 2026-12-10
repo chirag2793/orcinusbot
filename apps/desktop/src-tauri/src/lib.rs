@@ -2,6 +2,7 @@
 //! signed anti-rollback updater, global hotkey routing, and tray lifecycle.
 
 pub mod codesign;
+pub mod ext_pairing;
 pub mod hotkeys;
 pub mod ipc;
 pub mod policy_lock;

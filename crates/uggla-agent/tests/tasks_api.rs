@@ -1160,3 +1160,85 @@ async fn an_at_mention_goes_straight_to_that_bot_and_its_reply_lands_in_the_chat
     ));
     assert!(sent["message_id"].is_string());
 }
+
+#[tokio::test]
+async fn a_paused_task_gives_up_its_slot_and_waits_its_turn_when_resumed() {
+    let app = App::start().await;
+    let (_bot, session) = app.conversation().await;
+    app.model.chat.push_response(start_tasks(4)).await;
+    app.model.chat.push_response(say("Started.")).await;
+    // Each running task writes one plan update slowly, so a pause lands during that step;
+    // every later model call is slow enough to keep its slot for the whole test.
+    let plan = json!({"items": [{"text": "work", "status": "in_progress"}]});
+    for _ in 0..3 {
+        let mut deltas = vec![Delta::Text("thinking ".into()); 10];
+        deltas.extend([
+            Delta::ToolCallStart {
+                index: 0,
+                id: Uuid::new_v4().to_string(),
+                name: "update_plan".into(),
+            },
+            Delta::ToolCallArgsDelta {
+                index: 0,
+                json_fragment: plan.to_string(),
+            },
+            usage(),
+            Delta::Done(FinishReason::ToolUse),
+        ]);
+        app.model
+            .task
+            .push_response(FakeResponse::Stream {
+                deltas,
+                per_delta_delay: Duration::from_millis(150),
+            })
+            .await;
+    }
+    for _ in 0..3 {
+        app.model.task.push_response(slow(".")).await;
+    }
+    app.say(&session, "do four things").await;
+
+    let tasks_path = format!("/v1/sessions/{session}/tasks");
+    let tasks = app
+        .until(&tasks_path, |t| {
+            t.as_array().is_some_and(|l| {
+                l.len() == 4 && l.iter().filter(|t| t["waiting"] == true).count() == 1
+            })
+        })
+        .await;
+    let paused = tasks
+        .as_array()
+        .unwrap()
+        .iter()
+        .find(|t| t["waiting"] == false)
+        .unwrap()["run_id"]
+        .as_str()
+        .unwrap()
+        .to_string();
+    app.post(&format!("/v1/runs/{paused}/pause"), json!({}))
+        .await;
+
+    // Once it stops at its next step, the waiting task takes its slot.
+    app.until(&tasks_path, |t| {
+        t.as_array().unwrap().iter().all(|t| t["waiting"] == false)
+    })
+    .await;
+
+    // Every slot is taken again, so resuming puts the paused task in the queue.
+    app.post(&format!("/v1/runs/{paused}/resume"), json!({}))
+        .await;
+    let after = app.get(&tasks_path).await;
+    let resumed = after
+        .as_array()
+        .unwrap()
+        .iter()
+        .find(|t| t["run_id"] == paused.as_str())
+        .unwrap();
+    assert_eq!(resumed["waiting"], true, "{after}");
+    assert_eq!(resumed["paused"], false, "{after}");
+
+    for t in after.as_array().unwrap() {
+        let id = t["run_id"].as_str().unwrap();
+        app.post(&format!("/v1/runs/{id}/cancel"), json!({})).await;
+    }
+}

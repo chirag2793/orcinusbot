@@ -1,6 +1,6 @@
 # Feature Specification: Extra Surfaces (GPU, Native Guests, Local-PC, Chrome Extension)
 
-**Feature Branch**: `011-extra-surfaces` | **Created**: 2026-12-06 | **Status**: Draft
+**Feature Branch**: `011-extra-surfaces` | **Created**: 2026-12-06 | **Status**: Local edition done (US3 Local-PC folders, US5 lock); US1, US2, US4 deferred
 **Depends on**: 008, 007 | **README stage**: S7 (first candidates on the cut list)
 **Input**: GPU pool; opt-in Windows/macOS guest desktops; local-PC mode; Chrome-extension driver; all disableable by EnterprisePolicyLock.
 

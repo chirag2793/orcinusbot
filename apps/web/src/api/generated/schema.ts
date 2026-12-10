@@ -949,6 +949,25 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/v1/bots/{id}/local-browser/focus": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                id: components["parameters"]["ResourceId"];
+            };
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /** Bring the bot's local browser window to the front (spec 016) */
+        post: operations["postV1BotsIdLocalBrowserFocus"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/v1/bots/{id}/egress/{suffix}": {
         parameters: {
             query?: never;
@@ -1397,6 +1416,63 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/v1/surfaces/enable": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /** Turn a surface on or off for the install (spec 011) */
+        post: operations["postV1SurfacesEnable"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/v1/bots/{id}/local-pc/roots": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                id: components["parameters"]["ResourceId"];
+            };
+            cookie?: never;
+        };
+        /** Folders shared with this bot, revoked ones included */
+        get: operations["getV1BotsIdLocalPcRoots"];
+        put?: never;
+        /** Share a folder with this bot */
+        post: operations["postV1BotsIdLocalPcRoots"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/v1/bots/{id}/local-pc/roots/{grant_id}": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                id: components["parameters"]["ResourceId"];
+                grant_id: string;
+            };
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        post?: never;
+        /** Stop sharing a folder; stops calls in flight */
+        delete: operations["deleteV1BotsIdLocalPcRootsGrantId"];
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
 }
 export type webhooks = Record<string, never>;
 export interface components {
@@ -1555,6 +1631,13 @@ export interface components {
             decision_scope: string | null;
             /** Format: date-time */
             expires_at: string;
+            /**
+             * Format: uuid
+             * @description The bot whose run asked.
+             */
+            bot_id?: string | null;
+            /** @description That bot's name, shown on the approval. */
+            bot_name?: string | null;
         };
         DecideApprovalReq: {
             approve: boolean;
@@ -1882,11 +1965,17 @@ export interface components {
             disable_chrome_ext: boolean;
             require_verified_marketplace: boolean;
             disable_cloud_stt: boolean;
+            disable_windows_guest?: boolean;
+            disable_macos_guest?: boolean;
+            disable_guest_gpu?: boolean;
         };
         LocalSurfaceSettings: {
             local_pc_enabled: boolean;
             chrome_ext_enabled: boolean;
             cloud_stt_enabled: boolean;
+            windows_guest_enabled?: boolean;
+            macos_guest_enabled?: boolean;
+            guest_gpu_enabled?: boolean;
         };
         PolicyLockState: {
             lock: components["schemas"]["EnterprisePolicyLock"];
@@ -3534,6 +3623,31 @@ export interface operations {
             default: components["responses"]["ApiError"];
         };
     };
+    postV1BotsIdLocalBrowserFocus: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                id: components["parameters"]["ResourceId"];
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description `shown` is false until the window has opened */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": {
+                        shown: boolean;
+                    };
+                };
+            };
+            default: components["responses"]["ApiError"];
+        };
+    };
     deleteV1BotsIdEgressSuffix: {
         parameters: {
             query?: never;
@@ -4222,6 +4336,119 @@ export interface operations {
             };
             400: components["responses"]["ApiError"];
             404: components["responses"]["ApiError"];
+        };
+    };
+    postV1SurfacesEnable: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": {
+                    /** @enum {string} */
+                    surface: "local_pc" | "chrome_ext" | "cloud_stt" | "windows_guest" | "macos_guest" | "guest_gpu";
+                    enabled: boolean;
+                    /** Format: uuid */
+                    bot_id?: string;
+                };
+            };
+        };
+        responses: {
+            /** @description Saved */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": {
+                        [key: string]: unknown;
+                    };
+                };
+            };
+            default: components["responses"]["ApiError"];
+        };
+    };
+    getV1BotsIdLocalPcRoots: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                id: components["parameters"]["ResourceId"];
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Success */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": {
+                        [key: string]: unknown;
+                    }[];
+                };
+            };
+            default: components["responses"]["ApiError"];
+        };
+    };
+    postV1BotsIdLocalPcRoots: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                id: components["parameters"]["ResourceId"];
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": {
+                    root_path: string;
+                    /** @enum {string} */
+                    mode: "read" | "read_write";
+                };
+            };
+        };
+        responses: {
+            /** @description Shared */
+            201: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": {
+                        [key: string]: unknown;
+                    };
+                };
+            };
+            default: components["responses"]["ApiError"];
+        };
+    };
+    deleteV1BotsIdLocalPcRootsGrantId: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                id: components["parameters"]["ResourceId"];
+                grant_id: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Stopped */
+            204: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            default: components["responses"]["ApiError"];
         };
     };
 }

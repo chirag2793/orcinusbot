@@ -825,4 +825,53 @@ describe("BotsAndChatView", () => {
     expect(turn.indexOf("First.")).toBeLessThan(turn.indexOf("Running a command"));
     expect(turn.indexOf("Running a command")).toBeLessThan(turn.indexOf("Second."));
   });
+
+  it("keeps a run in place when a message sent while it works joins it", async () => {
+    const user = userEvent.setup();
+    const harness = createTestHarness();
+    const { container } = renderChatView(harness, {
+      initialBotId: BOT_1.id,
+      initialSessionId: SESSION_1.id,
+    });
+    await waitFor(() => {
+      expect(harness.sockets.length).toBeGreaterThan(0);
+    });
+    const socket = harness.sockets[0] as MockWebSocket;
+    act(() => {
+      socket.simulateOpen();
+    });
+
+    const composer = screen.getByLabelText(/message input/i);
+    await user.type(composer, "Make a palindrome image");
+    await user.click(screen.getByRole("button", { name: /^send$/i }));
+    await screen.findByText("Make a palindrome image");
+    act(() => {
+      socket.simulateMessage({
+        session_id: SESSION_1.id,
+        event_seq: 1,
+        tool_call: { run_id: "run-1", call_id: "c1", tool: "shell_exec", args_redacted: "{}" },
+      });
+    });
+    await screen.findAllByText("Running a command");
+
+    // The server steers the second message into the run already going and returns its id.
+    const steer = harness.spies.postMessage.getMockImplementation();
+    harness.spies.postMessage.mockImplementationOnce(async (sessionId, req) => {
+      const resp = await steer?.(sessionId, req);
+      return { ...(resp as PostMessageResp), run_id: "run-1" };
+    });
+    await new Promise((resolve) => setTimeout(resolve, 5));
+    await user.type(composer, "Also write it in C");
+    await user.click(screen.getByRole("button", { name: /^send$/i }));
+    await screen.findByText("Also write it in C");
+
+    const order = Array.from(container.querySelectorAll("[data-timeline-item='true']")).map(
+      (el) => el.getAttribute("data-run-id") ?? el.textContent,
+    );
+    const runAt = order.indexOf("run-1");
+    const firstAt = order.findIndex((text) => text.includes("Make a palindrome image"));
+    const secondAt = order.findIndex((text) => text.includes("Also write it in C"));
+    expect(firstAt).toBeLessThan(runAt);
+    expect(runAt).toBeLessThan(secondAt);
+  });
 });

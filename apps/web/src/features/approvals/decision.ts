@@ -150,6 +150,17 @@ export function isHighRiskClass(riskClass: string): boolean {
   return normalized === "high" || normalized === "critical";
 }
 
+/**
+ * Replacing or deleting a file in a folder the person shared (spec 011) is approved one action
+ * at a time; the server refuses "for this run" and "always" for it.
+ */
+export function isOneAtATime(approval: Pick<ApprovalView, "risk_class" | "summary">): boolean {
+  return (
+    approval.risk_class.trim().toLowerCase() === "irreversible" &&
+    ["`local_files_write`", "`local_files_delete`"].some((tool) => approval.summary.includes(tool))
+  );
+}
+
 export function isApprovalExpired(approval: ApprovalView, nowMs: number = Date.now()): boolean {
   if (approval.state.toLowerCase() === "expired") {
     return true;

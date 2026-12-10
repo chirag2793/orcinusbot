@@ -100,6 +100,10 @@ struct App {
 
 impl App {
     async fn start() -> Self {
+        Self::start_priced(PriceTable::embedded_v1()).await
+    }
+
+    async fn start_priced(price_table: PriceTable) -> Self {
         let dir = tempfile::tempdir().unwrap();
         let store = Arc::new(
             SqliteStore::open(SqliteStoreConfig {
@@ -133,7 +137,7 @@ impl App {
             provider: model.clone(),
             tools: Arc::new(NoTools),
             default_provider_kind: ProviderKind::OpenAiCompat,
-            price_table: PriceTable::embedded_v1(),
+            price_table,
             auth: Arc::new(verifier),
             allowed_origins: vec!["http://127.0.0.1".into()],
             ws_hub: Arc::new(WsHub::default()),
@@ -599,4 +603,116 @@ async fn a_long_conversation_is_summarised_and_the_summary_stands_in_for_old_mes
     );
     assert!(!last.messages.iter().any(|m| m.content == "question 0"));
     assert!(last.messages.iter().any(|m| m.content == "thanks"));
+}
+
+#[tokio::test]
+async fn a_summary_is_skipped_when_it_would_go_over_the_budget() {
+    // Output priced so the summary's 900-token allowance costs 900 micro-euro.
+    let mut prices = PriceTable::embedded_v1();
+    prices.entries.push(uggla_llm::pricing::PriceEntry {
+        provider: ProviderKind::Fake,
+        model: "fake-eu".into(),
+        input_micro_eur_per_1k: 1,
+        output_micro_eur_per_1k: 1_000,
+    });
+    let app = App::start_priced(prices).await;
+    let (_bot, session) = app.conversation().await;
+    let session_id: Uuid = session.parse().unwrap();
+    let scope = app.scope().await;
+    // Room for a run step (100) but not for the summary's reservation.
+    let budget = Uuid::new_v4();
+    scope
+        .budgets()
+        .upsert(uggla_store::BudgetRecord {
+            id: budget,
+            org_id: scope.org_id(),
+            scope: "session".into(),
+            scope_id: Some(session_id),
+            period: "month".into(),
+            cap_micro_eur: 500,
+            spent_micro_eur: 0,
+            reserved_micro_eur: 0,
+            on_cap: "stop".into(),
+        })
+        .await
+        .unwrap();
+    for n in 0..70 {
+        let role = if n % 2 == 0 {
+            uggla_store::MessageRole::User
+        } else {
+            uggla_store::MessageRole::Assistant
+        };
+        scope
+            .messages()
+            .append(
+                session_id,
+                app.subject,
+                role,
+                scope
+                    .seal_interim(format!("message {n}").as_bytes())
+                    .unwrap(),
+                "interim-v1",
+                false,
+            )
+            .await
+            .unwrap();
+    }
+    app.model.push_response(say("Here you go.")).await;
+    app.model
+        .push_response(say("A summary nobody paid for."))
+        .await;
+    let run = app.say(&session, "one more").await;
+    assert_eq!(app.finished(&run).await["state"], "completed");
+    tokio::time::sleep(Duration::from_millis(500)).await;
+
+    let memory = app.get(&format!("/v1/sessions/{session}/memory")).await;
+    assert!(memory["summary"].is_null(), "{memory}");
+    assert_eq!(app.model.recorded_calls().await.len(), 1);
+    let b = scope.budgets().get(budget).await.unwrap().unwrap();
+    assert_eq!(b.reserved_micro_eur, 0, "nothing left held: {b:?}");
+}
+
+#[tokio::test]
+async fn search_reaches_every_conversation_not_only_the_first_two_hundred() {
+    let app = App::start().await;
+    let bot = app.bot("archivist").await;
+    let scope = app.scope().await;
+    let start = Utc::now() - chrono::Duration::days(400);
+    // The store lists conversations oldest first, so the newest is past the first 200.
+    let mut newest = None;
+    for n in 0..205i64 {
+        let id = Uuid::new_v4();
+        scope
+            .sessions()
+            .create(uggla_store::SessionRecord {
+                id,
+                org_id: scope.org_id(),
+                bot_id: bot,
+                subject_id: app.subject,
+                title: Some(format!("conversation {n}")),
+                created_at: start + chrono::Duration::days(n),
+            })
+            .await
+            .unwrap();
+        newest = Some(id);
+    }
+    let newest = newest.unwrap();
+    scope
+        .messages()
+        .append(
+            newest,
+            app.subject,
+            uggla_store::MessageRole::User,
+            scope
+                .seal_interim(b"the pelican invoice from last spring")
+                .unwrap(),
+            "interim-v1",
+            false,
+        )
+        .await
+        .unwrap();
+    let hits = app.get("/v1/search?q=pelican").await;
+    let hits = hits.as_array().unwrap();
+    assert_eq!(hits.len(), 1, "{hits:?}");
+    assert_eq!(hits[0]["session_id"], newest.to_string());
 }

@@ -74,15 +74,15 @@ Tests first.
 
 ## Phase I — Open gaps found in review (2026-12-07)
 These contradict items marked done above.
-- [ ] T045 Backend routes the UI calls but the Rust API lacks: `/auth/*`, `/v1/routines*`, `/v1/connectors*`, `/v1/policy/lock`
+- [x] T045 Backend routes the UI calls but the Rust API lacks: `/auth/*`, `/v1/routines*`, `/v1/connectors*`, `/v1/policy/lock` (done 2026-12-10: all exist in `crates/uggla-agent/src/api.rs` and the OpenAPI drift check passes; `/auth/oidc/start` is hosted-edition only, by design)
 - [ ] T046 Run the Playwright journeys against the real API, not `e2e/run-e2e-servers.ts` (FR-007)
 - [ ] T047 Add visual regression baselines (T020 is marked done; no screenshot assertions exist)
-- [ ] T048 Show the bot name on approvals (US4); `ApprovalView` carries no bot field
+- [x] T048 Show the bot name on approvals (US4); `ApprovalView` carries no bot field (done 2026-12-10: `ApprovalView` has `bot_id`/`bot_name`, looked up from the run; shown in list rows and details; test in `approvals.test.tsx`)
 - [ ] T049 Record evidence for the manual screen-reader pass (T019) and new-user test (T024), or reopen them
 - [X] T050 On phones the conversation comes first; conversations live in the menu
-- [ ] T051 The computer panel shows the default sandbox, not the selected bot's; there is no bot-to-sandbox mapping
+- [x] T051 The computer panel shows the default sandbox, not the selected bot's; there is no bot-to-sandbox mapping (done: Live View follows the selected bot)
 - [X] T052 A stored reply no longer shows twice beside its replayed run (matched on text; matching by run id needs `run_id` on messages)
-- [ ] T053 The UI polls `/v1/approvals` (4 s in chat, 10 s elsewhere); the real auth service must not count these polls as activity for idle expiry, or the polls should become a WebSocket event
+- [x] T053 The UI polls `/v1/approvals` (4 s in chat, 10 s elsewhere); the real auth service must not count these polls as activity for idle expiry, or the polls should become a WebSocket event (done: sessions have a fixed expiry that no request extends, so polls cannot keep a session alive)
 - [ ] T054 Restore login before any non-testing use: set `LOGIN_ENABLED` (and `SSO_LOGIN_ENABLED` once `/auth/oidc/*` exists), un-skip the journeys in `e2e/auth.spec.ts`. Needs T045
 
 ## Phase J — Background work you can watch (US11, added 2026-12-08)

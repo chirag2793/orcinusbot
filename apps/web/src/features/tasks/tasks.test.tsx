@@ -245,8 +245,41 @@ describe("activity timeline", () => {
       "Using github",
       "Using a tool",
     ]) {
-      expect(screen.getByText(label)).toBeTruthy();
+      expect(screen.getAllByText(label).length).toBeGreaterThan(0);
     }
+  });
+
+  it("folds steps in a row into one line and keeps notes between them apart", () => {
+    const step = (id: string, tool: string, tainted = false) => ({
+      kind: "tool" as const,
+      call_id: id,
+      tool,
+      status: "completed" as const,
+      tainted,
+    });
+    const { container } = render(
+      <AppIntlProvider>
+        <ActivityTimeline
+          steps={[
+            step("a", "shell_exec"),
+            step("b", "write_file", true),
+            step("c", "shell_exec"),
+            { kind: "note", text: "Halfway there." },
+            step("d", "shell_exec"),
+          ]}
+        />
+      </AppIntlProvider>,
+    );
+    const groups = container.querySelectorAll(".tool-group");
+    expect(groups).toHaveLength(1);
+    const summary = groups[0]?.querySelector("summary");
+    expect(summary?.textContent).toContain("3 steps");
+    expect(summary?.textContent).toContain("Running a command · Updating files");
+    expect(summary?.querySelectorAll("[aria-label='Untrusted content']")).toHaveLength(1);
+    expect(groups[0]?.hasAttribute("open")).toBe(false);
+    // The single step after the note stands alone.
+    expect(screen.getByText("Halfway there.")).toBeTruthy();
+    expect(container.querySelectorAll(".tool-group__steps .tool-line")).toHaveLength(3);
   });
 });
 

@@ -115,11 +115,57 @@ const MAX_QUEUED: usize = 5;
 const QUEUE_LEASE_SECS: i64 = 86_400;
 
 /// True for a run that was accepted but is waiting for a free slot.
-fn is_waiting(run: &RunRecord) -> bool {
+pub(crate) fn is_waiting(run: &RunRecord) -> bool {
     run.state == RunState::Queued
         && run
             .claim_expires_at
             .is_some_and(|t| t > Utc::now() + chrono::Duration::seconds(RUN_LEASE_SECS * 2))
+}
+
+/// True for a run the person paused that has stopped at a step and is waiting to be resumed.
+/// It gives up its slot so other tasks can start (T018); resuming queues it again if needed.
+async fn stopped_by_pause(scope: &dyn OrgScope, run: &RunRecord) -> Result<bool, AgentError> {
+    Ok(run.state == RunState::Queued
+        && !is_waiting(run)
+        && scope.run_pauses().is_paused(run.id).await?)
+}
+
+/// Called on resume. For a background task whose conversation already has every slot taken,
+/// puts the run in the waiting list and returns `false`; it then starts when a slot frees up.
+/// Returns `true` when the run may start now (or is not a background task).
+pub(crate) async fn may_resume_now(
+    scope: &dyn OrgScope,
+    worker_id: &str,
+    run: &RunRecord,
+) -> Result<bool, AgentError> {
+    let Some(task) = scope.background_tasks().get(run.id).await? else {
+        return Ok(true);
+    };
+    let mut active = 0;
+    for other in scope
+        .background_tasks()
+        .list_by_parent(task.parent_session_id)
+        .await?
+    {
+        if other.run_id == run.id {
+            continue;
+        }
+        let Some(r) = scope.runs().get(other.run_id).await? else {
+            continue;
+        };
+        if receipts::is_finished(r.state) || is_waiting(&r) || stopped_by_pause(scope, &r).await? {
+            continue;
+        }
+        active += 1;
+    }
+    if active < MAX_ACTIVE {
+        return Ok(true);
+    }
+    scope
+        .runs()
+        .claim(run.id, worker_id, Utc::now(), QUEUE_LEASE_SECS)
+        .await?;
+    Ok(false)
 }
 const MAX_TITLE_CHARS: usize = 120;
 const MAX_INSTRUCTION_CHARS: usize = 8_000;
@@ -327,6 +373,7 @@ impl TaskTools {
         {
             if let Some(run) = scope.runs().get(task.run_id).await?
                 && !receipts::is_finished(run.state)
+                && !stopped_by_pause(scope.as_ref(), &run).await?
             {
                 if is_waiting(&run) {
                     waiting += 1;
@@ -1056,11 +1103,14 @@ async fn start_queued_inner(
         let Some(run) = scope.runs().get(task.run_id).await? else {
             continue;
         };
-        if receipts::is_finished(run.state) {
+        if receipts::is_finished(run.state) || stopped_by_pause(scope.as_ref(), &run).await? {
             continue;
         }
         if is_waiting(&run) {
-            waiting.push((task, run));
+            // A waiting task the person paused stays where it is until resumed.
+            if !scope.run_pauses().is_paused(run.id).await? {
+                waiting.push((task, run));
+            }
             continue;
         }
         active += 1;

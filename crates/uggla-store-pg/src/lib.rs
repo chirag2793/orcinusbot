@@ -5,6 +5,7 @@ mod repo_003;
 mod repo_005;
 mod repo_006;
 mod repo_007;
+mod repo_011;
 mod repo_013;
 mod repo_017;
 mod repo_pages;
@@ -466,6 +467,10 @@ impl OrgScope for PgOrgScope {
     }
 
     fn run_pauses(&self) -> &dyn uggla_store::RunPauseRepo {
+        self
+    }
+
+    fn extra_surfaces(&self) -> &dyn uggla_store::ExtraSurfacesRepo {
         self
     }
 }

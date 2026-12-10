@@ -129,6 +129,7 @@ impl LocalBrowserManager {
     pub async fn enable(
         self: &Arc<Self>,
         bot_id: Uuid,
+        bot_name: Option<&str>,
         ttl_minutes: Option<i64>,
     ) -> Result<LocalBrowserStatus, String> {
         let Some(bin) = self.bin.clone() else {
@@ -163,6 +164,11 @@ impl LocalBrowserManager {
                 local: Some(LocalBrowserSettings {
                     profile_dir: work.join("profile"),
                     headless: self.headless,
+                    // The title bar says whose window it is (T009).
+                    window_name: Some(match bot_name {
+                        Some(name) => format!("Uggla: {name} is using this window"),
+                        None => "Uggla: a bot is using this window".to_string(),
+                    }),
                 }),
             }),
         );
@@ -207,6 +213,20 @@ impl LocalBrowserManager {
         {
             self.revoke(bot_id).await;
         }
+    }
+
+    /// Raises the bot's browser window above the user's other windows. `Ok(false)` when the
+    /// window has not opened yet; an error when the bot has no grant.
+    pub async fn bring_to_front(&self, bot_id: Uuid) -> Result<bool, String> {
+        let entry = self
+            .entries
+            .lock()
+            .await
+            .get(&bot_id)
+            .cloned()
+            .ok_or_else(|| "the local browser is not enabled for this bot".to_string())?;
+        let mut guard = entry.lock().await;
+        guard.runtime.bring_to_front().await
     }
 
     pub async fn is_active(&self, bot_id: Uuid) -> bool {
@@ -543,7 +563,7 @@ mod tests {
             .unwrap_err();
         assert!(err.contains("not enabled"), "{err}");
 
-        let on = manager.enable(bot, Some(30)).await.unwrap();
+        let on = manager.enable(bot, Some("Owl"), Some(30)).await.unwrap();
         assert!(on.active && on.expires_at.is_some());
         assert_eq!(
             on.browser.as_deref(),
@@ -573,7 +593,7 @@ mod tests {
             true,
         );
         let bot = Uuid::new_v4();
-        manager.enable(bot, None).await.unwrap();
+        manager.enable(bot, None, None).await.unwrap();
         let err = manager
             .run(
                 bot,
@@ -628,7 +648,10 @@ mod tests {
     async fn enabling_without_a_browser_explains_what_to_do() {
         let tmp = tempfile::tempdir().unwrap();
         let manager = LocalBrowserManager::new(tmp.path().to_path_buf(), None, true);
-        let err = manager.enable(Uuid::new_v4(), None).await.unwrap_err();
+        let err = manager
+            .enable(Uuid::new_v4(), None, None)
+            .await
+            .unwrap_err();
         assert!(err.contains("UGGLA_LOCAL_BROWSER_BIN"), "{err}");
         assert!(!manager.status(Uuid::new_v4()).await.available);
     }
@@ -642,12 +665,29 @@ mod tests {
             true,
         );
         let bot = Uuid::new_v4();
-        let long = manager.enable(bot, Some(100_000)).await.unwrap();
+        let long = manager.enable(bot, None, Some(100_000)).await.unwrap();
         let minutes = (long.expires_at.unwrap() - Utc::now()).num_minutes();
         assert!(
             (MAX_TTL_MINUTES - 1..=MAX_TTL_MINUTES).contains(&minutes),
             "{minutes}"
         );
         manager.revoke(bot).await;
+    }
+
+    #[tokio::test]
+    async fn bringing_the_window_forward_needs_a_grant_and_an_open_window() {
+        let tmp = tempfile::tempdir().unwrap();
+        let manager = LocalBrowserManager::new(
+            tmp.path().to_path_buf(),
+            Some(PathBuf::from("/bin/true")),
+            true,
+        );
+        let bot = Uuid::new_v4();
+        assert!(manager.bring_to_front(bot).await.is_err());
+        manager.enable(bot, Some("Owl"), None).await.unwrap();
+        // The window opens on the bot's first page, so there is nothing to raise yet.
+        assert_eq!(manager.bring_to_front(bot).await, Ok(false));
+        manager.revoke(bot).await;
+        assert!(manager.bring_to_front(bot).await.is_err());
     }
 }

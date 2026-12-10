@@ -19,6 +19,7 @@ import { formatExplicitTimestamp } from "../../i18n";
 import { useUgglaApp } from "../../state/sessionStore";
 import { AvatarPicker } from "./AvatarPicker";
 import { BotAvatar } from "./BotAvatar";
+import { FoldersTab } from "./FoldersTab";
 import { getBotModel, useWorkspace } from "./workspace";
 
 const NAME_LIMIT = 32;
@@ -317,6 +318,9 @@ export function BotDialogs(): React.ReactElement {
                   <TabsTrigger value="pages">
                     <FormattedMessage id="bots.tabPages" defaultMessage="Pages" />
                   </TabsTrigger>
+                  <TabsTrigger value="folders">
+                    <FormattedMessage id="bots.tabFolders" defaultMessage="Folders" />
+                  </TabsTrigger>
                 </TabsList>
                 <TabsContent value="settings">
                   <BotForm mode="configure" />
@@ -330,6 +334,9 @@ export function BotDialogs(): React.ReactElement {
                 </TabsContent>
                 <TabsContent value="pages">
                   <PagesTab />
+                </TabsContent>
+                <TabsContent value="folders">
+                  {selectedBot ? <FoldersTab botId={selectedBot.id} /> : null}
                 </TabsContent>
               </Tabs>
             ) : formMode ? (

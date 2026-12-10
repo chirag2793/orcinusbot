@@ -5,6 +5,7 @@
 - **Item 1 partly fixed.** The server has connector dispatch, and a bot is offered the tools it has been granted on active installs. No call to a real connector service was made and connecting an account was not exercised. `RmcpConnector` is unused: there is no way yet to add your own MCP server.
 - **Items 2 to 6 fixed.** All six tests pass and the CI command is valid. The causes were in the tests: a missing crypto provider, a wrong column name, a wrong visibility value in the corpus, and a doubled `/search` path.
 - **Items 7 to 9 open.**
+- **Item 7 fixed 2026-12-10.** `tasks.md` is ticked where a test or file shows the work: 25 done, 10 open, each open one with its reason. Items 8 and 9 stay open (T016, T020, T029).
 
 The validation table below describes commit `9b7e685`, before this work. Setup: [docs/running-the-server.md](../../docs/running-the-server.md).
 

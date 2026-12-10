@@ -1,6 +1,7 @@
 mod bot_computer_013;
 mod connectors;
 mod desktop_007;
+mod extra_surfaces_011;
 mod routines_006;
 mod scheduler_006;
 mod web_ui;

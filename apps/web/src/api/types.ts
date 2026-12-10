@@ -234,6 +234,22 @@ export type SaveModelReq = Schemas["SaveModelReq"];
 export type SaveModelResult = Schemas["SaveModelResult"];
 export type ComputerStatus = Schemas["ComputerStatus"];
 
+/** A folder on the person's own computer shared with one bot (spec 011). */
+export type LocalPcGrantMode = "read" | "read_write";
+
+export interface LocalPcGrant {
+  readonly id: string;
+  readonly bot_id: string;
+  /** The folder as the server resolved it: the real path, never a link. */
+  readonly canonical_root: string;
+  readonly mode: LocalPcGrantMode;
+  readonly revoked_at: string | null;
+  readonly created_at: string;
+}
+
+/** Switches the person turns on for the whole install (spec 011). */
+export type SurfaceName = "local_pc" | "cloud_stt";
+
 export interface LocalBrowserStatus {
   readonly available: boolean;
   readonly active: boolean;

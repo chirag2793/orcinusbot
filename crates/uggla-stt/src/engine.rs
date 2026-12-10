@@ -71,3 +71,51 @@ impl DictationController {
         }
     }
 }
+
+/// Host-side GPU acceleration mode for local STT / local model inference (`011` T014).
+///
+/// Host-side GPU stays strictly outside guest sandboxes (`HostStt` class) and does not
+/// require `Surface::GuestGpu`.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Default, Serialize, Deserialize)]
+#[serde(rename_all = "snake_case")]
+pub enum HostGpuAccelMode {
+    #[default]
+    CpuOnly,
+    HostGpuStt,
+}
+
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub struct HostGpuSttConfig {
+    pub mode: HostGpuAccelMode,
+    pub device_index: u32,
+    pub enters_guest_sandbox: bool,
+}
+
+impl Default for HostGpuSttConfig {
+    fn default() -> Self {
+        Self {
+            mode: HostGpuAccelMode::CpuOnly,
+            device_index: 0,
+            enters_guest_sandbox: false,
+        }
+    }
+}
+
+impl HostGpuSttConfig {
+    pub fn host_accelerated(device_index: u32) -> Self {
+        Self {
+            mode: HostGpuAccelMode::HostGpuStt,
+            device_index,
+            enters_guest_sandbox: false,
+        }
+    }
+
+    pub fn validate(&self) -> Result<(), SttError> {
+        if self.enters_guest_sandbox {
+            return Err(SttError::Engine(
+                "host-side STT GPU must never enter a guest sandbox".into(),
+            ));
+        }
+        Ok(())
+    }
+}

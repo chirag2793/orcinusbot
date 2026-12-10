@@ -9,6 +9,7 @@ import {
   buildSignedApprovalPayload,
   isApprovalExpired,
   isHighRiskClass,
+  isOneAtATime,
   normalizeOrigin,
   type ApprovalDecisionScope,
 } from "./decision";
@@ -299,7 +300,10 @@ export function ApprovalsView(): React.ReactElement {
   const selectedExpired = selectedApproval ? isApprovalExpired(selectedApproval) : false;
   const selectedIsPending = selectedEffectiveState === "pending" && !selectedExpired;
   const selectedIsBusy = selectedApproval !== null && submittingId === selectedApproval.id;
-  const selectedHighRisk = selectedApproval ? isHighRiskClass(selectedApproval.risk_class) : false;
+  const selectedOneAtATime = selectedApproval ? isOneAtATime(selectedApproval) : false;
+  const selectedHighRisk =
+    selectedApproval !== null &&
+    (isHighRiskClass(selectedApproval.risk_class) || selectedOneAtATime);
   const alwaysBlockedReason =
     selectedApproval !== null && (selectedApproval.tainted || selectedHighRisk)
       ? intl.formatMessage({
@@ -445,13 +449,21 @@ export function ApprovalsView(): React.ReactElement {
                         <span
                           style={{ fontWeight: "var(--font-semibold)", fontSize: "var(--text-sm)" }}
                         >
-                          {intl.formatMessage(
-                            {
-                              id: "approvals.runStepLabel",
-                              defaultMessage: "Run {runId} · Step {stepNo}",
-                            },
-                            { runId: item.run_id, stepNo: item.step_no },
-                          )}
+                          {item.bot_name
+                            ? intl.formatMessage(
+                                {
+                                  id: "approvals.botStepLabel",
+                                  defaultMessage: "{botName} · Step {stepNo}",
+                                },
+                                { botName: item.bot_name, stepNo: item.step_no },
+                              )
+                            : intl.formatMessage(
+                                {
+                                  id: "approvals.runStepLabel",
+                                  defaultMessage: "Run {runId} · Step {stepNo}",
+                                },
+                                { runId: item.run_id, stepNo: item.step_no },
+                              )}
                         </span>
                         <div className="cluster" style={{ gap: "var(--space-1)" }}>
                           <Badge variant={getStateBadgeVariant(effectiveState)}>
@@ -591,6 +603,15 @@ export function ApprovalsView(): React.ReactElement {
                     fontSize: "var(--text-sm)",
                   }}
                 >
+                  {selectedApproval.bot_name ? (
+                    <>
+                      <dt style={{ fontWeight: "var(--font-semibold)" }}>
+                        {intl.formatMessage({ id: "approvals.botLabel", defaultMessage: "Bot" })}
+                      </dt>
+                      <dd style={{ margin: 0 }}>{selectedApproval.bot_name}</dd>
+                    </>
+                  ) : null}
+
                   <dt style={{ fontWeight: "var(--font-semibold)" }}>
                     {intl.formatMessage({
                       id: "approvals.originLabel",
@@ -660,18 +681,20 @@ export function ApprovalsView(): React.ReactElement {
                       defaultMessage: "Approve once",
                     })}
                   </Button>
-                  <Button
-                    variant="secondary"
-                    disabled={!selectedIsPending || selectedIsBusy}
-                    onClick={() => {
-                      void submitDecision(selectedApproval, true, "run");
-                    }}
-                  >
-                    {intl.formatMessage({
-                      id: "approvals.approveThisRun",
-                      defaultMessage: "Approve for this run",
-                    })}
-                  </Button>
+                  {selectedOneAtATime ? null : (
+                    <Button
+                      variant="secondary"
+                      disabled={!selectedIsPending || selectedIsBusy}
+                      onClick={() => {
+                        void submitDecision(selectedApproval, true, "run");
+                      }}
+                    >
+                      {intl.formatMessage({
+                        id: "approvals.approveThisRun",
+                        defaultMessage: "Approve for this run",
+                      })}
+                    </Button>
+                  )}
                   <Button
                     variant="secondary"
                     disabled={

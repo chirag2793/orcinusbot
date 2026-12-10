@@ -9,35 +9,71 @@ fn arb_surface() -> impl Strategy<Value = Surface> {
         Just(Surface::ChromeExt),
         Just(Surface::UnverifiedMarketplace),
         Just(Surface::CloudStt),
+        Just(Surface::WindowsGuest),
+        Just(Surface::MacosGuest),
+        Just(Surface::GuestGpu),
     ]
 }
 
 fn arb_policy_lock() -> impl Strategy<Value = EnterprisePolicyLock> {
-    (any::<bool>(), any::<bool>(), any::<bool>(), any::<bool>()).prop_map(
-        |(
-            disable_local_pc,
-            disable_chrome_ext,
-            require_verified_marketplace,
-            disable_cloud_stt,
-        )| {
-            EnterprisePolicyLock {
+    (
+        any::<bool>(),
+        any::<bool>(),
+        any::<bool>(),
+        any::<bool>(),
+        any::<bool>(),
+        any::<bool>(),
+        any::<bool>(),
+    )
+        .prop_map(
+            |(
                 disable_local_pc,
                 disable_chrome_ext,
                 require_verified_marketplace,
                 disable_cloud_stt,
-            }
-        },
-    )
+                disable_windows_guest,
+                disable_macos_guest,
+                disable_guest_gpu,
+            )| {
+                EnterprisePolicyLock {
+                    disable_local_pc,
+                    disable_chrome_ext,
+                    require_verified_marketplace,
+                    disable_cloud_stt,
+                    disable_windows_guest,
+                    disable_macos_guest,
+                    disable_guest_gpu,
+                }
+            },
+        )
 }
 
 fn arb_local_settings() -> impl Strategy<Value = LocalSurfaceSettings> {
-    (any::<bool>(), any::<bool>(), any::<bool>()).prop_map(
-        |(local_pc_enabled, chrome_ext_enabled, cloud_stt_enabled)| LocalSurfaceSettings {
-            local_pc_enabled,
-            chrome_ext_enabled,
-            cloud_stt_enabled,
-        },
+    (
+        any::<bool>(),
+        any::<bool>(),
+        any::<bool>(),
+        any::<bool>(),
+        any::<bool>(),
+        any::<bool>(),
     )
+        .prop_map(
+            |(
+                local_pc_enabled,
+                chrome_ext_enabled,
+                cloud_stt_enabled,
+                windows_guest_enabled,
+                macos_guest_enabled,
+                guest_gpu_enabled,
+            )| LocalSurfaceSettings {
+                local_pc_enabled,
+                chrome_ext_enabled,
+                cloud_stt_enabled,
+                windows_guest_enabled,
+                macos_guest_enabled,
+                guest_gpu_enabled,
+            },
+        )
 }
 
 const fn is_surface_locked(lock: &EnterprisePolicyLock, surface: Surface) -> bool {
@@ -46,6 +82,9 @@ const fn is_surface_locked(lock: &EnterprisePolicyLock, surface: Surface) -> boo
         Surface::ChromeExt => lock.disable_chrome_ext,
         Surface::UnverifiedMarketplace => lock.require_verified_marketplace,
         Surface::CloudStt => lock.disable_cloud_stt,
+        Surface::WindowsGuest => lock.disable_windows_guest,
+        Surface::MacosGuest => lock.disable_macos_guest,
+        Surface::GuestGpu => lock.disable_guest_gpu,
     }
 }
 

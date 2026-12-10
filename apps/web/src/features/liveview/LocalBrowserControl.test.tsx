@@ -38,6 +38,7 @@ function setup(initial: LocalBrowserStatus) {
   vi.spyOn(api, "getLocalBrowser").mockResolvedValue(initial);
   const enable = vi.spyOn(api, "enableLocalBrowser").mockResolvedValue(on);
   const revoke = vi.spyOn(api, "revokeLocalBrowser").mockResolvedValue();
+  const focus = vi.spyOn(api, "focusLocalBrowser").mockResolvedValue({ shown: false });
   const ws = new UgglaWsClient({
     url: "ws://x",
     webSocketFactory: () => ({ readyState: 0, send() {}, close() {} }) as unknown as WebSocketLike,
@@ -52,7 +53,7 @@ function setup(initial: LocalBrowserStatus) {
       <LocalBrowserControl botId="bot-1" />
     </UgglaAppProvider>,
   );
-  return { enable, revoke };
+  return { enable, revoke, focus };
 }
 
 describe("LocalBrowserControl", () => {
@@ -85,6 +86,16 @@ describe("LocalBrowserControl", () => {
       expect(revoke).toHaveBeenCalledWith("bot-1");
     });
     expect(await screen.findByRole("button", { name: /turn on for 1 hour/i })).toBeInTheDocument();
+  });
+
+  it("brings the window forward on request, and says when it has not opened yet", async () => {
+    const user = userEvent.setup();
+    const { focus } = setup(on);
+    await user.click(await screen.findByRole("button", { name: /show window/i }));
+    await waitFor(() => {
+      expect(focus).toHaveBeenCalledWith("bot-1");
+    });
+    expect(await screen.findByRole("status")).toHaveTextContent(/visits its first page/i);
   });
 
   it("says what to do when no browser is installed, and offers no turn-on button", async () => {

@@ -124,7 +124,7 @@
   gap: var(--space-2);
 }
 
-/* Chat rhythm: a date between days, the bot's name once per run of replies. */
+/* Chat rhythm: a date between days, the bot's avatar once per run of replies. */
 .chat-day {
   align-self: center;
   color: var(--text-muted);
@@ -132,13 +132,140 @@
   padding-block: var(--space-3);
 }
 
-.chat-author {
+/* A bot's reply: avatar on the left, the reply in a card that answers your bubble on the right. */
+.turn--assistant {
+  flex-direction: row;
+  align-items: flex-start;
+  gap: var(--space-2);
+}
+
+.turn__avatar {
+  flex: none;
+  width: 28px;
+  min-height: 1px;
+  padding-top: var(--space-1);
+}
+
+.turn__main {
+  display: flex;
+  flex: 1;
+  flex-direction: column;
+  align-items: flex-start;
+  gap: var(--space-1);
+  min-width: 0;
+}
+
+.turn__card {
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-2);
+  max-width: min(100%, 46rem);
+  padding: var(--space-3) var(--space-4);
+  border: 1px solid var(--border-subtle);
+  border-radius: 1.25rem;
+  border-top-left-radius: 0.375rem;
+  background-color: var(--bg-elevated);
+  box-shadow: var(--shadow-sm);
+  line-height: 1.6;
+}
+
+.turn__card:empty {
+  display: none;
+}
+
+/* What the bot did on the way, quieter than what it says. */
+.turn__activity {
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-1);
+}
+
+.turn__activity + .turn__body {
+  padding-top: var(--space-2);
+  border-top: 1px solid var(--border-subtle);
+}
+
+.turn__activity .plan {
+  margin: 0;
+  background-color: var(--bg-subtle);
+}
+
+.tool-line--simple {
   display: flex;
   align-items: center;
   gap: var(--space-2);
-  margin-top: var(--space-2);
-  color: var(--text-secondary, var(--text-primary));
+  min-height: 1.5rem;
+  color: var(--text-muted);
   font-size: var(--text-sm);
+}
+
+.tool-line--simple[data-status="completed"] .tool-line__icon {
+  color: var(--status-success-text);
+}
+
+/* Several steps folded into one line; open it to see each. */
+.tool-group summary {
+  cursor: pointer;
+  list-style: none;
+}
+
+.tool-group summary::-webkit-details-marker {
+  display: none;
+}
+
+.tool-group summary:hover {
+  color: var(--text-primary);
+}
+
+.tool-group__count {
+  color: var(--text-muted);
+  font-size: var(--text-xs);
+}
+
+.tool-group__chevron {
+  margin-left: auto;
+}
+
+@media (prefers-reduced-motion: no-preference) {
+  .tool-group__chevron {
+    transition: rotate 150ms ease;
+  }
+}
+
+.tool-group[open] .tool-group__chevron {
+  rotate: 90deg;
+}
+
+.tool-group__steps {
+  display: flex;
+  flex-direction: column;
+  margin: var(--space-1) 0 0 0.4rem;
+  padding-left: var(--space-3);
+  border-left: 1px solid var(--border-subtle);
+}
+
+.tool-line__taint {
+  display: inline-flex;
+  color: var(--status-taint-text);
+}
+
+@media (prefers-reduced-motion: no-preference) {
+  .tool-line__spin {
+    animation: ug-tool-spin 1s linear infinite;
+  }
+}
+
+@keyframes ug-tool-spin {
+  to {
+    rotate: 360deg;
+  }
+}
+
+.turn__empty {
+  margin: 0;
+  color: var(--text-muted);
+  font-size: var(--text-sm);
+  font-style: italic;
 }
 
 /* What the bot is doing right now, with Stop, just above the composer. */

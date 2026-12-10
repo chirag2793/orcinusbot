@@ -46,7 +46,10 @@ async fn a_bot_drives_the_local_browser_within_its_limits_016() {
             .is_err()
     );
 
-    let on = manager.enable(bot, Some(10)).await.unwrap();
+    let on = manager
+        .enable(bot, Some("Live test"), Some(10))
+        .await
+        .unwrap();
     assert!(on.active);
 
     // A real page, read as text, with the link that can be clicked.
