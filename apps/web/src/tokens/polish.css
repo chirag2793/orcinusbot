@@ -27,6 +27,8 @@
   --accent-subtle-text: #0b2239;
 
   --focus-ring-color: #0e7c86;
+  /* A cool signal colour for live, "awake" surfaces such as the sign-in core. */
+  --signal: #0e8f9b;
 
   --nav-bg: #f4f1ea;
   --nav-text: #0f1c2c;
@@ -381,6 +383,7 @@ body {
   --status-neutral-bg: #132335;
   --status-info-bg: #11283a;
   --status-info-border: #5cc3cc;
+  --signal: #5cc3cc;
   --status-info-text: #d6f0f2;
 
   --focus-ring-color: #2cc9d1;

@@ -553,13 +553,6 @@ body {
   background-color: var(--bg-surface);
 }
 
-.app-signed-out {
-  display: flex;
-  align-items: center;
-  gap: var(--space-3);
-  padding: var(--space-3) var(--space-4);
-}
-
 .app-content {
   display: flex;
   flex: 1;

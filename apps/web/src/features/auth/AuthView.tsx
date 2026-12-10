@@ -4,10 +4,9 @@ import { FormattedMessage, useIntl } from "react-intl";
 import { ApiError } from "../../api/client";
 import { Badge, Banner, Button, Card, Input } from "../../components/ui";
 import { BrandMark } from "../../components/BrandMark";
-import { Constellation } from "../../components/Constellation";
+import { Constellation, useFitSize } from "../../components/Constellation";
 import { formatExplicitTimestamp } from "../../i18n";
 import { useUgglaApp } from "../../state/sessionStore";
-import { BotAvatar } from "../chat/BotAvatar";
 import { SSO_LOGIN_ENABLED } from "./flags";
 import { CapsLockHint, LoginDemo, ServerStatus, useCapsLock } from "./LoginExtras";
 
@@ -243,14 +242,18 @@ export function AuthView({
     }
   }, [session?.expires_at, timeZone]);
 
+  // The core fills the space between the words and the form, within the window.
+  const coreSize = useFitSize(220, 440, 300, 0.3);
+
   if (!session?.authenticated) {
     return (
       <div className="login">
-        <section className="login__hero" aria-hidden={false}>
-          <div className="login__brand">
-            <BrandMark size={32} />
-            <span>Uggla</span>
-          </div>
+        <section className="login__copy">
+          <p className="login__eyebrow">
+            <span className="login__eyebrow-name">Uggla</span>
+            <span aria-hidden="true">·</span>
+            <FormattedMessage id="auth.eyebrow" defaultMessage="Runs on this computer" />
+          </p>
           <h2 className="login__headline">
             <FormattedMessage id="auth.heroLead" defaultMessage="Your AI coworkers." />
             <span>
@@ -263,18 +266,6 @@ export function AuthView({
               defaultMessage="Uggla runs on your own computer, does the work in the background, and stops to ask before anything that matters."
             />
           </p>
-          <div className="login__crew" aria-hidden="true">
-            <span className="login__crew-avatar">
-              <BotAvatar name="Sage" size={44} mood="working" />
-              <span className="login__crew-badge">1</span>
-            </span>
-            <span className="login__crew-avatar">
-              <BotAvatar name="Kelp" size={44} />
-            </span>
-            <span className="login__crew-avatar">
-              <BotAvatar name="Coral" size={44} />
-            </span>
-          </div>
           <ul className="login__points">
             <li>
               <span className="login__point-icon" aria-hidden="true">
@@ -304,15 +295,26 @@ export function AuthView({
               />
             </li>
           </ul>
+        </section>
+
+        <section className="login__core" aria-hidden="true">
+          <div className="login__orbit" style={{ width: coreSize, height: coreSize }}>
+            <span className="login__orbit-ring login__orbit-ring--outer" />
+            <span className="login__orbit-ring login__orbit-ring--inner" />
+            <span className="login__orbit-sweep" />
+            <Constellation size={coreSize} points={150} className="login__ring">
+              <span
+                className="login__ring-owl"
+                style={{ width: Math.round(coreSize * 0.32), height: Math.round(coreSize * 0.32) }}
+              >
+                <BrandMark size={Math.round(coreSize * 0.16)} />
+              </span>
+            </Constellation>
+          </div>
           <LoginDemo />
         </section>
 
         <section className="login__panel stack">
-          <Constellation size={220} points={110} className="login__ring">
-            <span className="login__ring-owl">
-              <BrandMark size={64} />
-            </span>
-          </Constellation>
           <header className="stack login__panel-head">
             <h1 className="login__title">
               <FormattedMessage id="auth.signInTitle" />

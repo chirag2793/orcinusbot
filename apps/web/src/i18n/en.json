@@ -325,5 +325,6 @@
   "chat.attachmentUploading": "Uploading…",
   "chat.attachmentRemove": "Remove {fileName}",
   "chat.attachTooLargeShort": "Too large; the limit is 10 MiB",
-  "activity.workedThrough": "{count, plural, one {Worked through # step} other {Worked through # steps}}"
+  "activity.workedThrough": "{count, plural, one {Worked through # step} other {Worked through # steps}}",
+  "auth.eyebrow": "Runs on this computer"
 }

@@ -183,7 +183,7 @@ describe("AppShell and createAppRouter", () => {
     vi.unstubAllGlobals();
   });
 
-  it("shows AuthView and Signed out badge when unauthenticated", async () => {
+  it("shows only the sign-in page when unauthenticated, with no app header", async () => {
     const { wsClient } = createControllableWsClient();
     const apiClient = createApiClient({ fetchImpl: createMockFetch() });
     const history = createMemoryHistory({ initialEntries: ["/"] });
@@ -199,8 +199,8 @@ describe("AppShell and createAppRouter", () => {
       />,
     );
 
-    expect(await screen.findByText("Signed out")).toBeInTheDocument();
-    expect(screen.getByRole("heading", { name: /sign in to uggla/i })).toBeInTheDocument();
+    expect(await screen.findByRole("heading", { name: /sign in to uggla/i })).toBeInTheDocument();
+    expect(screen.queryByText("Signed out")).not.toBeInTheDocument();
     expect(screen.queryByTestId("sign-out-button")).not.toBeInTheDocument();
   });
 
@@ -281,7 +281,7 @@ describe("AppShell and createAppRouter", () => {
     // Sign out
     const signOutBtn = screen.getByTestId("sign-out-button");
     await user.click(signOutBtn);
-    expect(await screen.findByText("Signed out")).toBeInTheDocument();
+    expect(await screen.findByRole("heading", { name: /sign in to uggla/i })).toBeInTheDocument();
   });
 
   it("opens notifications panel, displays pushed notifications, navigates via route, and dismisses", async () => {

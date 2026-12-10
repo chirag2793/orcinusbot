@@ -525,15 +525,6 @@ export function AppShell({ children }: AppShellProps = {}): React.ReactElement {
           ) : null}
 
           <div className="app-main">
-            {signedIn ? null : (
-              <header className="app-signed-out">
-                <BrandMark />
-                <Badge variant="neutral">
-                  <FormattedMessage id="shell.signedOutBadge" defaultMessage="Signed out" />
-                </Badge>
-              </header>
-            )}
-
             {notificationsOpen ? (
               <section
                 id="shell-notifications-panel"
