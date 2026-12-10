@@ -1094,6 +1094,8 @@ async function handleApiRequest(
         { kind: "tool", call_id: "e2e-1", tool: "read_file", status: "completed" },
       ],
       reply: null,
+      outputs: [],
+      links: [],
     });
     return true;
   }

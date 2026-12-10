@@ -12,7 +12,7 @@ import {
 } from "lucide-react";
 import { FormattedMessage, useIntl } from "react-intl";
 import { ApiError } from "../../api/client";
-import { ActivityTimeline } from "../tasks/ActivityTimeline";
+import { RunSteps } from "../tasks/ActivityTimeline";
 import { BackgroundTasks } from "../tasks/BackgroundTasks";
 import {
   createInitialAgentEventState,
@@ -39,6 +39,13 @@ import { BlockedSites } from "../liveview/BlockedSites";
 import { LocalBrowserControl } from "../liveview/LocalBrowserControl";
 import { reportBusy } from "../../state/busyBots";
 import { LiveStep } from "./LiveStep";
+import {
+  attachmentNote,
+  ComposerAttachments,
+  type PendingAttachment,
+  SentAttachments,
+  splitAttachments,
+} from "./attachments";
 import { PeekOwl } from "./PeekOwl";
 import { useWorkspace } from "./workspace";
 
@@ -313,6 +320,29 @@ function ClampedBody({
   );
 }
 
+/** What the person sent: the text, then any files that went with it, shown as cards. */
+function UserBody({
+  content,
+  copyLabels,
+}: {
+  readonly content: string;
+  readonly copyLabels: CopyLabels | undefined;
+}): React.ReactElement {
+  const { text, files } = splitAttachments(content);
+  return (
+    <>
+      {text.length === 0 ? null : copyLabels ? (
+        <ClampedBody content={text} labels={copyLabels} />
+      ) : (
+        <div className="turn__body">
+          <SafeMarkdown content={text} />
+        </div>
+      )}
+      <SentAttachments files={files} />
+    </>
+  );
+}
+
 const TimelineMessageRow = React.memo(function TimelineMessageRow({
   item,
   timeZone,
@@ -388,8 +418,8 @@ const TimelineMessageRow = React.memo(function TimelineMessageRow({
       className={`turn turn--${message.role}`}
     >
       <span className="sr-only">{message.role}</span>
-      {message.role === "user" && copyLabels ? (
-        <ClampedBody content={message.content} labels={copyLabels} />
+      {message.role === "user" ? (
+        <UserBody content={message.content} copyLabels={copyLabels} />
       ) : (
         <div className="turn__body">
           <SafeMarkdown content={message.content} />
@@ -453,7 +483,7 @@ const TimelineRunRow = React.memo(function TimelineRunRow({
           ) : null}
           {run.steps.length > 0 ? (
             <div className="turn__activity">
-              <ActivityTimeline steps={run.steps} {...(botId ? { botId } : {})} />
+              <RunSteps steps={run.steps} finished={!active} {...(botId ? { botId } : {})} />
             </div>
           ) : null}
           {run.reply.length > 0 ? (
@@ -659,47 +689,84 @@ export function BotsAndChatView(): React.ReactElement {
   const fileInputRef = React.useRef<HTMLInputElement>(null);
   const [isUploading, setIsUploading] = React.useState(false);
 
-  // Uploads to the bot's workspace and notes the file in the draft. Never sends.
+  const [attachments, setAttachments] = React.useState<readonly PendingAttachment[]>([]);
+  const attachmentsUploading = attachments.some((a) => a.status === "uploading");
+  const readyAttachments = attachments.filter((a) => a.status === "ready");
+
+  const removeAttachment = React.useCallback((key: string) => {
+    setAttachments((prev) => {
+      const gone = prev.find((a) => a.key === key);
+      if (gone?.previewUrl) {
+        URL.revokeObjectURL(gone.previewUrl);
+      }
+      return prev.filter((a) => a.key !== key);
+    });
+  }, []);
+
+  // Uploads each file to the bot's workspace and shows it as a card. Never sends.
   const handleAttach = async (event: React.ChangeEvent<HTMLInputElement>): Promise<void> => {
-    const file = event.target.files?.[0];
+    const files = Array.from(event.target.files ?? []);
     event.target.value = "";
-    if (!file || !selectedBot) {
+    if (files.length === 0 || !selectedBot) {
       return;
     }
-    if (file.size > MAX_ATTACHMENT_BYTES) {
-      setError(
-        intl.formatMessage(
-          {
-            id: "chat.attachTooLarge",
-            defaultMessage: "{fileName} is too large. The limit is 10 MiB.",
-          },
-          { fileName: file.name },
-        ),
-      );
-      return;
-    }
-    setIsUploading(true);
     setError(null);
-    try {
-      const saved = await api.uploadBotFile(selectedBot.id, {
-        filename: file.name,
-        content_base64: await readFileAsBase64(file),
-      });
-      const note = intl.formatMessage(
-        { id: "chat.attachedNote", defaultMessage: "[Attached file: {fileName}]" },
-        { fileName: saved.name },
-      );
-      setDraft((prev) => (prev.trim() ? `${prev.trimEnd()}\n${note}` : note));
-    } catch (err) {
-      setError(err instanceof Error ? err.message : "Failed to upload file");
-    } finally {
-      setIsUploading(false);
-    }
+    await Promise.all(
+      files.map(async (file) => {
+        const key = `${file.name}-${String(file.size)}-${String(Date.now())}-${String(Math.random())}`;
+        if (file.size > MAX_ATTACHMENT_BYTES) {
+          setAttachments((prev) => [
+            ...prev,
+            {
+              key,
+              name: file.name,
+              size: file.size,
+              previewUrl: null,
+              status: "error",
+              error: intl.formatMessage({
+                id: "chat.attachTooLargeShort",
+                defaultMessage: "Too large; the limit is 10 MiB",
+              }),
+            },
+          ]);
+          return;
+        }
+        const previewUrl =
+          file.type.startsWith("image/") && typeof URL.createObjectURL === "function"
+            ? URL.createObjectURL(file)
+            : null;
+        setAttachments((prev) => [
+          ...prev,
+          { key, name: file.name, size: file.size, previewUrl, status: "uploading" },
+        ]);
+        setIsUploading(true);
+        try {
+          const saved = await api.uploadBotFile(selectedBot.id, {
+            filename: file.name,
+            content_base64: await readFileAsBase64(file),
+          });
+          setAttachments((prev) =>
+            prev.map((a) => (a.key === key ? { ...a, status: "ready", savedName: saved.name } : a)),
+          );
+        } catch (err) {
+          const message = err instanceof Error ? err.message : "Failed to upload file";
+          setAttachments((prev) =>
+            prev.map((a) => (a.key === key ? { ...a, status: "error", error: message } : a)),
+          );
+        }
+      }),
+    );
+    setIsUploading(false);
   };
 
   const handleSendMessage = async (event: React.SyntheticEvent): Promise<void> => {
     event.preventDefault();
-    await sendText(draft.trim(), true);
+    if (attachmentsUploading) {
+      return;
+    }
+    const notes = readyAttachments.map((a) => attachmentNote(a.savedName ?? a.name));
+    const text = [draft.trim(), ...notes].filter((part) => part.length > 0).join("\n");
+    await sendText(text, true);
   };
 
   const sendText = async (trimmed: string, fromDraft: boolean): Promise<void> => {
@@ -743,6 +810,14 @@ export function BotsAndChatView(): React.ReactElement {
       );
       if (fromDraft) {
         setDraft("");
+        setAttachments((prev) => {
+          for (const a of prev) {
+            if (a.previewUrl) {
+              URL.revokeObjectURL(a.previewUrl);
+            }
+          }
+          return [];
+        });
       }
       setPinnedToBottom(true);
     } catch (err: unknown) {
@@ -1272,6 +1347,7 @@ export function BotsAndChatView(): React.ReactElement {
 
           <form className="composer" onSubmit={(e) => void handleSendMessage(e)}>
             {selectedBot ? <PeekOwl draft={draft} /> : null}
+            <ComposerAttachments items={attachments} onRemove={removeAttachment} />
             <textarea
               ref={composerRef}
               rows={2}
@@ -1318,6 +1394,7 @@ export function BotsAndChatView(): React.ReactElement {
                 <input
                   ref={fileInputRef}
                   type="file"
+                  multiple
                   hidden
                   aria-label={intl.formatMessage({
                     id: "chat.attachFile",
@@ -1356,7 +1433,12 @@ export function BotsAndChatView(): React.ReactElement {
                   type="submit"
                   className="round-button"
                   aria-label={intl.formatMessage({ id: "chat.send", defaultMessage: "Send" })}
-                  disabled={!selectedBot || isSending || draft.trim().length === 0}
+                  disabled={
+                    !selectedBot ||
+                    isSending ||
+                    attachmentsUploading ||
+                    (draft.trim().length === 0 && readyAttachments.length === 0)
+                  }
                 >
                   <ArrowUp size={18} aria-hidden="true" />
                 </button>

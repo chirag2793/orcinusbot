@@ -409,3 +409,131 @@
     rotate: 0deg;
   }
 }
+
+/* Files waiting to go with the next message, and files a sent message carried. */
+.attachments {
+  display: flex;
+  flex-wrap: wrap;
+  gap: var(--space-2);
+  margin: 0 0 var(--space-2);
+  padding: 0;
+  list-style: none;
+}
+
+.attachments--sent {
+  justify-content: flex-end;
+  margin: var(--space-2) 0 0;
+}
+
+.attachment {
+  position: relative;
+  display: flex;
+  align-items: center;
+  gap: var(--space-2);
+  max-width: 16rem;
+  min-height: 3.25rem;
+  padding: var(--space-2) var(--space-3) var(--space-2) var(--space-2);
+  border: 1px solid var(--border-subtle);
+  border-radius: var(--radius-md);
+  background: var(--bg-elevated);
+}
+
+.attachment[data-status="error"] {
+  border-color: var(--status-danger-text);
+}
+
+.attachment__icon,
+.attachment__thumb {
+  flex: none;
+  width: 2.5rem;
+  height: 2.5rem;
+  border-radius: var(--radius-sm, 6px);
+}
+
+.attachment__icon {
+  display: grid;
+  place-items: center;
+  background: var(--bg-subtle);
+  color: var(--text-muted);
+}
+
+.attachment__thumb {
+  object-fit: cover;
+}
+
+.attachment__text {
+  display: flex;
+  flex-direction: column;
+  min-width: 0;
+}
+
+.attachment__name {
+  overflow: hidden;
+  font-size: var(--text-sm);
+  font-weight: 500;
+  white-space: nowrap;
+  text-overflow: ellipsis;
+}
+
+.attachment__size {
+  display: inline-flex;
+  align-items: center;
+  gap: 0.25rem;
+  color: var(--text-muted);
+  font-size: var(--text-xs, 0.75rem);
+}
+
+.attachment[data-status="error"] .attachment__size {
+  color: var(--status-danger-text);
+}
+
+.attachment__remove {
+  position: absolute;
+  top: -0.4rem;
+  right: -0.4rem;
+  display: grid;
+  place-items: center;
+  width: 1.25rem;
+  height: 1.25rem;
+  padding: 0;
+  border: 1px solid var(--border-subtle);
+  border-radius: 999px;
+  background: var(--bg-surface);
+  color: var(--text-muted);
+  cursor: pointer;
+}
+
+.attachment__remove:hover,
+.attachment__remove:focus-visible {
+  color: var(--text-default, inherit);
+}
+
+/* A finished run's steps, folded into one line under the reply's heading. */
+.run-activity > summary {
+  display: flex;
+  align-items: center;
+  gap: var(--space-2);
+  min-height: 1.75rem;
+  color: var(--text-muted);
+  font-size: var(--text-sm);
+  list-style: none;
+  cursor: pointer;
+}
+
+.run-activity > summary::-webkit-details-marker {
+  display: none;
+}
+
+.run-activity > summary:hover {
+  color: var(--text-default, inherit);
+}
+
+.run-activity[open] > summary .tool-group__chevron {
+  rotate: 90deg;
+}
+
+.run-activity__steps {
+  margin-top: var(--space-1, 0.25rem);
+  padding-inline-start: var(--space-3);
+  border-inline-start: 2px solid var(--border-subtle);
+}

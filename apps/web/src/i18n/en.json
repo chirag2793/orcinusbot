@@ -320,5 +320,10 @@
   "activity.toolDone": "Used a tool",
   "activity.failed": "Failed",
   "activity.stopped": "Stopped",
-  "activity.failedCount": "{count, plural, one {# failed} other {# failed}}"
+  "activity.failedCount": "{count, plural, one {# failed} other {# failed}}",
+  "chat.attachmentsLabel": "Attached files",
+  "chat.attachmentUploading": "Uploading…",
+  "chat.attachmentRemove": "Remove {fileName}",
+  "chat.attachTooLargeShort": "Too large; the limit is 10 MiB",
+  "activity.workedThrough": "{count, plural, one {Worked through # step} other {Worked through # steps}}"
 }

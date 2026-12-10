@@ -410,61 +410,113 @@ export function ActivityTimeline({
       </>
     );
   }
+  const advancedStep = (step: ActivityStep, index: number): React.ReactElement => (
+    <details key={step.call_id ?? String(index)} className="tool-line" data-status={step.status}>
+      <summary>
+        <StepIcon status={step.status} />{" "}
+        <span>
+          <StepLabel tool={step.tool ?? ""} status={step.status} />
+        </span>{" "}
+        <code>{step.tool}</code> <StepOutcome status={step.status} />{" "}
+        {step.tainted ? (
+          <Badge variant="taint">
+            <FormattedMessage id="approvals.taintedBadge" defaultMessage="Untrusted content" />
+          </Badge>
+        ) : null}
+      </summary>
+      <div className="tool-line__detail">
+        {undoOf(step, botId)}
+        <div>
+          <strong>
+            <FormattedMessage id="chat.toolArgsLabel" defaultMessage="Args (redacted):" />
+          </strong>{" "}
+          <code>{step.args_redacted}</code>
+        </div>
+        {typeof step.summary_redacted === "string" ? (
+          <div>
+            <strong>
+              <FormattedMessage id="chat.toolResultLabel" defaultMessage="Result (redacted):" />
+            </strong>{" "}
+            <code>{step.summary_redacted}</code>
+          </div>
+        ) : null}
+      </div>
+    </details>
+  );
   return (
     <>
-      {steps.map((step, index) => {
+      {groupSteps(steps).map((part, index) => {
+        if (part.kind === "group") {
+          return part.steps.length === 1 && part.steps[0] ? (
+            advancedStep(part.steps[0], index)
+          ) : (
+            <StepGroup key={part.steps[0]?.call_id ?? String(index)} steps={part.steps}>
+              {part.steps.map((step, i) => advancedStep(step, i))}
+            </StepGroup>
+          );
+        }
+        const step = part.step;
         const plan = step.tool === "update_plan" ? readPlan(step.args_redacted) : null;
         if (plan) {
           return <PlanChecklist key={step.call_id ?? String(index)} rows={plan} />;
         }
-        return step.kind === "note" ? (
+        return (
           <div key={`note-${String(index)}`} className="turn__body">
             <SafeMarkdown content={step.text ?? ""} />
           </div>
-        ) : (
-          <details
-            key={step.call_id ?? String(index)}
-            className="tool-line"
-            data-status={step.status}
-          >
-            <summary>
-              <StepIcon status={step.status} />{" "}
-              <span>
-                <StepLabel tool={step.tool ?? ""} status={step.status} />
-              </span>{" "}
-              <code>{step.tool}</code> <StepOutcome status={step.status} />{" "}
-              {step.tainted ? (
-                <Badge variant="taint">
-                  <FormattedMessage
-                    id="approvals.taintedBadge"
-                    defaultMessage="Untrusted content"
-                  />
-                </Badge>
-              ) : null}
-            </summary>
-            <div className="tool-line__detail">
-              {undoOf(step, botId)}
-              <div>
-                <strong>
-                  <FormattedMessage id="chat.toolArgsLabel" defaultMessage="Args (redacted):" />
-                </strong>{" "}
-                <code>{step.args_redacted}</code>
-              </div>
-              {typeof step.summary_redacted === "string" ? (
-                <div>
-                  <strong>
-                    <FormattedMessage
-                      id="chat.toolResultLabel"
-                      defaultMessage="Result (redacted):"
-                    />
-                  </strong>{" "}
-                  <code>{step.summary_redacted}</code>
-                </div>
-              ) : null}
-            </div>
-          </details>
         );
       })}
     </>
+  );
+}
+
+/**
+ * A run's activity. While it works every step shows as it happens; once it has finished, the
+ * whole of it folds into one line ("Worked through 12 steps") that opens to show what it did.
+ * A run of a single step is left as it is.
+ */
+export function RunSteps({
+  steps,
+  finished,
+  botId,
+}: {
+  readonly steps: readonly ActivityStep[];
+  readonly finished: boolean;
+  readonly botId?: string;
+}): React.ReactElement {
+  const timeline = <ActivityTimeline steps={steps} {...(botId ? { botId } : {})} />;
+  const tools = steps.filter((step) => step.kind === "tool");
+  // One step is already a single line; folding it would only add a click.
+  if (!finished || tools.length < 2) {
+    return timeline;
+  }
+  const failed = tools.filter((step) => step.status === "failed").length;
+  const status: StepStatus = failed > 0 ? "failed" : "completed";
+  return (
+    <details className="run-activity" data-status={status}>
+      <summary className="tool-line tool-line--simple" data-status={status}>
+        <StepIcon status={status} />
+        <span>
+          <FormattedMessage
+            id="activity.workedThrough"
+            defaultMessage="{count, plural, one {Worked through # step} other {Worked through # steps}}"
+            values={{ count: tools.length }}
+          />
+          {failed > 0 ? (
+            <>
+              {" · "}
+              <FormattedMessage
+                id="activity.failedCount"
+                defaultMessage="{count, plural, one {# failed} other {# failed}}"
+                values={{ count: failed }}
+              />
+            </>
+          ) : null}
+        </span>
+        {tools.some((step) => step.tainted) ? <TaintMark /> : null}
+        <ChevronRight size={14} aria-hidden="true" className="tool-group__chevron" />
+      </summary>
+      <div className="run-activity__steps">{timeline}</div>
+    </details>
   );
 }

@@ -4,7 +4,7 @@ import { createApiClient } from "../../api/client";
 import type { BackgroundTask, RunActivity } from "../../api/types";
 import { AppIntlProvider } from "../../i18n";
 import { UgglaAppProvider } from "../../state/sessionStore";
-import { ActivityTimeline } from "./ActivityTimeline";
+import { ActivityTimeline, RunSteps } from "./ActivityTimeline";
 import { BackgroundTasks, isTaskActive } from "./BackgroundTasks";
 
 const SESSION = "11111111-1111-4111-8111-111111111111";
@@ -322,6 +322,49 @@ describe("how a finished step reads", () => {
       </AppIntlProvider>,
     );
     expect(screen.getByText("Running a command")).toBeTruthy();
+  });
+});
+
+describe("a finished run's activity", () => {
+  const tool = (id: string, status: "pending" | "completed" | "failed") => ({
+    kind: "tool" as const,
+    call_id: id,
+    tool: "shell_exec",
+    status,
+    tainted: true,
+  });
+
+  it("folds into one closed line once the run has finished", () => {
+    const { container } = render(
+      <AppIntlProvider>
+        <RunSteps
+          finished
+          steps={[
+            tool("a", "completed"),
+            { kind: "note", text: "Captions downloaded." },
+            tool("b", "completed"),
+            tool("c", "failed"),
+          ]}
+        />
+      </AppIntlProvider>,
+    );
+    const folded = container.querySelector("details.run-activity");
+    expect(folded).not.toBeNull();
+    expect(folded?.hasAttribute("open")).toBe(false);
+    const summary = folded?.querySelector(":scope > summary");
+    expect(summary?.textContent).toContain("Worked through 3 steps");
+    expect(summary?.textContent).toContain("1 failed");
+    expect(summary?.querySelectorAll("[aria-label='Untrusted content']")).toHaveLength(1);
+  });
+
+  it("shows every step as it happens while the run works", () => {
+    const { container } = render(
+      <AppIntlProvider>
+        <RunSteps finished={false} steps={[tool("a", "completed"), tool("b", "pending")]} />
+      </AppIntlProvider>,
+    );
+    expect(container.querySelector("details.run-activity")).toBeNull();
+    expect(screen.getAllByText("Running a command").length).toBeGreaterThan(0);
   });
 });
 
