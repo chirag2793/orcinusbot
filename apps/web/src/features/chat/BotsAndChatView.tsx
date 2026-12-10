@@ -26,7 +26,7 @@ import type { ActivityStep, MessageView, RunActivity } from "../../api/types";
 import { BrandMark } from "../../components/BrandMark";
 import { Constellation, useFitSize } from "../../components/Constellation";
 import { SafeMarkdown } from "../../components/SafeMarkdown";
-import { Badge, Banner, Button } from "../../components/ui";
+import { Banner, Button } from "../../components/ui";
 import { formatExplicitTimestamp } from "../../i18n";
 import { deliverVoiceTranscript, getPlatformCapabilities } from "../../platform";
 import { useUgglaApp } from "../../state/sessionStore";
@@ -35,8 +35,7 @@ import type { AvatarMood } from "../../avatars/avatar-types";
 import { BotAvatar } from "./BotAvatar";
 import { ConversationPanel } from "./ConversationPanel";
 import { InlineApprovals } from "./InlineApprovals";
-import { BlockedSites } from "../liveview/BlockedSites";
-import { LocalBrowserControl } from "../liveview/LocalBrowserControl";
+import { TaintBadge } from "./TaintBadge";
 import { reportBusy } from "../../state/busyBots";
 import { LiveStep } from "./LiveStep";
 import {
@@ -277,14 +276,6 @@ function CopyButton({
   );
 }
 
-function TaintBadge(): React.ReactElement {
-  return (
-    <Badge variant="taint">
-      <FormattedMessage id="approvals.taintedBadge" defaultMessage="Untrusted content" />
-    </Badge>
-  );
-}
-
 const CLAMP_CHARS = 700;
 const CLAMP_LINES = 12;
 
@@ -490,6 +481,13 @@ const TimelineRunRow = React.memo(function TimelineRunRow({
             <div className={`turn__body${active ? " turn__body--streaming" : ""}`}>
               <SafeMarkdown content={run.reply} />
             </div>
+          ) : !active && run.state === "failed" && run.error === null ? (
+            <p className="turn__empty">
+              <FormattedMessage
+                id="chat.runFailedNoReason"
+                defaultMessage="This run stopped before it finished, without a reason from the bot. Send your message again to retry."
+              />
+            </p>
           ) : !active && run.state === "completed" && run.error === null ? (
             <p className="turn__empty">
               <FormattedMessage
@@ -1053,7 +1051,6 @@ export function BotsAndChatView(): React.ReactElement {
             <div key={selectedBot.id} className="chat-head__title">
               <BotAvatar name={botName} config={selectedBot.config} mood={avatarMood} />
               <h1>{botName}</h1>
-              <span>{modelOf(selectedBot)}</span>
             </div>
           ) : (
             <div />
@@ -1466,8 +1463,15 @@ export function BotsAndChatView(): React.ReactElement {
               {...(selectedBot ? { sandboxId: selectedBot.id, botName: selectedBot.name } : {})}
             />
           </React.Suspense>
-          {selectedBot ? <LocalBrowserControl botId={selectedBot.id} /> : null}
-          {selectedBot ? <BlockedSites botId={selectedBot.id} /> : null}
+          {selectedBot ? (
+            <a className="chat-computer__settings" href="/settings?section=computers">
+              <Settings2 size={14} aria-hidden="true" />
+              <FormattedMessage
+                id="chat.computerSettings"
+                defaultMessage="Browser and site access settings"
+              />
+            </a>
+          ) : null}
         </aside>
       ) : null}
     </div>

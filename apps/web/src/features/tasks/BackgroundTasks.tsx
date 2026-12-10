@@ -1,4 +1,5 @@
 import * as React from "react";
+import { TaintBadge } from "../chat/TaintBadge";
 import * as DialogPrimitive from "@radix-ui/react-dialog";
 import {
   ChevronDown,
@@ -299,11 +300,7 @@ function TaskDialog({
                 </Button>
               ) : null}
             </div>
-            {task.tainted ? (
-              <Badge variant="taint">
-                <FormattedMessage id="approvals.taintedBadge" defaultMessage="Untrusted content" />
-              </Badge>
-            ) : null}
+            {task.tainted ? <TaintBadge /> : null}
             {error !== null ? (
               <Banner variant="danger" role="alert">
                 {error}

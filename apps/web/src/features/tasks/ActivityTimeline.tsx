@@ -1,4 +1,5 @@
 import * as React from "react";
+import { TaintBadge } from "../chat/TaintBadge";
 import {
   ChevronRight,
   Circle,
@@ -418,11 +419,7 @@ export function ActivityTimeline({
           <StepLabel tool={step.tool ?? ""} status={step.status} />
         </span>{" "}
         <code>{step.tool}</code> <StepOutcome status={step.status} />{" "}
-        {step.tainted ? (
-          <Badge variant="taint">
-            <FormattedMessage id="approvals.taintedBadge" defaultMessage="Untrusted content" />
-          </Badge>
-        ) : null}
+        {step.tainted ? <TaintBadge /> : null}
       </summary>
       <div className="tool-line__detail">
         {undoOf(step, botId)}

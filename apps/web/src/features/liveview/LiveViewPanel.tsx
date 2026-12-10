@@ -1,6 +1,7 @@
 import { ComputerCard } from "./ComputerCard";
 import { terminalSpans } from "./terminalText";
 import * as React from "react";
+import { Hand } from "lucide-react";
 import { FormattedMessage, useIntl } from "react-intl";
 import { ApiError } from "../../api/client";
 import type { BotFileRecord, StreamClientMessage, StreamServerMessage } from "../../api/types";
@@ -350,6 +351,7 @@ export function LiveViewPanel({
   const [terminalBuffer, setTerminalBuffer] = React.useState<string>("");
   const [terminalCommand, setTerminalCommand] = React.useState<string>("");
   const [statusLine, setStatusLine] = React.useState<string | null>(null);
+  const [computerState, setComputerState] = React.useState<string | null>(null);
   const [helpReason, setHelpReason] = React.useState<string | null>(initialHelpReason);
   const [botFiles, setBotFiles] = React.useState<readonly BotFileRecord[]>([]);
   const [uploadFilename, setUploadFilename] = React.useState<string>("");
@@ -691,18 +693,21 @@ export function LiveViewPanel({
     });
   }
 
+  // In the chat's side panel a sleeping computer is just its status line.
+  const idle = embedded && computerState === "asleep";
+
   return (
-    <div className="stack liveview">
-      <header className="cluster" style={{ justifyContent: "space-between" }}>
-        <div className="cluster">
-          <Heading style={{ margin: 0, fontSize: embedded ? "var(--text-lg)" : "var(--text-2xl)" }}>
-            <FormattedMessage id="liveview.title" defaultMessage="Live View" />
-          </Heading>
-          <Badge variant={connectionState === "connected" ? "success" : "neutral"}>
-            {connectionState}
-          </Badge>
-        </div>
-        {embedded ? null : (
+    <div className={`stack liveview${embedded ? " liveview--embedded" : ""}`}>
+      {embedded ? null : (
+        <header className="cluster" style={{ justifyContent: "space-between" }}>
+          <div className="cluster">
+            <Heading style={{ margin: 0, fontSize: "var(--text-2xl)" }}>
+              <FormattedMessage id="liveview.title" defaultMessage="Live View" />
+            </Heading>
+            <Badge variant={connectionState === "connected" ? "success" : "neutral"}>
+              {connectionState}
+            </Badge>
+          </div>
           <div className="cluster">
             <Select
               label={intl.formatMessage({
@@ -723,8 +728,8 @@ export function LiveViewPanel({
               ]}
             />
           </div>
-        )}
-      </header>
+        </header>
+      )}
 
       {botName !== undefined ? (
         <ComputerCard
@@ -733,15 +738,30 @@ export function LiveViewPanel({
           onAwake={() => {
             setReconnects((n) => n + 1);
           }}
+          onStateChange={setComputerState}
         />
       ) : null}
 
-      <Banner
-        variant="control"
-        role="status"
-        title={bannerMessage}
-        actions={
-          hasActiveLease ? (
+      {idle ? (
+        <p className="liveview__hint">
+          <FormattedMessage
+            id="liveview.idleHint"
+            defaultMessage="Wake the computer to watch its screen, terminal and files. It wakes by itself when the bot needs it."
+          />
+        </p>
+      ) : null}
+
+      {embedded && !idle ? (
+        <div className="liveview__control" role="status">
+          <span className="liveview__control-text">
+            <Hand size={15} aria-hidden="true" />
+            {hasActiveLease ? (
+              bannerMessage
+            ) : (
+              <FormattedMessage id="liveview.viewOnlyShort" defaultMessage="View only" />
+            )}
+          </span>
+          {hasActiveLease ? (
             <Button
               variant="secondary"
               size="sm"
@@ -752,33 +772,62 @@ export function LiveViewPanel({
             </Button>
           ) : (
             <Button
-              variant="primary"
+              variant="secondary"
               size="sm"
               disabled={isLeasePending}
               onClick={() => void handleTakeControl()}
             >
               <FormattedMessage id="liveview.takeControl" defaultMessage="Take control" />
             </Button>
-          )
-        }
-      >
-        {hasActiveLease ? (
-          <FormattedMessage
-            id="liveview.inputCaptured"
-            defaultMessage="Keyboard and pointer input captured (active lease)."
-          />
-        ) : leaseExpiredNotice ? (
-          <FormattedMessage
-            id="liveview.leaseExpired"
-            defaultMessage="Control lease expired. Input capture disabled."
-          />
-        ) : (
-          <FormattedMessage
-            id="liveview.inputBlockedNoLease"
-            defaultMessage="Read-only view. Take control to send keyboard or pointer input."
-          />
-        )}
-      </Banner>
+          )}
+        </div>
+      ) : null}
+
+      {embedded ? null : (
+        <Banner
+          variant="control"
+          role="status"
+          title={bannerMessage}
+          actions={
+            hasActiveLease ? (
+              <Button
+                variant="secondary"
+                size="sm"
+                disabled={isLeasePending}
+                onClick={() => void handleHandBack()}
+              >
+                <FormattedMessage id="liveview.handBackShort" defaultMessage="Hand back" />
+              </Button>
+            ) : (
+              <Button
+                variant="primary"
+                size="sm"
+                disabled={isLeasePending}
+                onClick={() => void handleTakeControl()}
+              >
+                <FormattedMessage id="liveview.takeControl" defaultMessage="Take control" />
+              </Button>
+            )
+          }
+        >
+          {hasActiveLease ? (
+            <FormattedMessage
+              id="liveview.inputCaptured"
+              defaultMessage="Keyboard and pointer input captured (active lease)."
+            />
+          ) : leaseExpiredNotice ? (
+            <FormattedMessage
+              id="liveview.leaseExpired"
+              defaultMessage="Control lease expired. Input capture disabled."
+            />
+          ) : (
+            <FormattedMessage
+              id="liveview.inputBlockedNoLease"
+              defaultMessage="Read-only view. Take control to send keyboard or pointer input."
+            />
+          )}
+        </Banner>
+      )}
 
       {leaseError ? (
         <Banner variant="danger" role="alert">
@@ -786,283 +835,285 @@ export function LiveViewPanel({
         </Banner>
       ) : null}
 
-      <Tabs defaultValue="screen">
-        <TabsList>
-          <TabsTrigger value="screen">
-            <FormattedMessage id="liveview.screenTab" defaultMessage="Screen" />
-          </TabsTrigger>
-          <TabsTrigger value="terminal">
-            <FormattedMessage id="liveview.terminalTab" defaultMessage="Terminal" />
-          </TabsTrigger>
-          <TabsTrigger value="files">
-            <FormattedMessage id="liveview.filesTab" defaultMessage="Files" />
-          </TabsTrigger>
-        </TabsList>
+      {idle ? null : (
+        <Tabs defaultValue="screen">
+          <TabsList>
+            <TabsTrigger value="screen">
+              <FormattedMessage id="liveview.screenTab" defaultMessage="Screen" />
+            </TabsTrigger>
+            <TabsTrigger value="terminal">
+              <FormattedMessage id="liveview.terminalTab" defaultMessage="Terminal" />
+            </TabsTrigger>
+            <TabsTrigger value="files">
+              <FormattedMessage id="liveview.filesTab" defaultMessage="Files" />
+            </TabsTrigger>
+          </TabsList>
 
-        {helpReason && (
-          <Banner variant="warning" role="alert">
-            <div className="cluster" style={{ justifyContent: "space-between", width: "100%" }}>
-              <span>
-                <FormattedMessage
-                  id="liveview.helpNeededBanner"
-                  defaultMessage="Your bot needs your help: {reason}"
-                  values={{ reason: helpReason }}
-                />
-              </span>
-              {runId && (
-                <Button
-                  type="button"
-                  variant="primary"
-                  size="sm"
-                  onClick={() => {
-                    void handleResolveHelp();
-                  }}
-                >
+          {helpReason && (
+            <Banner variant="warning" role="alert">
+              <div className="cluster" style={{ justifyContent: "space-between", width: "100%" }}>
+                <span>
                   <FormattedMessage
-                    id="liveview.helpDoneHandBack"
-                    defaultMessage="Done — Hand back"
+                    id="liveview.helpNeededBanner"
+                    defaultMessage="Your bot needs your help: {reason}"
+                    values={{ reason: helpReason }}
                   />
-                </Button>
-              )}
-            </div>
-          </Banner>
-        )}
+                </span>
+                {runId && (
+                  <Button
+                    type="button"
+                    variant="primary"
+                    size="sm"
+                    onClick={() => {
+                      void handleResolveHelp();
+                    }}
+                  >
+                    <FormattedMessage
+                      id="liveview.helpDoneHandBack"
+                      defaultMessage="Done — Hand back"
+                    />
+                  </Button>
+                )}
+              </div>
+            </Banner>
+          )}
 
-        {statusLine && (
-          <div
-            data-testid="liveview-status-line"
-            style={{
-              fontSize: "0.875rem",
-              color: "var(--text-muted)",
-              padding: "var(--space-1) 0",
-            }}
-          >
-            {statusLine}
-          </div>
-        )}
-
-        <TabsContent value="screen">
-          <Card
-            title={
-              botName !== undefined && botName !== ""
-                ? intl.formatMessage(
-                    { id: "liveview.botScreen", defaultMessage: "{botName} Desktop" },
-                    { botName },
-                  )
-                : intl.formatMessage(
-                    {
-                      id: "liveview.sandboxLabel",
-                      defaultMessage: "Sandbox {sandboxId}",
-                    },
-                    { sandboxId },
-                  )
-            }
-          >
+          {statusLine && (!embedded || connectionState !== "connected") && (
             <div
-              ref={externalSurfaceRef}
-              data-testid="liveview-surface"
-              role="button"
-              aria-label={intl.formatMessage({
-                id: "liveview.surfaceAriaLabel",
-                defaultMessage: "Sandbox live screen",
-              })}
-              aria-disabled={!hasActiveLease}
-              tabIndex={hasActiveLease ? 0 : -1}
-              onMouseDown={handleCanvasMouseDown}
-              onWheel={handleCanvasWheel}
-              onKeyDown={handleCanvasKeyDown}
-              onKeyUp={handleCanvasKeyUp}
+              data-testid="liveview-status-line"
               style={{
-                minHeight: "20rem",
-                borderRadius: "var(--radius-md)",
-                border: hasActiveLease
-                  ? "2px solid var(--status-control-border)"
-                  : "1px solid var(--border-subtle)",
-                backgroundColor: "var(--bg-canvas)",
-                display: "flex",
-                alignItems: "center",
-                justifyContent: "center",
-                overflow: "hidden",
-                cursor: hasActiveLease ? "crosshair" : "not-allowed",
+                fontSize: "var(--text-sm)",
+                color: "var(--text-muted)",
+                padding: "var(--space-1) 0",
               }}
             >
-              {frameSrc && frameBlank ? (
-                <p style={{ color: "var(--text-secondary)", margin: "var(--space-4)" }}>
-                  <FormattedMessage
-                    id="liveview.nothingOnScreen"
-                    defaultMessage="Nothing on screen yet. The screen shows a browser page once the bot opens one; commands and files it has used appear under Terminal and Files."
-                  />
-                </p>
-              ) : null}
-              {frameSrc ? (
-                <img
-                  src={frameSrc}
-                  onLoad={(e) => {
-                    setFrameBlank(e.currentTarget.naturalWidth <= 1);
-                  }}
-                  alt={intl.formatMessage({
-                    id: "liveview.screenFrameAlt",
-                    defaultMessage: "Live sandbox display frame",
-                  })}
-                  style={{
-                    maxWidth: "100%",
-                    height: "auto",
-                    display: frameBlank ? "none" : "block",
-                  }}
-                />
-              ) : (
-                <p style={{ color: "var(--text-secondary)", margin: "var(--space-4)" }}>
-                  <FormattedMessage
-                    id="liveview.awaitingFrame"
-                    defaultMessage="Awaiting live display frames ({transport})..."
-                    values={{ transport }}
-                  />
-                </p>
-              )}
+              {statusLine}
             </div>
-          </Card>
-        </TabsContent>
+          )}
 
-        <TabsContent value="terminal">
-          <Card
-            title={
-              botName !== undefined
-                ? intl.formatMessage(
-                    { id: "liveview.terminalOf", defaultMessage: "{botName} Terminal" },
-                    { botName },
-                  )
-                : intl.formatMessage({ id: "liveview.terminalTab", defaultMessage: "Terminal" })
-            }
-          >
-            <pre
-              role="log"
-              aria-live="polite"
-              aria-label={intl.formatMessage({
-                id: "liveview.terminalOutputLabel",
-                defaultMessage: "Terminal output",
-              })}
-              style={{
-                minHeight: "16rem",
-                maxHeight: "24rem",
-                overflowY: "auto",
-                padding: "var(--space-3)",
-                margin: "0 0 var(--space-3)",
-                borderRadius: "var(--radius-md)",
-                border: "1px solid var(--border-subtle)",
-                backgroundColor: "var(--bg-subtle)",
-                fontFamily: "var(--font-mono)",
-                fontSize: "var(--text-xs)",
-                whiteSpace: "pre-wrap",
-              }}
+          <TabsContent value="screen">
+            <Card
+              title={
+                botName !== undefined && botName !== ""
+                  ? intl.formatMessage(
+                      { id: "liveview.botScreen", defaultMessage: "{botName} Desktop" },
+                      { botName },
+                    )
+                  : intl.formatMessage(
+                      {
+                        id: "liveview.sandboxLabel",
+                        defaultMessage: "Sandbox {sandboxId}",
+                      },
+                      { sandboxId },
+                    )
+              }
             >
-              {terminalShown.length > 0
-                ? terminalShown.map((span, index) => (
-                    <span
-                      key={index}
-                      className={`term-span${span.color !== null ? ` term-c${String(span.color)}` : ""}${span.bold ? " term-b" : ""}`}
-                    >
-                      {span.text}
-                    </span>
-                  ))
-                : intl.formatMessage({
-                    id: "liveview.terminalEmpty",
-                    defaultMessage: "No terminal output yet.",
+              <div
+                ref={externalSurfaceRef}
+                data-testid="liveview-surface"
+                role="button"
+                aria-label={intl.formatMessage({
+                  id: "liveview.surfaceAriaLabel",
+                  defaultMessage: "Sandbox live screen",
+                })}
+                aria-disabled={!hasActiveLease}
+                tabIndex={hasActiveLease ? 0 : -1}
+                onMouseDown={handleCanvasMouseDown}
+                onWheel={handleCanvasWheel}
+                onKeyDown={handleCanvasKeyDown}
+                onKeyUp={handleCanvasKeyUp}
+                style={{
+                  minHeight: embedded ? "11rem" : "20rem",
+                  borderRadius: "var(--radius-md)",
+                  border: hasActiveLease
+                    ? "2px solid var(--status-control-border)"
+                    : "1px solid var(--border-subtle)",
+                  backgroundColor: "var(--bg-canvas)",
+                  display: "flex",
+                  alignItems: "center",
+                  justifyContent: "center",
+                  overflow: "hidden",
+                  cursor: hasActiveLease ? "crosshair" : "not-allowed",
+                }}
+              >
+                {frameSrc && frameBlank ? (
+                  <p style={{ color: "var(--text-secondary)", margin: "var(--space-4)" }}>
+                    <FormattedMessage
+                      id="liveview.nothingOnScreen"
+                      defaultMessage="Nothing on screen yet. The screen shows a browser page once the bot opens one; commands and files it has used appear under Terminal and Files."
+                    />
+                  </p>
+                ) : null}
+                {frameSrc ? (
+                  <img
+                    src={frameSrc}
+                    onLoad={(e) => {
+                      setFrameBlank(e.currentTarget.naturalWidth <= 1);
+                    }}
+                    alt={intl.formatMessage({
+                      id: "liveview.screenFrameAlt",
+                      defaultMessage: "Live sandbox display frame",
+                    })}
+                    style={{
+                      maxWidth: "100%",
+                      height: "auto",
+                      display: frameBlank ? "none" : "block",
+                    }}
+                  />
+                ) : (
+                  <p style={{ color: "var(--text-secondary)", margin: "var(--space-4)" }}>
+                    <FormattedMessage
+                      id="liveview.awaitingFrame"
+                      defaultMessage="Awaiting live display frames ({transport})..."
+                      values={{ transport }}
+                    />
+                  </p>
+                )}
+              </div>
+            </Card>
+          </TabsContent>
+
+          <TabsContent value="terminal">
+            <Card
+              title={
+                botName !== undefined
+                  ? intl.formatMessage(
+                      { id: "liveview.terminalOf", defaultMessage: "{botName} Terminal" },
+                      { botName },
+                    )
+                  : intl.formatMessage({ id: "liveview.terminalTab", defaultMessage: "Terminal" })
+              }
+            >
+              <pre
+                role="log"
+                aria-live="polite"
+                aria-label={intl.formatMessage({
+                  id: "liveview.terminalOutputLabel",
+                  defaultMessage: "Terminal output",
+                })}
+                style={{
+                  minHeight: "16rem",
+                  maxHeight: "24rem",
+                  overflowY: "auto",
+                  padding: "var(--space-3)",
+                  margin: "0 0 var(--space-3)",
+                  borderRadius: "var(--radius-md)",
+                  border: "1px solid var(--border-subtle)",
+                  backgroundColor: "var(--bg-subtle)",
+                  fontFamily: "var(--font-mono)",
+                  fontSize: "var(--text-xs)",
+                  whiteSpace: "pre-wrap",
+                }}
+              >
+                {terminalShown.length > 0
+                  ? terminalShown.map((span, index) => (
+                      <span
+                        key={index}
+                        className={`term-span${span.color !== null ? ` term-c${String(span.color)}` : ""}${span.bold ? " term-b" : ""}`}
+                      >
+                        {span.text}
+                      </span>
+                    ))
+                  : intl.formatMessage({
+                      id: "liveview.terminalEmpty",
+                      defaultMessage: "No terminal output yet.",
+                    })}
+              </pre>
+
+              <form className="stack" onSubmit={handleSendTerminalCommand}>
+                <Input
+                  label={intl.formatMessage({
+                    id: "liveview.terminalCommandLabel",
+                    defaultMessage: "Terminal command",
                   })}
-            </pre>
-
-            <form className="stack" onSubmit={handleSendTerminalCommand}>
-              <Input
-                label={intl.formatMessage({
-                  id: "liveview.terminalCommandLabel",
-                  defaultMessage: "Terminal command",
-                })}
-                value={terminalCommand}
-                onChange={(e) => {
-                  setTerminalCommand(e.target.value);
-                }}
-                disabled={!hasActiveLease}
-                placeholder={
-                  hasActiveLease
-                    ? intl.formatMessage({
-                        id: "liveview.terminalCommandPlaceholder",
-                        defaultMessage: "Enter command to run in sandbox...",
-                      })
-                    : intl.formatMessage({
-                        id: "liveview.terminalLockedPlaceholder",
-                        defaultMessage: "Take control to enable terminal input",
-                      })
-                }
-              />
-              <div className="cluster" style={{ justifyContent: "flex-end" }}>
-                <Button
-                  type="submit"
-                  variant="primary"
-                  disabled={!hasActiveLease || terminalCommand.trim().length === 0}
-                >
-                  <FormattedMessage id="liveview.sendCommand" defaultMessage="Send command" />
-                </Button>
-              </div>
-            </form>
-          </Card>
-        </TabsContent>
-
-        <TabsContent value="files">
-          <Card className="stack">
-            <form
-              className="stack"
-              onSubmit={(event) => {
-                void handleUploadFile(event);
-              }}
-            >
-              <Input
-                label={intl.formatMessage({
-                  id: "liveview.uploadFile",
-                  defaultMessage: "Upload file",
-                })}
-                placeholder="notes.txt"
-                value={uploadFilename}
-                onChange={(e) => {
-                  setUploadFilename(e.target.value);
-                }}
-              />
-              <Input
-                label="Content"
-                placeholder="File contents..."
-                value={uploadContent}
-                onChange={(e) => {
-                  setUploadContent(e.target.value);
-                }}
-              />
-              <div className="cluster" style={{ justifyContent: "flex-end" }}>
-                <Button type="submit" variant="primary" disabled={!uploadFilename.trim()}>
-                  <FormattedMessage id="liveview.uploadFile" defaultMessage="Upload file" />
-                </Button>
-              </div>
-            </form>
-            {botFiles.length === 0 ? (
-              <p style={{ color: "var(--text-muted)", margin: 0 }}>
-                <FormattedMessage
-                  id="liveview.noFiles"
-                  defaultMessage="No files transferred yet."
+                  value={terminalCommand}
+                  onChange={(e) => {
+                    setTerminalCommand(e.target.value);
+                  }}
+                  disabled={!hasActiveLease}
+                  placeholder={
+                    hasActiveLease
+                      ? intl.formatMessage({
+                          id: "liveview.terminalCommandPlaceholder",
+                          defaultMessage: "Enter command to run in sandbox...",
+                        })
+                      : intl.formatMessage({
+                          id: "liveview.terminalLockedPlaceholder",
+                          defaultMessage: "Take control to enable terminal input",
+                        })
+                  }
                 />
-              </p>
-            ) : (
-              <ul style={{ margin: 0, paddingLeft: "1.25rem" }}>
-                {botFiles.map((f) => (
-                  <li key={f.id}>
-                    <span>{f.name}</span> ({f.size_bytes} B){" "}
-                    <a
-                      href={`/v1/bots/${encodeURIComponent(f.bot_id)}/files/${encodeURIComponent(f.id)}`}
-                    >
-                      <FormattedMessage id="liveview.downloadFile" defaultMessage="Download" />
-                    </a>
-                  </li>
-                ))}
-              </ul>
-            )}
-          </Card>
-        </TabsContent>
-      </Tabs>
+                <div className="cluster" style={{ justifyContent: "flex-end" }}>
+                  <Button
+                    type="submit"
+                    variant="primary"
+                    disabled={!hasActiveLease || terminalCommand.trim().length === 0}
+                  >
+                    <FormattedMessage id="liveview.sendCommand" defaultMessage="Send command" />
+                  </Button>
+                </div>
+              </form>
+            </Card>
+          </TabsContent>
+
+          <TabsContent value="files">
+            <Card className="stack">
+              <form
+                className="stack"
+                onSubmit={(event) => {
+                  void handleUploadFile(event);
+                }}
+              >
+                <Input
+                  label={intl.formatMessage({
+                    id: "liveview.uploadFile",
+                    defaultMessage: "Upload file",
+                  })}
+                  placeholder="notes.txt"
+                  value={uploadFilename}
+                  onChange={(e) => {
+                    setUploadFilename(e.target.value);
+                  }}
+                />
+                <Input
+                  label="Content"
+                  placeholder="File contents..."
+                  value={uploadContent}
+                  onChange={(e) => {
+                    setUploadContent(e.target.value);
+                  }}
+                />
+                <div className="cluster" style={{ justifyContent: "flex-end" }}>
+                  <Button type="submit" variant="primary" disabled={!uploadFilename.trim()}>
+                    <FormattedMessage id="liveview.uploadFile" defaultMessage="Upload file" />
+                  </Button>
+                </div>
+              </form>
+              {botFiles.length === 0 ? (
+                <p style={{ color: "var(--text-muted)", margin: 0 }}>
+                  <FormattedMessage
+                    id="liveview.noFiles"
+                    defaultMessage="No files transferred yet."
+                  />
+                </p>
+              ) : (
+                <ul style={{ margin: 0, paddingLeft: "1.25rem" }}>
+                  {botFiles.map((f) => (
+                    <li key={f.id}>
+                      <span>{f.name}</span> ({f.size_bytes} B){" "}
+                      <a
+                        href={`/v1/bots/${encodeURIComponent(f.bot_id)}/files/${encodeURIComponent(f.id)}`}
+                      >
+                        <FormattedMessage id="liveview.downloadFile" defaultMessage="Download" />
+                      </a>
+                    </li>
+                  ))}
+                </ul>
+              )}
+            </Card>
+          </TabsContent>
+        </Tabs>
+      )}
     </div>
   );
 }

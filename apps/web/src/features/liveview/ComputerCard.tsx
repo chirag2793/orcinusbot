@@ -12,6 +12,8 @@ export interface ComputerCardProps {
   readonly botName: string;
   /** Told when the computer goes from asleep to awake, so the screen can reconnect. */
   readonly onAwake?: () => void;
+  /** Told each time the computer's state is known or changes. */
+  readonly onStateChange?: (state: ComputerStatus["state"]) => void;
 }
 
 /** Says whether the bot's computer is running, and wakes it on request. */
@@ -19,6 +21,7 @@ export function ComputerCard({
   botId,
   botName,
   onAwake,
+  onStateChange,
 }: ComputerCardProps): React.ReactElement | null {
   const { api } = useUgglaApp();
   const [state, setState] = React.useState<ComputerStatus["state"] | null>(null);
@@ -53,7 +56,10 @@ export function ComputerCard({
       onAwake?.();
     }
     previous.current = state;
-  }, [state, onAwake]);
+    if (state !== null) {
+      onStateChange?.(state);
+    }
+  }, [state, onAwake, onStateChange]);
 
   if (state === null || state === "unavailable") {
     return null;

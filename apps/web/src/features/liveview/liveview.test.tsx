@@ -483,3 +483,61 @@ describe("LiveViewPanel", () => {
     });
   });
 });
+
+describe("the computer beside the chat (embedded)", () => {
+  function showEmbedded(state: "asleep" | "awake"): ReturnType<typeof createHarness> {
+    const harness = createHarness();
+    vi.spyOn(harness.api, "getComputer").mockResolvedValue({ state });
+    render(
+      <UgglaAppProvider
+        apiClient={harness.api}
+        wsClient={harness.ws}
+        initialSession={TEST_SESSION}
+        initialPolicyLock={null}
+      >
+        <LiveViewPanel
+          embedded
+          sandboxId="bot-1"
+          botName="tinku"
+          streamAdapterFactory={({ callbacks }): LiveViewAdapter => ({
+            transport: "novnc",
+            connect: () => {
+              callbacks.onConnectionChange("connected");
+              callbacks.onStatusLine?.(
+                "Live view connected (view-only; take control to type or click)",
+              );
+            },
+            disconnect: () => {
+              callbacks.onConnectionChange("disconnected");
+            },
+            sendPointer: () => true,
+            sendKey: () => true,
+            sendTerminalInput: () => true,
+            attachExternalSurface: () => () => {},
+          })}
+        />
+      </UgglaAppProvider>,
+    );
+    return harness;
+  }
+
+  it("is just a status line while the computer sleeps", async () => {
+    showEmbedded("asleep");
+    expect(await screen.findByText("Asleep")).toBeInTheDocument();
+    expect(screen.getByText(/wake the computer to watch/i)).toBeInTheDocument();
+    expect(screen.queryByRole("tab", { name: "Screen" })).not.toBeInTheDocument();
+    expect(screen.queryByRole("button", { name: "Take control" })).not.toBeInTheDocument();
+    // No second, contradicting connection badge beside the computer's own state.
+    expect(screen.queryByText("connected")).not.toBeInTheDocument();
+  });
+
+  it("says view-only once when awake, with tabs below", async () => {
+    showEmbedded("awake");
+    expect(await screen.findByText("Awake")).toBeInTheDocument();
+    expect(screen.getByText("View only")).toBeInTheDocument();
+    expect(screen.getByRole("button", { name: "Take control" })).toBeInTheDocument();
+    expect(screen.getByRole("tab", { name: "Screen" })).toBeInTheDocument();
+    expect(screen.queryByText(/view-only; take control/)).not.toBeInTheDocument();
+    expect(screen.queryByText(/read-only view/i)).not.toBeInTheDocument();
+  });
+});

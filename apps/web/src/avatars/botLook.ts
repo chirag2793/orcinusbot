@@ -30,8 +30,18 @@ const LEGACY_SHAPES = [
   "pod",
 ] as const;
 
-// Abyss is a deliberate choice only: it is faint on dark backgrounds.
-const FALLBACK_COLORS = AVATAR_COLOR_IDS.filter((color) => color !== "abyss");
+/**
+ * Colours for a bot that has not chosen one: the calm ones that sit with the app's navy and
+ * teal. The bright ones (coral, tide, anemone...) stay available as a deliberate choice, and so
+ * does Abyss, which is faint on dark backgrounds.
+ */
+export const FALLBACK_COLORS: readonly AvatarColor[] = [
+  "deep-blue",
+  "lagoon",
+  "kelp",
+  "sand",
+  "fog",
+];
 
 function storedShape(value: unknown): AvatarShape | undefined {
   const current = AVATAR_SHAPES.find((shape) => shape === value);
@@ -56,6 +66,6 @@ export function lookOf(name: string, config?: Readonly<Record<string, unknown>>)
     color:
       AVATAR_COLOR_IDS.find((color) => color === stored.color) ??
       FALLBACK_COLORS[sum % FALLBACK_COLORS.length] ??
-      "tide",
+      "deep-blue",
   };
 }
