@@ -17,8 +17,9 @@ cargo fmt --all -- --check
 clippy_excludes=()
 case "$(uname -s)" in
   MINGW*|MSYS*|CYGWIN*)
-    clippy_excludes=(--exclude uggla-guest --exclude sandboxd-host)
-    echo "pre-push: Windows host, skipping Linux-only crates in clippy: uggla-guest sandboxd-host" >&2 ;;
+    # uggla-tests drives bot computers over Unix sockets in its integration suites.
+    clippy_excludes=(--exclude uggla-guest --exclude sandboxd-host --exclude uggla-tests)
+    echo "pre-push: Windows host, skipping Linux-only crates in clippy: uggla-guest sandboxd-host uggla-tests" >&2 ;;
 esac
 cargo clippy --workspace "${clippy_excludes[@]}" --all-targets --locked -- -D warnings
 ./scripts/check-no-edition-cfg.sh

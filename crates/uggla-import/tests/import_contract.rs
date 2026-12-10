@@ -1,5 +1,7 @@
+//! The import CLIs are run as executable scripts, which this test can only make on Unix.
+#![cfg(unix)]
+
 use std::fs;
-#[cfg(unix)]
 use std::os::unix::fs::PermissionsExt;
 
 use tempfile::tempdir;
