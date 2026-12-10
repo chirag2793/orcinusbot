@@ -10,10 +10,18 @@ fi
 gitleaks git --redact -c .gitleaks.toml --no-banner . || { echo "pre-push: gitleaks found secrets in history — push blocked." >&2; exit 1; }
 gitleaks dir --redact -c .gitleaks.toml --no-banner . || { echo "pre-push: gitleaks found secrets in working tree — push blocked." >&2; exit 1; }
 
-# Heavy gates (mirror CI). Optional tools warn locally; set ORCINUS_STRICT=1 to make them mandatory.
-need() { command -v "$1" >/dev/null 2>&1 || { [ "${ORCINUS_STRICT:-0}" = 1 ] && { echo "pre-push: $1 missing (strict)" >&2; exit 1; }; echo "pre-push: skipping $2 ($1 not installed)" >&2; return 1; }; }
+# Heavy gates (mirror CI). Optional tools warn locally; set UGGLA_STRICT=1 to make them mandatory.
+need() { command -v "$1" >/dev/null 2>&1 || { [ "${UGGLA_STRICT:-0}" = 1 ] && { echo "pre-push: $1 missing (strict)" >&2; exit 1; }; echo "pre-push: skipping $2 ($1 not installed)" >&2; return 1; }; }
 cargo fmt --all -- --check
-cargo clippy --workspace --all-targets --locked -- -D warnings
+# Linux-only crates (Unix sockets) cannot build on Windows; CI on Linux still lints them.
+clippy_excludes=()
+case "$(uname -s)" in
+  MINGW*|MSYS*|CYGWIN*)
+    # uggla-tests drives bot computers over Unix sockets in its integration suites.
+    clippy_excludes=(--exclude uggla-guest --exclude sandboxd-host --exclude uggla-tests)
+    echo "pre-push: Windows host, skipping Linux-only crates in clippy: uggla-guest sandboxd-host uggla-tests" >&2 ;;
+esac
+cargo clippy --workspace "${clippy_excludes[@]}" --all-targets --locked -- -D warnings
 ./scripts/check-no-edition-cfg.sh
 ./scripts/check-traceability.sh
 if need cargo-deny "licence/advisory check"; then cargo deny check; fi

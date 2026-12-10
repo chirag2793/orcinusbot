@@ -302,8 +302,8 @@ describe("Property tests: Web UI security and state invariants", () => {
         fc.boolean(),
         (path, key, secretVal, inHash) => {
           const url = inHash
-            ? `https://app.orcinus.dev${path}#${key}=${secretVal}`
-            : `https://app.orcinus.dev${path}?${key}=${secretVal}`;
+            ? `https://app.uggla.dev${path}#${key}=${secretVal}`
+            : `https://app.uggla.dev${path}?${key}=${secretVal}`;
           expect(validateUrlHasNoTokens(url)).toBe(false);
 
           // Explicit #access_token= check
@@ -320,7 +320,7 @@ describe("Property tests: Web UI security and state invariants", () => {
         fc.constantFrom("view", "tab", "limit", "filter"),
         fc.stringMatching(/^[a-z0-9_-]{1,16}$/),
         (path, safeKey, safeVal) => {
-          const safeUrl = `https://app.orcinus.dev${path}?${safeKey}=${safeVal}#section`;
+          const safeUrl = `https://app.uggla.dev${path}?${safeKey}=${safeVal}#section`;
           expect(validateUrlHasNoTokens(safeUrl)).toBe(true);
         },
       ),

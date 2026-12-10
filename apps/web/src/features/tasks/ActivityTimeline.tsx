@@ -4,7 +4,7 @@ import { FormattedMessage } from "react-intl";
 import type { ActivityStep } from "../../api/types";
 import { SafeMarkdown } from "../../components/SafeMarkdown";
 import { Badge, Button } from "../../components/ui";
-import { useOrcinusApp } from "../../state/sessionStore";
+import { useUgglaApp } from "../../state/sessionStore";
 import { useAdvancedMode } from "../../state/interfaceMode";
 
 /** A plain sentence for a step, chosen from the tool's name, never from model text. */
@@ -110,7 +110,7 @@ function UndoButton({
   readonly botId: string;
   readonly undoId: string;
 }): React.ReactElement {
-  const { api } = useOrcinusApp();
+  const { api } = useUgglaApp();
   const [state, setState] = React.useState<"idle" | "busy" | "done" | "failed">("idle");
   if (state === "done") {
     return (

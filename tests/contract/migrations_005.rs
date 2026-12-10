@@ -1,14 +1,14 @@
 use chrono::Utc;
-use orcinus_core::{ActorId, OrgId, OrgResidency, SubjectId};
-use orcinus_store::contract::run_all_005;
-use orcinus_store::migrations::{MAX_SCHEMA_VERSION, migration_checksum, migrations};
-use orcinus_store::{
-    BotRecord, BotState, DekEnvelopeRecord, NewAudit, NewSecretRecord, Store, StoreError, audit,
-};
-use orcinus_store_sqlite::{SqliteKeySource, SqliteStore, SqliteStoreConfig};
-use orcinus_tests::{PgTestHarness, pg_has_table};
 use sqlx::{Executor, Row};
 use tempfile::tempdir;
+use uggla_core::{ActorId, OrgId, OrgResidency, SubjectId};
+use uggla_store::contract::run_all_005;
+use uggla_store::migrations::{MAX_SCHEMA_VERSION, migration_checksum, migrations};
+use uggla_store::{
+    BotRecord, BotState, DekEnvelopeRecord, NewAudit, NewSecretRecord, Store, StoreError, audit,
+};
+use uggla_store_sqlite::{SqliteKeySource, SqliteStore, SqliteStoreConfig};
+use uggla_tests::{PgTestHarness, pg_has_table};
 use uuid::Uuid;
 use zeroize::Zeroizing;
 

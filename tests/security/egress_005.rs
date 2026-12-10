@@ -3,15 +3,15 @@ use std::net::{IpAddr, Ipv4Addr, SocketAddr};
 use std::path::PathBuf;
 
 use async_trait::async_trait;
-use orcinus_core::SandboxId;
-use orcinus_mcp::manifest::{
+use uggla_core::SandboxId;
+use uggla_mcp::manifest::{
     AuthKind, ConnectorManifest, ConnectorMetadata, ManifestAuth, ManifestEgress,
     ManifestPermissions, ManifestTool, ManifestTransport, TransportKind,
 };
-use orcinus_mcp::{ConnectorEgressGuard, McpError, StdioSandboxConfig, StdioSandboxRunner};
-use orcinus_sandbox::driver::{IsolationKind, TenantTrustTier};
-use orcinus_sandbox::egress::{DnsResolver, EgressError};
-use orcinus_store::ConnectorVisibility;
+use uggla_mcp::{ConnectorEgressGuard, McpError, StdioSandboxConfig, StdioSandboxRunner};
+use uggla_sandbox::driver::{IsolationKind, TenantTrustTier};
+use uggla_sandbox::egress::{DnsResolver, EgressError};
+use uggla_store::ConnectorVisibility;
 use uuid::Uuid;
 
 struct StaticDns(Vec<IpAddr>);
@@ -32,7 +32,7 @@ fn manifest_with_domains(domains: Vec<String>) -> ConnectorManifest {
         connector: ConnectorMetadata {
             id: "egress-test".into(),
             name: "Egress Test".into(),
-            publisher: "Orcinus".into(),
+            publisher: "Uggla".into(),
             version: "1.0.0".into(),
             category: "wave1".into(),
             visibility: ConnectorVisibility::Public,
@@ -159,7 +159,7 @@ fn egress_005_stdio_sandbox_runner_enforces_isolation_and_blocks_secret_env_vars
         allowed_domains: vec!["api.acme.example".into()],
         sandbox_id: SandboxId::new(),
         bot_id: Uuid::new_v4(),
-        image: "orcinus/mcp-stdio:1".into(),
+        image: "uggla/mcp-stdio:1".into(),
         workspace_dir: PathBuf::from("/tmp/ws"),
         channel_dir: PathBuf::from("/tmp/ch"),
         egress_proxy_addr: SocketAddr::from(([127, 0, 0, 1], 8888)),

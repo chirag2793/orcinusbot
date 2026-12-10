@@ -4,10 +4,12 @@ import { FormattedMessage, useIntl } from "react-intl";
 import { ApiError } from "../../api/client";
 import { Badge, Banner, Button, Card, Input } from "../../components/ui";
 import { BrandMark } from "../../components/BrandMark";
+import { Constellation } from "../../components/Constellation";
 import { formatExplicitTimestamp } from "../../i18n";
-import { useOrcinusApp } from "../../state/sessionStore";
+import { useUgglaApp } from "../../state/sessionStore";
 import { BotAvatar } from "../chat/BotAvatar";
 import { SSO_LOGIN_ENABLED } from "./flags";
+import { CapsLockHint, LoginDemo, ServerStatus, useCapsLock } from "./LoginExtras";
 
 export interface RoleGateProps {
   readonly allowedRoles: readonly string[];
@@ -23,7 +25,7 @@ export function RoleGate({
   fallback,
 }: RoleGateProps): React.ReactElement {
   const intl = useIntl();
-  const { hasRole, session } = useOrcinusApp();
+  const { hasRole, session } = useUgglaApp();
 
   if (hasRole(allowedRoles)) {
     return <>{children}</>;
@@ -103,7 +105,7 @@ export function AuthView({
     refreshPolicyLock,
     signOut,
     timeZone,
-  } = useOrcinusApp();
+  } = useUgglaApp();
 
   const [localToken, setLocalToken] = React.useState("");
   const [tokenError, setTokenError] = React.useState<string | null>(null);
@@ -115,7 +117,21 @@ export function AuthView({
   const [useToken, setUseToken] = React.useState(false);
   const [username, setUsername] = React.useState("");
   const [password, setPassword] = React.useState("");
+  const [showPassword, setShowPassword] = React.useState(false);
+  const { capsLock, onKey } = useCapsLock();
   const passwordMode = session?.password_sign_in === true && !useToken;
+  const signedIn = session?.authenticated === true;
+
+  // Put the cursor in the first field, so typing can start at once.
+  React.useEffect(() => {
+    if (signedIn) {
+      return;
+    }
+    const first = document.getElementById(passwordMode ? "login-username" : "local-install-token");
+    if (first instanceof HTMLInputElement && document.activeElement === document.body) {
+      first.focus();
+    }
+  }, [passwordMode, signedIn]);
 
   const handleOidcStart = async (): Promise<void> => {
     setAuthError(null);
@@ -233,7 +249,7 @@ export function AuthView({
         <section className="login__hero" aria-hidden={false}>
           <div className="login__brand">
             <BrandMark size={32} />
-            <span>OrcinusBot</span>
+            <span>Uggla</span>
           </div>
           <h2 className="login__headline">
             <FormattedMessage id="auth.heroLead" defaultMessage="Your AI coworkers." />
@@ -244,12 +260,12 @@ export function AuthView({
           <p className="login__lede">
             <FormattedMessage
               id="auth.heroBody"
-              defaultMessage="OrcinusBot runs on your own computer, does the work in the background, and stops to ask before anything that matters."
+              defaultMessage="Uggla runs on your own computer, does the work in the background, and stops to ask before anything that matters."
             />
           </p>
           <div className="login__crew" aria-hidden="true">
             <span className="login__crew-avatar">
-              <BotAvatar name="Orca" size={44} mood="working" />
+              <BotAvatar name="Sage" size={44} mood="working" />
               <span className="login__crew-badge">1</span>
             </span>
             <span className="login__crew-avatar">
@@ -288,16 +304,23 @@ export function AuthView({
               />
             </li>
           </ul>
+          <LoginDemo />
         </section>
 
         <section className="login__panel stack">
-          <header className="stack">
+          <Constellation size={220} points={110} className="login__ring">
+            <span className="login__ring-owl">
+              <BrandMark size={64} />
+            </span>
+          </Constellation>
+          <header className="stack login__panel-head">
             <h1 className="login__title">
               <FormattedMessage id="auth.signInTitle" />
             </h1>
             <p className="login__welcome">
               <FormattedMessage id="auth.welcomeBack" defaultMessage="Welcome back." />
             </p>
+            <ServerStatus api={api} />
           </header>
 
           {sessionExpired ? (
@@ -357,18 +380,41 @@ export function AuthView({
                     setUsername(event.target.value);
                   }}
                 />
-                <Input
-                  id="login-password"
-                  name="password"
-                  type="password"
-                  autoComplete="current-password"
-                  label={intl.formatMessage({ id: "auth.password", defaultMessage: "Password" })}
-                  value={password}
-                  required
-                  onChange={(event) => {
-                    setPassword(event.target.value);
-                  }}
-                />
+                <div className="login__field">
+                  <Input
+                    id="login-password"
+                    name="password"
+                    type={showPassword ? "text" : "password"}
+                    autoComplete="current-password"
+                    label={intl.formatMessage({ id: "auth.password", defaultMessage: "Password" })}
+                    value={password}
+                    required
+                    onKeyDown={onKey}
+                    onKeyUp={onKey}
+                    onChange={(event) => {
+                      setPassword(event.target.value);
+                    }}
+                  />
+                  <button
+                    type="button"
+                    className="login__reveal"
+                    aria-pressed={showPassword}
+                    aria-label={intl.formatMessage({
+                      id: "auth.revealPassword",
+                      defaultMessage: "Show password",
+                    })}
+                    onClick={() => {
+                      setShowPassword((prev) => !prev);
+                    }}
+                  >
+                    {showPassword ? (
+                      <EyeOff size={16} aria-hidden="true" />
+                    ) : (
+                      <Eye size={16} aria-hidden="true" />
+                    )}
+                  </button>
+                </div>
+                {capsLock ? <CapsLockHint /> : null}
                 <p className="login__hint">
                   <FormattedMessage
                     id="auth.firstTimeHint"
@@ -419,10 +465,12 @@ export function AuthView({
                     hint={intl.formatMessage({
                       id: "auth.localTokenHint",
                       defaultMessage:
-                        "The token printed when you installed OrcinusBot. It is never saved in the browser or the address bar.",
+                        "The token printed when you installed Uggla. It is never saved in the browser or the address bar.",
                     })}
                     value={localToken}
                     required
+                    onKeyDown={onKey}
+                    onKeyUp={onKey}
                     onChange={(event) => {
                       setLocalToken(event.target.value);
                       if (tokenError !== null) {
@@ -450,6 +498,7 @@ export function AuthView({
                     )}
                   </button>
                 </div>
+                {capsLock ? <CapsLockHint /> : null}
                 <Button type="submit" variant="primary" disabled={isLoggingIn}>
                   {isLoggingIn ? (
                     <FormattedMessage id="auth.signingIn" />

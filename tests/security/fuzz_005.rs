@@ -2,33 +2,33 @@ use std::fs;
 use std::path::PathBuf;
 
 use chrono::Utc;
-use orcinus_approvals::policy::RiskClass;
-use orcinus_mcp::manifest::ManifestTool;
-use orcinus_mcp::oauth::validate_redirect_uri;
-use orcinus_mcp::sanitize::{
-    MAX_TOOL_DESCRIPTION_CHARS, UNTRUSTED_DESC_CLOSE, UNTRUSTED_DESC_OPEN,
-    is_forbidden_description_char,
-};
-use orcinus_mcp::{
-    ConnectorManifest, OAuthCallback, OAuthPendingAuth, cap_tool_output, classify_tool_risk,
-    sanitize_tool_description, verify_oauth_callback,
-};
-use orcinus_store::ConnectorTrust;
 use rand::rngs::StdRng;
 use rand::{Rng, SeedableRng};
 use rmcp::model::ServerJsonRpcMessage;
 use serde_json::Value;
+use uggla_approvals::policy::RiskClass;
+use uggla_mcp::manifest::ManifestTool;
+use uggla_mcp::oauth::validate_redirect_uri;
+use uggla_mcp::sanitize::{
+    MAX_TOOL_DESCRIPTION_CHARS, UNTRUSTED_DESC_CLOSE, UNTRUSTED_DESC_OPEN,
+    is_forbidden_description_char,
+};
+use uggla_mcp::{
+    ConnectorManifest, OAuthCallback, OAuthPendingAuth, cap_tool_output, classify_tool_risk,
+    sanitize_tool_description, verify_oauth_callback,
+};
+use uggla_store::ConnectorTrust;
 
 fn corpus_path(sub: &str) -> PathBuf {
     PathBuf::from(env!("CARGO_MANIFEST_DIR"))
         .parent()
         .expect("repo root")
-        .join("crates/orcinus-mcp/fuzz/corpus")
+        .join("crates/uggla-mcp/fuzz/corpus")
         .join(sub)
 }
 
 fn fuzz_iterations() -> usize {
-    std::env::var("ORCINUS_FUZZ_ITERATIONS")
+    std::env::var("UGGLA_FUZZ_ITERATIONS")
         .ok()
         .and_then(|v| v.parse::<usize>().ok())
         .filter(|&n| n > 0)
@@ -173,7 +173,7 @@ fn fuzz_005_oauth_redirect_corpus_and_mutations() {
     // Randomized mutations on redirect URIs and states.
     let mut rng = StdRng::seed_from_u64(0x005F_AA55_0002);
     let pending = OAuthPendingAuth::new(
-        "https://app.orcinus.dev/oauth/callback",
+        "https://app.uggla.dev/oauth/callback",
         vec!["read".into()],
         now,
     )
@@ -192,9 +192,9 @@ fn fuzz_005_oauth_redirect_corpus_and_mutations() {
         let suf = suffix_muts[rng.gen_range(0..suffix_muts.len())];
         let scheme = if rng.gen_bool(0.5) { "https" } else { "http" };
         let host = match rng.gen_range(0..4) {
-            0 => "app.orcinus.dev",
+            0 => "app.uggla.dev",
             1 => "evil.example",
-            2 => "xn--pp-lia.orcinus.dev",
+            2 => "xn--pp-lia.uggla.dev",
             _ => "127.0.0.1",
         };
         let uri = format!("{scheme}://{host}/oauth/callback{suf}");

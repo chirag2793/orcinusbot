@@ -26,7 +26,10 @@ function sourceFiles(dir: string): string[] {
 }
 
 const files = [...sourceFiles(join(ROOT, "features")), ...sourceFiles(join(ROOT, "components"))]
-  .map((full) => ({ rel: full.slice(ROOT.length + 1), text: readFileSync(full, "utf8") }))
+  .map((full) => ({
+    rel: full.slice(ROOT.length + 1).replace(/\\/g, "/"),
+    text: readFileSync(full, "utf8"),
+  }))
   .filter((f) => !BRAND_MARKS.has(f.rel));
 
 describe("design rules", () => {

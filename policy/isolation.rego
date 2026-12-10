@@ -1,4 +1,4 @@
-package orcinus.isolation
+package uggla.isolation
 
 import rego.v1
 

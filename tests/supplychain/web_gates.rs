@@ -72,9 +72,9 @@ fn web_csp_forbids_unsafe_eval_and_frames() {
 
 #[test]
 fn openapi_secret_metadata_forbids_secret_values() {
-    let openapi_path = repo_root().join("apps/web/openapi/orcinus-api.openapi.json");
-    let raw = fs::read_to_string(&openapi_path).expect("read orcinus-api.openapi.json");
-    let parsed: Value = serde_json::from_str(&raw).expect("parse orcinus-api.openapi.json");
+    let openapi_path = repo_root().join("apps/web/openapi/uggla-api.openapi.json");
+    let raw = fs::read_to_string(&openapi_path).expect("read uggla-api.openapi.json");
+    let parsed: Value = serde_json::from_str(&raw).expect("parse uggla-api.openapi.json");
 
     let secret_schema = parsed
         .pointer("/components/schemas/SecretMetadataRecord")

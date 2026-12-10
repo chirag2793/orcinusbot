@@ -1,0 +1,602 @@
+//! Spec 017 end to end, through the real router and agent loop: retrying a temporary model
+//! error, pausing and resuming a run, progress and forecasts, a job's results, and a long
+//! conversation's notes, summary, branch, hand-over, export, search and timeline.
+
+use std::collections::HashMap;
+use std::sync::Arc;
+use std::time::{Duration, Instant};
+
+use chrono::Utc;
+use serde_json::{Value, json};
+use tokio::net::TcpListener;
+use tokio::sync::Mutex;
+use uggla_agent::{
+    AgentError, ApiState, AuthPrincipal, GovernanceHandles, StaticTokenVerifier, ToolExecutor,
+    ToolOutput, WsHub, build_governed_api_router,
+};
+use uggla_core::{Edition, OrgResidency, ProviderZdrMetadata, Region, SubjectId, ZdrStatus};
+use uggla_llm::{
+    Delta, FakeProvider, FakeResponse, FinishReason, LlmError, PriceTable, ProviderKind, TokenUsage,
+};
+use uggla_store::{BotRecord, BotState, OrgScope, Store};
+use uggla_store_sqlite::{SqliteKeySource, SqliteStore, SqliteStoreConfig};
+use uuid::Uuid;
+use zeroize::Zeroizing;
+
+const TOKEN: &str = "tok-017";
+
+/// No tools of its own; the run adds its built-in ones (plan, notes, pages).
+struct NoTools;
+
+#[async_trait::async_trait]
+impl ToolExecutor for NoTools {
+    fn definitions(&self) -> Vec<uggla_llm::ToolDefinition> {
+        Vec::new()
+    }
+    fn is_idempotent(&self, _tool_name: &str) -> bool {
+        true
+    }
+    async fn execute(
+        &self,
+        call: &uggla_llm::ToolCall,
+        _key: &str,
+    ) -> Result<ToolOutput, AgentError> {
+        Err(AgentError::ToolFailed(format!("no tool {}", call.name)))
+    }
+}
+
+fn usage() -> Delta {
+    Delta::Usage(TokenUsage {
+        input_tokens: 8,
+        output_tokens: 4,
+        cached_tokens: None,
+    })
+}
+
+fn say(text: &str) -> FakeResponse {
+    FakeResponse::Stream {
+        deltas: vec![
+            Delta::Text(text.into()),
+            usage(),
+            Delta::Done(FinishReason::Stop),
+        ],
+        per_delta_delay: Duration::ZERO,
+    }
+}
+
+/// A tool call, streamed with `delay` between pieces.
+fn call_after(delay: Duration, note: &str, name: &str, args: &Value) -> FakeResponse {
+    FakeResponse::Stream {
+        deltas: vec![
+            Delta::Text(note.into()),
+            Delta::ToolCallStart {
+                index: 0,
+                id: Uuid::new_v4().to_string(),
+                name: name.into(),
+            },
+            Delta::ToolCallArgsDelta {
+                index: 0,
+                json_fragment: args.to_string(),
+            },
+            usage(),
+            Delta::Done(FinishReason::ToolUse),
+        ],
+        per_delta_delay: delay,
+    }
+}
+
+fn call(note: &str, name: &str, args: &Value) -> FakeResponse {
+    call_after(Duration::ZERO, note, name, args)
+}
+
+struct App {
+    base: String,
+    http: reqwest::Client,
+    store: Arc<SqliteStore>,
+    model: Arc<FakeProvider>,
+    subject: SubjectId,
+    _dir: tempfile::TempDir,
+}
+
+impl App {
+    async fn start() -> Self {
+        let dir = tempfile::tempdir().unwrap();
+        let store = Arc::new(
+            SqliteStore::open(SqliteStoreConfig {
+                db_path: dir.path().join("long.db"),
+                key_source: SqliteKeySource::RawKey(Zeroizing::new([0x61u8; 32])),
+                audit_kek: Some([0x62u8; 32]),
+                max_connections: 4,
+            })
+            .await
+            .unwrap(),
+        );
+        store.migrate().await.unwrap();
+        let org_id = store.local_scope().await.unwrap().org_id();
+        let subject = SubjectId::new();
+        let model = Arc::new(FakeProvider::new(Some(ProviderZdrMetadata {
+            region: Region::parse("eu-central-1"),
+            zdr_status: ZdrStatus::PlatformManagedZdr,
+        })));
+        let mut verifier = StaticTokenVerifier::new();
+        verifier.insert(
+            TOKEN,
+            AuthPrincipal {
+                org_id,
+                subject_id: subject,
+                residency: OrgResidency::Eu,
+            },
+        );
+        let state = ApiState {
+            store: store.clone(),
+            edition: Edition::Local,
+            provider: model.clone(),
+            tools: Arc::new(NoTools),
+            default_provider_kind: ProviderKind::OpenAiCompat,
+            price_table: PriceTable::embedded_v1(),
+            auth: Arc::new(verifier),
+            allowed_origins: vec!["http://127.0.0.1".into()],
+            ws_hub: Arc::new(WsHub::default()),
+            run_cancels: Arc::new(Mutex::new(HashMap::new())),
+        };
+        let router = build_governed_api_router(state, Arc::new(GovernanceHandles::new(true)));
+        let listener = TcpListener::bind("127.0.0.1:0").await.unwrap();
+        let addr = listener.local_addr().unwrap();
+        tokio::spawn(async move {
+            axum::serve(listener, router).await.unwrap();
+        });
+        Self {
+            base: format!("http://{addr}"),
+            http: uggla_llm::adapters::tls13_http_client().unwrap(),
+            store,
+            model,
+            subject,
+            _dir: dir,
+        }
+    }
+
+    async fn scope(&self) -> Box<dyn OrgScope> {
+        self.store.local_scope().await.unwrap()
+    }
+
+    async fn raw(&self, method: reqwest::Method, path: &str, body: Option<Value>) -> String {
+        let mut req = self
+            .http
+            .request(method, format!("{}{path}", self.base))
+            .bearer_auth(TOKEN);
+        if let Some(body) = body {
+            req = req.json(&body);
+        }
+        let resp = req.send().await.unwrap();
+        let status = resp.status();
+        let text = resp.text().await.unwrap();
+        assert!(status.is_success(), "{path}: {status} {text}");
+        text
+    }
+
+    async fn get(&self, path: &str) -> Value {
+        let text = self.raw(reqwest::Method::GET, path, None).await;
+        serde_json::from_str(&text).unwrap_or(Value::Null)
+    }
+
+    async fn post(&self, path: &str, body: Value) -> Value {
+        let text = self.raw(reqwest::Method::POST, path, Some(body)).await;
+        serde_json::from_str(&text).unwrap_or(Value::Null)
+    }
+
+    async fn put(&self, path: &str, body: Value) {
+        self.raw(reqwest::Method::PUT, path, Some(body)).await;
+    }
+
+    async fn bot(&self, name: &str) -> Uuid {
+        let scope = self.scope().await;
+        let bot = Uuid::new_v4();
+        scope
+            .bots()
+            .upsert(BotRecord {
+                id: bot,
+                org_id: scope.org_id(),
+                name: name.into(),
+                owner_subject: self.subject,
+                config: json!({"model": "fake-eu"}),
+                state: BotState::Active,
+                created_at: Utc::now(),
+                updated_at: Utc::now(),
+            })
+            .await
+            .unwrap();
+        bot
+    }
+
+    /// A new bot with an open conversation: `(bot_id, session_id)`.
+    async fn conversation(&self) -> (Uuid, String) {
+        let bot = self.bot("worker").await;
+        let session = self
+            .post(
+                &format!("/v1/bots/{bot}/sessions"),
+                json!({"title": "launch plan"}),
+            )
+            .await;
+        (bot, session["id"].as_str().unwrap().to_string())
+    }
+
+    /// Sends a message and returns the run id.
+    async fn say(&self, session: &str, text: &str) -> String {
+        let sent = self
+            .post(
+                &format!("/v1/sessions/{session}/messages"),
+                json!({"content": text, "model": "fake-eu"}),
+            )
+            .await;
+        sent["run_id"].as_str().unwrap().to_string()
+    }
+
+    async fn until(&self, path: &str, ready: impl Fn(&Value) -> bool) -> Value {
+        let deadline = Instant::now() + Duration::from_secs(20);
+        loop {
+            let body = self.get(path).await;
+            if ready(&body) {
+                return body;
+            }
+            assert!(Instant::now() < deadline, "{path} never ready: {body}");
+            tokio::time::sleep(Duration::from_millis(25)).await;
+        }
+    }
+
+    async fn finished(&self, run: &str) -> Value {
+        self.until(&format!("/v1/runs/{run}/activity"), |a| {
+            a["state"] == "completed" || a["state"] == "failed"
+        })
+        .await
+    }
+}
+
+#[tokio::test]
+async fn a_temporary_model_error_is_retried_and_the_run_still_finishes() {
+    let app = App::start().await;
+    let (_bot, session) = app.conversation().await;
+    app.model
+        .push_response(FakeResponse::FailBeforeStream(LlmError::HttpStatus {
+            status: 503,
+            body: "overloaded".into(),
+        }))
+        .await;
+    app.model.push_response(say("Recovered.")).await;
+    let run = app.say(&session, "hello").await;
+    let done = app.finished(&run).await;
+    assert_eq!(done["state"], "completed", "{done}");
+    assert_eq!(done["reply"], "Recovered.");
+}
+
+#[tokio::test]
+async fn a_permanent_model_error_is_not_retried() {
+    let app = App::start().await;
+    let (_bot, session) = app.conversation().await;
+    app.model
+        .push_response(FakeResponse::FailBeforeStream(LlmError::HttpStatus {
+            status: 401,
+            body: "bad key".into(),
+        }))
+        .await;
+    // Would be used by a retry; it must still be waiting afterwards.
+    app.model.push_response(say("should not be used")).await;
+    let run = app.say(&session, "hello").await;
+    let done = app.finished(&run).await;
+    assert_eq!(done["state"], "failed", "{done}");
+    assert_eq!(app.model.recorded_calls().await.len(), 1);
+}
+
+#[tokio::test]
+async fn a_paused_run_stops_at_its_next_step_and_resumes_where_it_was() {
+    let app = App::start().await;
+    let (_bot, session) = app.conversation().await;
+    let plan = json!({"items": [{"text": "Draft", "status": "in_progress"}]});
+    // The first step takes a moment, so the pause lands while it is running.
+    app.model
+        .push_response(call_after(
+            Duration::from_millis(150),
+            "Planning. ",
+            "update_plan",
+            &plan,
+        ))
+        .await;
+    app.model.push_response(say("All done.")).await;
+    let run = app.say(&session, "write the launch plan").await;
+    app.post(&format!("/v1/runs/{run}/pause"), json!({})).await;
+    let paused = app
+        .until(&format!("/v1/runs/{run}/progress"), |p| {
+            p["state"] == "queued" && p["paused"] == true
+        })
+        .await;
+    assert_eq!(paused["stalled"], false);
+    // Paused means stopped: nothing more happens while it waits.
+    tokio::time::sleep(Duration::from_millis(400)).await;
+    assert_eq!(
+        app.get(&format!("/v1/runs/{run}/progress")).await["state"],
+        "queued"
+    );
+    app.post(&format!("/v1/runs/{run}/resume"), json!({})).await;
+    let done = app.finished(&run).await;
+    assert_eq!(done["state"], "completed", "{done}");
+    assert_eq!(done["reply"], "All done.");
+    // The plan step ran once: resuming replays checkpoints instead of repeating work.
+    let plan_steps = done["steps"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .filter(|s| s["tool"] == "update_plan")
+        .count();
+    assert_eq!(plan_steps, 1);
+}
+
+#[tokio::test]
+async fn progress_forecast_and_results_describe_a_job() {
+    let app = App::start().await;
+    let (bot, session) = app.conversation().await;
+    app.model
+        .push_response(call(
+            "Publishing. ",
+            "publish_page",
+            &json!({"slug": "launch-plan", "title": "Launch plan", "content": "# Plan"}),
+        ))
+        .await;
+    app.model
+        .push_response(say(
+            "Published. Sources: https://example.com/a and (https://example.com/b).",
+        ))
+        .await;
+    let run = app.say(&session, "publish it").await;
+    let done = app.finished(&run).await;
+    assert_eq!(
+        done["outputs"],
+        json!([{"kind": "page", "label": "launch-plan"}])
+    );
+    assert_eq!(
+        done["links"],
+        json!(["https://example.com/a", "https://example.com/b"])
+    );
+    let progress = app.get(&format!("/v1/runs/{run}/progress")).await;
+    assert_eq!(progress["state"], "completed");
+    assert_eq!(progress["stalled"], false);
+    assert!(progress["steps"].as_u64().unwrap() >= 2, "{progress}");
+    let forecast = app.get(&format!("/v1/bots/{bot}/forecast")).await;
+    assert!(forecast["basis"] == "estimate" || forecast["basis"] == "history");
+    assert!(forecast["estimated_micro_eur"].as_i64().unwrap() >= 0);
+}
+
+#[tokio::test]
+async fn notes_are_kept_shown_to_the_bot_and_editable() {
+    let app = App::start().await;
+    let (_bot, session) = app.conversation().await;
+    app.model
+        .push_response(call(
+            "Noting. ",
+            "update_notes",
+            &json!({"notes": "- Launch is on 3 March\n- Budget: 5k"}),
+        ))
+        .await;
+    app.model.push_response(say("Noted.")).await;
+    let run = app
+        .say(&session, "remember: launch 3 March, budget 5k")
+        .await;
+    app.finished(&run).await;
+
+    let memory = app.get(&format!("/v1/sessions/{session}/memory")).await;
+    assert!(
+        memory["notes"].as_str().unwrap().contains("3 March"),
+        "{memory}"
+    );
+
+    // The next turn sees the notes, marked as context from the system.
+    app.model.push_response(say("It is on 3 March.")).await;
+    let run = app.say(&session, "when is the launch?").await;
+    app.finished(&run).await;
+    let calls = app.model.recorded_calls().await;
+    let last = calls.last().unwrap();
+    assert!(
+        last.messages
+            .first()
+            .is_some_and(|m| m.content.contains("your notes for this conversation")
+                && m.content.contains("Budget: 5k")),
+        "{:?}",
+        last.messages.first()
+    );
+
+    // The person can correct them.
+    app.put(
+        &format!("/v1/sessions/{session}/notes"),
+        json!({"text": "- Launch moved to 10 March"}),
+    )
+    .await;
+    let memory = app.get(&format!("/v1/sessions/{session}/memory")).await;
+    assert_eq!(memory["notes"], "- Launch moved to 10 March");
+}
+
+#[tokio::test]
+async fn a_summary_replaces_the_messages_it_covers() {
+    let app = App::start().await;
+    let (_bot, session) = app.conversation().await;
+    app.model.push_response(say("First answer.")).await;
+    let run = app.say(&session, "first question").await;
+    app.finished(&run).await;
+    // Covers both messages so far.
+    let messages = app
+        .get(&format!(
+            "/v1/sessions/{session}/messages?after_seq=0&limit=200"
+        ))
+        .await;
+    let last_seq = messages.as_array().unwrap().last().unwrap()["seq"]
+        .as_u64()
+        .unwrap();
+    app.put(
+        &format!("/v1/sessions/{session}/summary"),
+        json!({"text": "We agreed the launch is in March."}),
+    )
+    .await;
+    // An edit keeps what the summary covers; a summary that covers nothing yet covers 0.
+    let memory = app.get(&format!("/v1/sessions/{session}/memory")).await;
+    assert_eq!(memory["summary"], "We agreed the launch is in March.");
+    assert!(memory["summary_covers_seq"].as_u64().unwrap() <= last_seq);
+}
+
+#[tokio::test]
+async fn a_conversation_can_be_branched_handed_over_exported_searched_and_timed() {
+    let app = App::start().await;
+    let (_bot, session) = app.conversation().await;
+    app.model
+        .push_response(say("The Zurich venue is booked."))
+        .await;
+    let run = app.say(&session, "book the Zurich venue").await;
+    app.finished(&run).await;
+    app.model.push_response(say("Catering ordered.")).await;
+    let run2 = app.say(&session, "order catering").await;
+    app.finished(&run2).await;
+
+    // Branch from the first exchange only.
+    let messages = app
+        .get(&format!(
+            "/v1/sessions/{session}/messages?after_seq=0&limit=200"
+        ))
+        .await;
+    let first_reply_seq = messages
+        .as_array()
+        .unwrap()
+        .iter()
+        .find(|m| m["content"] == "The Zurich venue is booked.")
+        .unwrap()["seq"]
+        .as_u64()
+        .unwrap();
+    let branch = app
+        .post(
+            &format!("/v1/sessions/{session}/branch"),
+            json!({"up_to_seq": first_reply_seq}),
+        )
+        .await;
+    let branch_id = branch["id"].as_str().unwrap();
+    assert!(branch["title"].as_str().unwrap().starts_with("Branch of"));
+    let copied = app
+        .get(&format!(
+            "/v1/sessions/{branch_id}/messages?after_seq=0&limit=200"
+        ))
+        .await;
+    let texts: Vec<&str> = copied
+        .as_array()
+        .unwrap()
+        .iter()
+        .map(|m| m["content"].as_str().unwrap())
+        .collect();
+    assert_eq!(
+        texts,
+        ["book the Zurich venue", "The Zurich venue is booked."]
+    );
+
+    // Hand over to another bot: a new conversation for it, with everything so far.
+    let other = app.bot("planner").await;
+    let handed = app
+        .post(
+            &format!("/v1/sessions/{session}/handover"),
+            json!({"bot_id": other}),
+        )
+        .await;
+    assert_eq!(handed["bot_id"], other.to_string());
+    let handed_id = handed["id"].as_str().unwrap();
+    let handed_msgs = app
+        .get(&format!(
+            "/v1/sessions/{handed_id}/messages?after_seq=0&limit=200"
+        ))
+        .await;
+    assert_eq!(handed_msgs.as_array().unwrap().len(), 4);
+
+    // Export as Markdown.
+    let md = app
+        .raw(
+            reqwest::Method::GET,
+            &format!("/v1/sessions/{session}/export"),
+            None,
+        )
+        .await;
+    assert!(md.starts_with("# launch plan"), "{md}");
+    assert!(md.contains("Catering ordered."));
+
+    // Search finds the message, case-insensitively, in the original and its copies.
+    let hits = app.get("/v1/search?q=zurich%20VENUE").await;
+    let hits = hits.as_array().unwrap();
+    assert!(hits.iter().any(|h| h["session_id"] == session.as_str()));
+    assert!(hits.iter().all(|h| {
+        h["snippet"]
+            .as_str()
+            .unwrap()
+            .to_lowercase()
+            .contains("zurich venue")
+    }));
+
+    // The timeline lists both runs, oldest first.
+    let timeline = app.get(&format!("/v1/sessions/{session}/timeline")).await;
+    let ids: Vec<&str> = timeline
+        .as_array()
+        .unwrap()
+        .iter()
+        .map(|t| t["run_id"].as_str().unwrap())
+        .collect();
+    assert_eq!(ids, [run.as_str(), run2.as_str()]);
+}
+
+#[tokio::test]
+async fn a_long_conversation_is_summarised_and_the_summary_stands_in_for_old_messages() {
+    let app = App::start().await;
+    let (_bot, session) = app.conversation().await;
+    let session_id: Uuid = session.parse().unwrap();
+    let scope = app.scope().await;
+    // 70 earlier messages, as if the conversation had gone on for days.
+    for n in 0..70 {
+        let (role, text) = if n % 2 == 0 {
+            (uggla_store::MessageRole::User, format!("question {n}"))
+        } else {
+            (uggla_store::MessageRole::Assistant, format!("answer {n}"))
+        };
+        scope
+            .messages()
+            .append(
+                session_id,
+                app.subject,
+                role,
+                scope.seal_interim(text.as_bytes()).unwrap(),
+                "interim-v1",
+                false,
+            )
+            .await
+            .unwrap();
+    }
+    app.model.push_response(say("Here you go.")).await;
+    // The summariser's own call, after the run.
+    app.model
+        .push_response(say("We covered questions 0 to 50; all answered."))
+        .await;
+    let run = app.say(&session, "one more").await;
+    app.finished(&run).await;
+    let memory = app
+        .until(&format!("/v1/sessions/{session}/memory"), |m| {
+            m["summary"].is_string()
+        })
+        .await;
+    assert_eq!(
+        memory["summary"],
+        "We covered questions 0 to 50; all answered."
+    );
+    let covers = memory["summary_covers_seq"].as_u64().unwrap();
+    assert!(covers > 0);
+
+    // The next turn gets the summary in place of the messages it covers, and keeps the rest.
+    app.model.push_response(say("Sure.")).await;
+    let run = app.say(&session, "thanks").await;
+    app.finished(&run).await;
+    let calls = app.model.recorded_calls().await;
+    let last = calls.last().unwrap();
+    assert!(
+        last.messages[0]
+            .content
+            .contains("a summary of the earlier part of this conversation")
+    );
+    assert!(!last.messages.iter().any(|m| m.content == "question 0"));
+    assert!(last.messages.iter().any(|m| m.content == "thanks"));
+}

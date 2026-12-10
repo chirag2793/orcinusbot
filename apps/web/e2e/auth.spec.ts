@@ -47,13 +47,13 @@ test.describe("US1: Authentication & Session Security (T005)", () => {
 
     // Verify session cookie is HttpOnly and inaccessible to document.cookie.
     const cookies = await context.cookies();
-    const sessionCookie = cookies.find((c) => c.name === "orcinus_session");
+    const sessionCookie = cookies.find((c) => c.name === "uggla_session");
     expect(sessionCookie).toBeDefined();
     expect(sessionCookie?.httpOnly).toBe(true);
     expect(sessionCookie?.sameSite).toBe("Lax");
 
     const docCookie = await page.evaluate(() => document.cookie);
-    expect(docCookie).not.toContain("orcinus_session");
+    expect(docCookie).not.toContain("uggla_session");
 
     // Verify no tokens in URL or browser storage.
     expect(validateUrlHasNoTokens(page.url())).toBe(true);
@@ -101,7 +101,7 @@ test.describe("US1: Authentication & Session Security (T005)", () => {
     await expect(page.getByRole("button", { name: /sso/i })).toHaveCount(0);
 
     const cookies = await context.cookies();
-    const activeCookie = cookies.find((c) => c.name === "orcinus_session" && c.value.length > 0);
+    const activeCookie = cookies.find((c) => c.name === "uggla_session" && c.value.length > 0);
     expect(activeCookie).toBeUndefined();
 
     const apiResp = await page.request.get("/v1/bots");

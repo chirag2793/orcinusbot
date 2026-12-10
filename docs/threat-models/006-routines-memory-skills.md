@@ -1,30 +1,30 @@
 # Threat Model: Routines, Memory, Skills & Receipts (`006-routines-memory-skills`)
 
-**Scope**: Builds on [001 Threat Model](../threat-model.md), [002 Threat Model](002-agent-core.md), [003 Threat Model](003-vault-policy-approvals.md), [004 Threat Model](004-web-ui.md), and [005 Threat Model](005-connector-framework.md). Covers the trigger-driven scheduler (`orcinus-scheduler`), tamper-evident Ed25519 run receipts & offline `receipt-verify` binary (`orcinus-receipts`), taint-aware durable memory & hybrid recall (`orcinus-memory`), content-addressed immutable skill bundles & allowlists (`orcinus-skills`), routine cost forecasting (`orcinus-forecast`), app event subscriptions & teach-by-showing proposals (`orcinus-teach`), and the headless Linux tarball & hardened `systemd` unit (`dist/`).
+**Scope**: Builds on [001 Threat Model](../threat-model.md), [002 Threat Model](002-agent-core.md), [003 Threat Model](003-vault-policy-approvals.md), [004 Threat Model](004-web-ui.md), and [005 Threat Model](005-connector-framework.md). Covers the trigger-driven scheduler (`uggla-scheduler`), tamper-evident Ed25519 run receipts & offline `receipt-verify` binary (`uggla-receipts`), taint-aware durable memory & hybrid recall (`uggla-memory`), content-addressed immutable skill bundles & allowlists (`uggla-skills`), routine cost forecasting (`uggla-forecast`), app event subscriptions & teach-by-showing proposals (`uggla-teach`), and the headless Linux tarball & hardened `systemd` unit (`dist/`).
 
 ## 1. Trust Boundaries & Data Flows
 
-1. **Multi-Worker Scheduler (`orcinus-scheduler`) <-> Stores (`orcinus-store-pg` / `orcinus-store-sqlite`)**:
+1. **Multi-Worker Scheduler (`uggla-scheduler`) <-> Stores (`uggla-store-pg` / `uggla-store-sqlite`)**:
    - Trigger evaluation (`croner` + IANA `chrono-tz`) writes `(routine_id, due_at)` into `routine_fires` with `PRIMARY KEY (routine_id, due_at)` before job claim/run creation; duplicate due instants fail on the constraint and never double-start a run.
    - Postgres claims use `FOR UPDATE SKIP LOCKED`; SQLite uses `BEGIN IMMEDIATE` transactional claims with bounded retry/backoff and identical contract tests.
    - Webhooks authenticate callers with constant-time HMAC-SHA256 verification and deduplicate `(routine_id, idempotency_key)` inside `webhook_deliveries` before inserting a fire/run.
    - Routine default autonomy is `supervised` (`R4`): risky actions continue to pass through `003` policy evaluation and owner approval queues; `autonomous` opt-in never overrides `003` policy denies, trust-score ceilings, or budget caps.
-2. **Untrusted Content / App Events <-> Memory Pipeline (`orcinus-memory`)**:
+2. **Untrusted Content / App Events <-> Memory Pipeline (`uggla-memory`)**:
    - Text extracted from tool outputs, web fetches, or external app events carries `tainted = true`. Tainted writes land exclusively in `status = 'pending'` proposals and never enter `status = 'active'` recall without explicit human promotion.
    - Active recalled memories injected into prompts are wrapped in strict non-instruction delimiters (escaping any lookalike closing delimiter) so stored text cannot spoof system/developer instructions.
    - Memory ciphertext uses `dek_envelopes` keyed by `subject_id`; 003 erasure tombstones memory rows, purges vector embeddings, and rebuilds indices.
-3. **Skill Bundles & Proposals <-> Agent Runs (`orcinus-skills`)**:
+3. **Skill Bundles & Proposals <-> Agent Runs (`uggla-skills`)**:
    - Skill versions are stored content-addressed (`SHA-256` digest over canonical bundle manifest + instructions + optional script metadata) and are immutable once published (`UNIQUE (skill_id, version)`).
    - Skills cannot self-grant tools, connectors, or vault secrets; declared permissions are advisory metadata only. Actual execution checks per-bot `bot_skill_allow` + pinned digest before loading.
-4. **Run Telemetry / Signing Keys <-> Receipts & `receipt-verify` (`orcinus-receipts`)**:
+4. **Run Telemetry / Signing Keys <-> Receipts & `receipt-verify` (`uggla-receipts`)**:
    - Per-run entries `(step_hash, policy_decision_hash, approval_hash)` form a SHA-256 hash chain (`h_i = SHA256(h_{i-1} || entry_i)`), signed with Ed25519 over the final hash and run metadata.
    - Receipt bodies store cryptographic hashes and opaque UUIDs only (zero PII / prompt secrets); Postgres/SQLite triggers enforce immutability (`BEFORE UPDATE OR DELETE`).
    - `receipt-verify` verifies chains and Ed25519 signatures completely offline (no network stack linked or called).
-5. **External Event Sources & Take-Control Recorder <-> Teach Proposals (`orcinus-teach`)**:
+5. **External Event Sources & Take-Control Recorder <-> Teach Proposals (`uggla-teach`)**:
    - App events flow through active connector grants, deduplicate `(subscription_id, event_id)`, drop or batch bursts under per-subscription `max_per_hour` and `003` budgets, ignore self-originated event IDs/actor markers, and mark all event payloads `tainted = true`.
    - Teach-by-showing drops secret/password field inputs before encrypting recordings, rejects coordinate-only steps (requires accessibility role/name/path refs), creates a `proposals` row (`kind = 'teach_skill'`) requiring owner approval before saving a skill version, and re-validates accessibility refs on replay.
 6. **Self-Host Tarball & `systemd` Unit (`dist/`) <-> Host Linux OS**:
-   - Tarballs carry signed SHA-256 checksums verified by the install/upgrade script prior to unpacking; `orcinus.service` enables `NoNewPrivileges=yes`, `ProtectSystem=strict`, `ProtectHome=yes`, and `PrivateTmp=yes` while preserving the operator data directory on upgrade.
+   - Tarballs carry signed SHA-256 checksums verified by the install/upgrade script prior to unpacking; `uggla.service` enables `NoNewPrivileges=yes`, `ProtectSystem=strict`, `ProtectHome=yes`, and `PrivateTmp=yes` while preserving the operator data directory on upgrade.
 
 ---
 
@@ -45,7 +45,7 @@
 
 | ID | Residual Risk | Mitigation / Rationale | Owner | Review Date |
 | --- | --- | --- | --- | --- |
-| RR-006-01 | Host compromise on self-host Linux can inspect local memory plaintext while an active unlocked session runs | `orcinus.service` hardens filesystem/privilege boundaries (`ProtectSystem=strict`, `NoNewPrivileges=yes`); encrypted SQLCipher + OS keychain protects at-rest data (`001`/`003`) | `@chirag2793` | 2027-03-01 |
+| RR-006-01 | Host compromise on self-host Linux can inspect local memory plaintext while an active unlocked session runs | `uggla.service` hardens filesystem/privilege boundaries (`ProtectSystem=strict`, `NoNewPrivileges=yes`); encrypted SQLCipher + OS keychain protects at-rest data (`001`/`003`) | `@chirag2793` | 2027-03-01 |
 | RR-006-02 | Upstream external app UI/DOM changes can break taught skills even with accessibility role/name/path bindings | Replay re-validates target accessibility refs and pauses for owner confirmation on mismatch (`T040`), targeting `>= 90%` zero-edit replay (`SC-008`) | `@chirag2793` | 2027-03-01 |
 | RR-006-03 | Historical run-cost forecasts can mispredict after sudden upstream LLM price changes or multi-step workflow branching | Versioned price tables, explicit confidence/uncertainty labels (`T016`), and mandatory `003` hard budget caps prevent unbounded spend | `@chirag2793` | 2027-03-01 |
 | RR-006-04 | Subtle indirect prompt injection phrasing within user-approved memories or untainted summaries | Quarantined by default when any tainted source participates, human confirmation required on promotion (`T013`), and delimited non-instruction recall injection (`T012`) | `@chirag2793` | 2027-03-01 |

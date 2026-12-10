@@ -1,10 +1,10 @@
 use std::fs;
 use std::path::{Path, PathBuf};
 
-use orcinus_guest::browser::launch::{ChromiumLaunchConfig, build_chromium_args};
-use orcinus_sandbox::container::ContainerDriver;
-use orcinus_sandbox::driver::{SandboxQuota, SandboxSpec};
-use orcinus_sandbox::egress::EgressPolicyConfig;
+use uggla_guest::browser::launch::{ChromiumLaunchConfig, build_chromium_args};
+use uggla_sandbox::container::ContainerDriver;
+use uggla_sandbox::driver::{SandboxQuota, SandboxSpec};
+use uggla_sandbox::egress::EgressPolicyConfig;
 
 fn repo_root() -> PathBuf {
     PathBuf::from(env!("CARGO_MANIFEST_DIR"))
@@ -63,9 +63,9 @@ fn bot_computer_013_supplychain_guest_sandbox_fuzz_and_no_unsafe_gates() {
 
     // 3. Browser container config preserves cap_drop ALL, no-new-privileges, network_mode none, seccomp profile.
     let spec = SandboxSpec {
-        sandbox_id: orcinus_core::SandboxId::new(),
+        sandbox_id: uggla_core::SandboxId::new(),
         bot_id: uuid::Uuid::new_v4(),
-        image: "orcinusbot/guest:s1".into(),
+        image: "uggla/guest:s1".into(),
         workspace_dir: PathBuf::from("/tmp/ws"),
         channel_dir: PathBuf::from("/tmp/ch"),
         egress_proxy_addr: ([127, 0, 0, 1], 8888).into(),
@@ -83,10 +83,10 @@ fn bot_computer_013_supplychain_guest_sandbox_fuzz_and_no_unsafe_gates() {
 
     // 4. Zero unsafe blocks in 013 computer modules.
     let mut files = Vec::new();
-    collect_rs_files(&root.join("crates/orcinus-guest/src/browser"), &mut files);
-    files.push(root.join("crates/orcinus-guest/src/proxy_bridge.rs"));
-    files.push(root.join("crates/orcinus-sandbox/src/seccomp_chromium.rs"));
-    files.push(root.join("crates/orcinus-agent/src/computer_api.rs"));
+    collect_rs_files(&root.join("crates/uggla-guest/src/browser"), &mut files);
+    files.push(root.join("crates/uggla-guest/src/proxy_bridge.rs"));
+    files.push(root.join("crates/uggla-sandbox/src/seccomp_chromium.rs"));
+    files.push(root.join("crates/uggla-agent/src/computer_api.rs"));
     for f in files {
         let src = fs::read_to_string(&f).expect("read rs");
         assert!(
@@ -96,8 +96,8 @@ fn bot_computer_013_supplychain_guest_sandbox_fuzz_and_no_unsafe_gates() {
         );
     }
 
-    // 5. All 4 fuzz targets checked in and declared in crates/orcinus-sandbox/fuzz/Cargo.toml.
-    let fuzz_toml = fs::read_to_string(root.join("crates/orcinus-sandbox/fuzz/Cargo.toml"))
+    // 5. All 4 fuzz targets checked in and declared in crates/uggla-sandbox/fuzz/Cargo.toml.
+    let fuzz_toml = fs::read_to_string(root.join("crates/uggla-sandbox/fuzz/Cargo.toml"))
         .expect("fuzz Cargo.toml");
     for name in [
         "cdp_ax_tree",
@@ -110,10 +110,8 @@ fn bot_computer_013_supplychain_guest_sandbox_fuzz_and_no_unsafe_gates() {
             "missing fuzz target `{name}` in fuzz Cargo.toml"
         );
         assert!(
-            root.join(format!(
-                "crates/orcinus-sandbox/fuzz/fuzz_targets/{name}.rs"
-            ))
-            .exists(),
+            root.join(format!("crates/uggla-sandbox/fuzz/fuzz_targets/{name}.rs"))
+                .exists(),
             "missing fuzz target file {name}.rs"
         );
     }

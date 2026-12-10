@@ -3,7 +3,7 @@ import { render, screen, waitFor, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import axe from "axe-core";
 import { beforeAll, describe, expect, it, vi } from "vitest";
-import { OrcinusApiClient } from "../../api/client";
+import { UgglaApiClient } from "../../api/client";
 import type {
   LabelledBudgetView,
   PolicyLockState,
@@ -12,7 +12,7 @@ import type {
   UsageLimitsView,
   UsageRecord,
 } from "../../api/types";
-import { OrcinusAppProvider } from "../../state/sessionStore";
+import { UgglaAppProvider } from "../../state/sessionStore";
 import { aggregateUsage, UsageView } from "./UsageView";
 
 beforeAll(() => {
@@ -132,7 +132,7 @@ function makeSampleUsageRecords(): UsageRecord[] {
   ];
 }
 
-function renderUsageView(apiClient: OrcinusApiClient): ReturnType<typeof render> {
+function renderUsageView(apiClient: UgglaApiClient): ReturnType<typeof render> {
   const queryClient = new QueryClient({
     defaultOptions: {
       queries: { retry: false },
@@ -140,20 +140,20 @@ function renderUsageView(apiClient: OrcinusApiClient): ReturnType<typeof render>
   });
 
   return render(
-    <OrcinusAppProvider
+    <UgglaAppProvider
       apiClient={apiClient}
       initialSession={TEST_SESSION}
       initialPolicyLock={TEST_POLICY_LOCK}
       queryClient={queryClient}
     >
       <UsageView />
-    </OrcinusAppProvider>,
+    </UgglaAppProvider>,
   );
 }
 
 describe("UsageView", () => {
   it("renders usage records, budgets in EUR, provenance badges on every figure, and zero subscription quotas", async () => {
-    const api = new OrcinusApiClient({ csrfToken: "csrf-test" });
+    const api = new UgglaApiClient({ csrfToken: "csrf-test" });
     vi.spyOn(api, "getUsageLimits").mockResolvedValue(makeSampleUsageLimits());
     vi.spyOn(api, "listUsage").mockResolvedValue(makeSampleUsageRecords());
 
@@ -199,7 +199,7 @@ describe("UsageView", () => {
   });
 
   it("creates and updates a budget via api.upsertBudget", async () => {
-    const api = new OrcinusApiClient({ csrfToken: "csrf-test" });
+    const api = new UgglaApiClient({ csrfToken: "csrf-test" });
     let currentLimits = makeSampleUsageLimits();
     vi.spyOn(api, "getUsageLimits").mockImplementation(() => Promise.resolve(currentLimits));
     vi.spyOn(api, "listUsage").mockResolvedValue(makeSampleUsageRecords());
@@ -259,7 +259,7 @@ describe("UsageView", () => {
   });
 
   it("reorders, adds, and removes fallback chain entries and requires user_approved + ConfirmDialog before saving", async () => {
-    const api = new OrcinusApiClient({ csrfToken: "csrf-test" });
+    const api = new UgglaApiClient({ csrfToken: "csrf-test" });
     const limits = makeSampleUsageLimits();
     limits.fallback_chain.user_approved = false;
 
@@ -362,7 +362,7 @@ describe("usage summary by model", () => {
   });
 
   it("shows one row per model and hides the per-request list until asked", async () => {
-    const api = new OrcinusApiClient({ csrfToken: "csrf-test" });
+    const api = new UgglaApiClient({ csrfToken: "csrf-test" });
     vi.spyOn(api, "getUsageLimits").mockResolvedValue(makeSampleUsageLimits());
     vi.spyOn(api, "listUsage").mockResolvedValue(
       Array.from({ length: 40 }, (_, i) =>

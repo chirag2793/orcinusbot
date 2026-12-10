@@ -4,25 +4,6 @@ use axum::Router;
 use axum::http::StatusCode;
 use axum::routing::post;
 use chrono::Utc;
-use orcinus_core::{Edition, EnterprisePolicyLock, OrgId, OrgResidency, SubjectId};
-use orcinus_mcp::manifest::SignedManifestEnvelope;
-use orcinus_mcp::manifest::{
-    AuthKind, ConnectorManifest, ConnectorMetadata, ManifestAuth, ManifestEgress,
-    ManifestPermissions, ManifestTool, ManifestTransport, TransportKind,
-};
-use orcinus_mcp::marketplace::install_connector;
-use orcinus_mcp::{
-    CircuitBreaker, Connector, ConnectorContext, ConnectorEgressGuard, ConnectorRateLimiter,
-    McpError, OAuthTokenBundle, RateLimitConfig, RmcpConnectorAdapter,
-    authorize_and_audit_tool_call, publish_listing, refresh_oauth_token, store_oauth_tokens,
-};
-use orcinus_search::{EgressConfig, SearchError, SearchProvider, SearchQuery, TavilyProvider};
-use orcinus_store::{BotRecord, BotState, ConnectorInstallState, ConnectorVisibility, Store};
-use orcinus_store_sqlite::{SqliteKeySource, SqliteStore, SqliteStoreConfig};
-use orcinus_vault::{
-    AwsKmsBackend, AwsKmsConfig, DekScope, LocalKeySource, LocalKeychainBackend, SecretBytes,
-    VaultError, VaultService,
-};
 use rmcp::model::{
     CallToolRequestParams, CallToolResponse, CallToolResult, ContentBlock, ListToolsResult,
     PaginatedRequestParams, ServerCapabilities, ServerConfig, Tool, ToolAnnotations,
@@ -33,6 +14,25 @@ use secrecy::SecretString;
 use serde_json::{Value, json};
 use tempfile::tempdir;
 use tokio::net::TcpListener;
+use uggla_core::{Edition, EnterprisePolicyLock, OrgId, OrgResidency, SubjectId};
+use uggla_mcp::manifest::SignedManifestEnvelope;
+use uggla_mcp::manifest::{
+    AuthKind, ConnectorManifest, ConnectorMetadata, ManifestAuth, ManifestEgress,
+    ManifestPermissions, ManifestTool, ManifestTransport, TransportKind,
+};
+use uggla_mcp::marketplace::install_connector;
+use uggla_mcp::{
+    CircuitBreaker, Connector, ConnectorContext, ConnectorEgressGuard, ConnectorRateLimiter,
+    McpError, OAuthTokenBundle, RateLimitConfig, RmcpConnectorAdapter,
+    authorize_and_audit_tool_call, publish_listing, refresh_oauth_token, store_oauth_tokens,
+};
+use uggla_search::{EgressConfig, SearchError, SearchProvider, SearchQuery, TavilyProvider};
+use uggla_store::{BotRecord, BotState, ConnectorInstallState, ConnectorVisibility, Store};
+use uggla_store_sqlite::{SqliteKeySource, SqliteStore, SqliteStoreConfig};
+use uggla_vault::{
+    AwsKmsBackend, AwsKmsConfig, DekScope, LocalKeySource, LocalKeychainBackend, SecretBytes,
+    VaultError, VaultService,
+};
 use uuid::Uuid;
 use zeroize::Zeroizing;
 
@@ -110,7 +110,7 @@ fn test_manifest(token_url: &str, host: &str) -> ConnectorManifest {
         connector: ConnectorMetadata {
             id: "fi-connector".into(),
             name: "FI Connector".into(),
-            publisher: "Orcinus".into(),
+            publisher: "Uggla".into(),
             version: "1.0.0".into(),
             category: "wave1".into(),
             visibility: ConnectorVisibility::Public,
@@ -245,7 +245,7 @@ async fn failure_injection_005_outage_schema_drift_revocation_truncation_and_kms
     let adapter = RmcpConnectorAdapter::from_transport(
         "fi-connector",
         None,
-        orcinus_store::ConnectorTrust::Verified,
+        uggla_store::ConnectorTrust::Verified,
         client_io,
     )
     .await
@@ -273,7 +273,7 @@ async fn failure_injection_005_outage_schema_drift_revocation_truncation_and_kms
         .call(
             &ctx,
             "get_issue",
-            json!({"issue_id": "forty-two", "repo": "orcinus"}),
+            json!({"issue_id": "forty-two", "repo": "uggla"}),
         )
         .await
         .unwrap_err();
@@ -284,7 +284,7 @@ async fn failure_injection_005_outage_schema_drift_revocation_truncation_and_kms
         .call(
             &ctx,
             "get_issue",
-            json!({"issue_id": 1, "repo": "orcinus", "extra": true}),
+            json!({"issue_id": 1, "repo": "uggla", "extra": true}),
         )
         .await
         .unwrap_err();
@@ -435,7 +435,7 @@ async fn failure_injection_005_outage_schema_drift_revocation_truncation_and_kms
         bot_id,
         actor,
         "get_issue",
-        orcinus_approvals::policy::RiskClass::Read,
+        uggla_approvals::policy::RiskClass::Read,
         false,
         &[],
         now,

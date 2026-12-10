@@ -56,16 +56,16 @@ jobs:
       - name: Build local edition
         run: cargo build --no-default-features --features edition-local -p server-local
       - name: Build sandboxd guest static binary (musl)
-        run: cargo build -p orcinus-guest --target x86_64-unknown-linux-musl
+        run: cargo build -p uggla-guest --target x86_64-unknown-linux-musl
       - name: Build offline receipt-verify static binary (musl)
-        run: cargo build --locked -p orcinus-receipts --bin receipt-verify --target x86_64-unknown-linux-musl
+        run: cargo build --locked -p uggla-receipts --bin receipt-verify --target x86_64-unknown-linux-musl
       - name: Check workspace (--locked)
         run: cargo check --locked --workspace
       - name: Feature powerset check (T076)
         run: |
           cargo install --locked cargo-hack || true
           if command -v cargo-hack >/dev/null 2>&1; then
-            cargo hack check --locked --each-feature --exclude-all-features -p orcinus-sandbox -p orcinus-vault -p orcinus-approvals -p orcinus-mcp -p orcinus-mcp-first -p orcinus-search -p orcinus-mcp-kit -p server-hosted -p server-local -p orcinus-desktop -p orcinus-stt -p orcinus-import -p orcinus-redactor
+            cargo hack check --locked --each-feature --exclude-all-features -p uggla-sandbox -p uggla-vault -p uggla-approvals -p uggla-mcp -p uggla-mcp-first -p uggla-search -p uggla-mcp-kit -p server-hosted -p server-local -p uggla-desktop -p uggla-stt -p uggla-import -p uggla-redactor
           fi
 
   portable-matrix:
@@ -80,8 +80,8 @@ jobs:
       - uses: Swatinem/rust-cache@v2
       - name: Check and test portable crates
         run: |
-          cargo check --locked -p orcinus-core -p orcinus-llm -p orcinus-agent -p orcinus-store -p orcinus-store-pg -p orcinus-store-sqlite -p orcinus-vault -p orcinus-approvals -p orcinus-tools -p orcinus-scheduler -p orcinus-receipts -p orcinus-memory -p orcinus-skills -p orcinus-forecast -p orcinus-teach -p orcinus-mcp -p orcinus-mcp-first -p orcinus-search -p orcinus-mcp-kit
-          cargo test --locked -p orcinus-core -p orcinus-llm -p orcinus-store -p orcinus-approvals -p orcinus-tools -p orcinus-scheduler -p orcinus-receipts -p orcinus-memory -p orcinus-skills -p orcinus-forecast -p orcinus-teach -p orcinus-mcp -p orcinus-mcp-first -p orcinus-search -p orcinus-mcp-kit
+          cargo check --locked -p uggla-core -p uggla-llm -p uggla-agent -p uggla-store -p uggla-store-pg -p uggla-store-sqlite -p uggla-vault -p uggla-approvals -p uggla-tools -p uggla-scheduler -p uggla-receipts -p uggla-memory -p uggla-skills -p uggla-forecast -p uggla-teach -p uggla-mcp -p uggla-mcp-first -p uggla-search -p uggla-mcp-kit
+          cargo test --locked -p uggla-core -p uggla-llm -p uggla-store -p uggla-approvals -p uggla-tools -p uggla-scheduler -p uggla-receipts -p uggla-memory -p uggla-skills -p uggla-forecast -p uggla-teach -p uggla-mcp -p uggla-mcp-first -p uggla-search -p uggla-mcp-kit
 
   # 007 T043: cross-platform suites on GitHub-hosted runners.
   desktop-007-cross-platform:
@@ -98,7 +98,31 @@ jobs:
           toolchain: "1.100.1"
       - uses: Swatinem/rust-cache@v2
       - name: Test the 007 crates
-        run: cargo test --locked -p orcinus-desktop -p orcinus-stt -p orcinus-import -p orcinus-redactor -p orcinus-sandbox
+        run: cargo test --locked -p uggla-desktop -p uggla-stt -p uggla-import -p uggla-redactor -p uggla-sandbox
+
+  # The core app runs natively on Windows without bot computers (those still need the
+  # Linux guest). This keeps the Windows build, lints and portable tests from regressing.
+  windows-core:
+    name: Windows core server (no bot computers)
+    runs-on: windows-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: dtolnay/rust-toolchain@master
+        with:
+          toolchain: "1.100.1"
+          components: clippy
+      - uses: Swatinem/rust-cache@v2
+      # openssl-sys builds from source and needs a full Perl; Strawberry Perl ships on
+      # GitHub's Windows runners.
+      - name: Put Strawberry Perl first on PATH
+        shell: pwsh
+        run: Add-Content $env:GITHUB_PATH 'C:\Strawberry\perl\bin'
+      - name: Build the local server
+        run: cargo build --locked -p server-local
+      - name: Clippy
+        run: cargo clippy --locked -p uggla-core -p uggla-sandbox -p uggla-guest -p uggla-mcp -p uggla-store-sqlite -p uggla-agent -p server-local --all-targets -- -D warnings
+      - name: Portable tests
+        run: cargo test --locked -p uggla-core -p uggla-sandbox -p uggla-guest -p uggla-store-sqlite -p uggla-agent
 
   test-workspace:
     name: Workspace Tests
@@ -129,21 +153,21 @@ jobs:
           cargo test --workspace --doc
       - name: connector-conformance
         run: |
-          cargo test --locked -p orcinus-mcp -p orcinus-search -p orcinus-mcp-first -p orcinus-mcp-kit
-          cargo test --locked -p orcinus-tests --test security -- fuzz_005 egress_005 leak_canaries_005 failure_injection_005
+          cargo test --locked -p uggla-mcp -p uggla-search -p uggla-mcp-first -p uggla-mcp-kit
+          cargo test --locked -p uggla-tests --test security -- fuzz_005 egress_005 leak_canaries_005 failure_injection_005
       - name: desktop-007-conformance
         run: |
-          cargo test --locked -p orcinus-desktop -p orcinus-stt -p orcinus-import -p orcinus-redactor
-          cargo test --locked -p orcinus-sandbox --test drivers_007_contract
-          cargo test --locked -p orcinus-tests --test security -- fuzz_007 leak_canaries_007 failure_injection_007
+          cargo test --locked -p uggla-desktop -p uggla-stt -p uggla-import -p uggla-redactor
+          cargo test --locked -p uggla-sandbox --test drivers_007_contract
+          cargo test --locked -p uggla-tests --test security -- fuzz_007 leak_canaries_007 failure_injection_007
           ./scripts/vm-matrix.sh --verify-local
       - name: bot-computer-013-conformance
         run: |
-          cargo test --locked -p orcinus-sandbox --lib
-          cargo test --locked -p orcinus-tests --test security -- egress_escape_013 browser_cdp_013 failure_injection_013 fuzz_013 leak_canaries_013
-          cargo test --locked -p orcinus-tests --test props -- bot_computer_013
-          cargo test --locked -p orcinus-tests --test integration -- bot_computer_013
-          cargo test --locked -p orcinus-tests --test supplychain -- bot_computer_013_gates
+          cargo test --locked -p uggla-sandbox --lib
+          cargo test --locked -p uggla-tests --test security -- egress_escape_013 browser_cdp_013 failure_injection_013 fuzz_013 leak_canaries_013
+          cargo test --locked -p uggla-tests --test props -- bot_computer_013
+          cargo test --locked -p uggla-tests --test integration -- bot_computer_013
+          cargo test --locked -p uggla-tests --test supplychain -- bot_computer_013_gates
       - name: Check benchmark regression threshold (<=20%)
         run: ./scripts/check-bench.sh
 
@@ -158,21 +182,21 @@ jobs:
       max-parallel: 5
       matrix:
         include:
-          - crate: orcinus-sandbox
+          - crate: uggla-sandbox
             targets: "frame_decoder path_confine telemetry_ingest cdp_msg element_ref cdp_ax_tree proxy_request_line download_filename host_guest_frame"
-          - crate: orcinus-llm
+          - crate: uggla-llm
             targets: "sse_anthropic sse_openai sse_gemini sse_deepseek"
-          - crate: orcinus-agent
+          - crate: uggla-agent
             targets: "ws_frame"
-          - crate: orcinus-core
+          - crate: uggla-core
             targets: "region_parse origin_match"
-          - crate: orcinus-tools
+          - crate: uggla-tools
             targets: "pii_detect"
-          - crate: orcinus-approvals
+          - crate: uggla-approvals
             targets: "policy_rule approval_env"
-          - crate: orcinus-mcp
+          - crate: uggla-mcp
             targets: "manifest_parse oauth_redirect tool_desc mcp_message"
-          - crate: orcinus-scheduler
+          - crate: uggla-scheduler
             targets: "webhook_payload cron_expr skill_bundle receipt_json app_event teach_recording"
           - crate: desktop-app
             fuzz_dir: apps/desktop/fuzz

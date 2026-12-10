@@ -1,4 +1,4 @@
-//! Orcinus Desktop shell library: authenticated IPC, signed policy-lock client,
+//! Uggla Desktop shell library: authenticated IPC, signed policy-lock client,
 //! signed anti-rollback updater, global hotkey routing, and tray lifecycle.
 
 pub mod codesign;
@@ -8,4 +8,4 @@ pub mod policy_lock;
 pub mod tray;
 pub mod updater;
 
-pub const CRATE_NAME: &str = "orcinus-desktop";
+pub const CRATE_NAME: &str = "uggla-desktop";

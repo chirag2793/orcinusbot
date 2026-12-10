@@ -1,7 +1,7 @@
-use orcinus_core::policy::{
+use proptest::prelude::*;
+use uggla_core::policy::{
     EnterprisePolicyLock, LocalSurfaceSettings, Locked, Surface, may_enable, may_use_surface,
 };
-use proptest::prelude::*;
 
 fn arb_surface() -> impl Strategy<Value = Surface> {
     prop_oneof![

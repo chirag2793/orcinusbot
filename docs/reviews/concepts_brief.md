@@ -1,4 +1,4 @@
-# OrcinusBot v0.1.0 Enterprise Security & EU GDPR Hardening
+# Uggla v0.1.0 Enterprise Security & EU GDPR Hardening
 
 * **Author:** Chirag Panchal
 * **Date:** 2026-12-06

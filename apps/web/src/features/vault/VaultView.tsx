@@ -19,7 +19,7 @@ import {
   type SelectOption,
 } from "../../components/ui";
 import { formatExplicitTimestamp } from "../../i18n";
-import { useOrcinusApp } from "../../state/sessionStore";
+import { useUgglaApp } from "../../state/sessionStore";
 
 interface TrackedSecretGrant {
   readonly grant: SecretGrantRecord;
@@ -49,7 +49,7 @@ function isPendingSecretFillApproval(approval: ApprovalView): boolean {
 }
 
 export function VaultView(): React.ReactElement {
-  const { api, timeZone } = useOrcinusApp();
+  const { api, timeZone } = useUgglaApp();
   const intl = useIntl();
   const queryClient = useQueryClient();
 

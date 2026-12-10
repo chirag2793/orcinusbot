@@ -32,7 +32,7 @@ export interface ConnectorInfo {
   readonly category: ConnectorCategory;
 }
 
-/** Display details for the connectors that ship with Orcinus, keyed by connector id. */
+/** Display details for the connectors that ship with Uggla, keyed by connector id. */
 const KNOWN: Readonly<Record<string, ConnectorInfo>> = {
   gmail: {
     name: "Gmail",

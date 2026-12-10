@@ -1,13 +1,13 @@
 /**
- * OrcinusBot avatar. No runtime dependencies besides React.
+ * Uggla bot avatar. Dependency-free apart from React.
  *
  *   import { Avatar } from "./Avatar";
- *   import "./Avatar.css"; // mood animations (optional)
+ *   import "./Avatar.css";
  *
- *   <Avatar shape="fin" color="tide" size={48} mood="idle" title="Harbor" />
+ *   <Avatar shape="snowy" color="tide" size={48} mood="idle" title="Harbor" />
  *
- * Each bot stores just `{ shape, color, mood }`.
- * Host `avatars-sprite.svg` at `/avatars-sprite.svg`, or pass `spriteUrl`.
+ * A bot stores just { shape, color, mood }.
+ * Serve avatars-sprite.svg at /avatars-sprite.svg, or pass `spriteUrl`.
  */
 import type { CSSProperties } from "react";
 import {
@@ -18,26 +18,34 @@ import {
   type AvatarShape,
 } from "./avatar-types";
 
-export type { AvatarColor, AvatarMood, AvatarShape };
-export { AVATAR_COLORS, AVATAR_SHAPES, AVATAR_MOODS, AVATAR_DEFAULT } from "./avatar-types";
+export type { AvatarColor, AvatarMood, AvatarShape, BotAvatar } from "./avatar-types";
+export {
+  AVATAR_COLORS,
+  AVATAR_DEFAULT,
+  AVATAR_MOODS,
+  AVATAR_SHAPES,
+  AVATAR_SHAPE_META,
+} from "./avatar-types";
 
 export const DEFAULT_SPRITE_URL = "/avatars-sprite.svg";
+const NAVY = "#0B2239";
+const LIGHT_RIM = "rgba(244,241,234,.85)";
 
 export type AvatarProps = {
   shape: AvatarShape;
   color: AvatarColor;
   size?: number;
   mood?: AvatarMood;
-  /** Accessible name, e.g. the bot's name. Also used as a native tooltip. */
+  /** Accessible name, usually the bot's name. Falls back to "<Shape> owl, <Color>". */
   title?: string;
-  /** Override the sprite URL. Default: /avatars-sprite.svg */
+  /** Where the sprite lives. Default "/avatars-sprite.svg". */
   spriteUrl?: string;
+  /** Force the light rim on or off. Default: on only for Abyss. */
+  rim?: boolean;
   className?: string;
 };
 
-function cx(...parts: Array<string | false | undefined>): string {
-  return parts.filter(Boolean).join(" ");
-}
+const cx = (...p: Array<string | false | undefined>) => p.filter(Boolean).join(" ");
 
 export function Avatar({
   shape,
@@ -46,39 +54,38 @@ export function Avatar({
   mood = "idle",
   title,
   spriteUrl = DEFAULT_SPRITE_URL,
+  rim,
   className,
 }: AvatarProps) {
   const pal = AVATAR_COLORS[color];
-  const meta = AVATAR_SHAPE_META.find((s) => s.id === shape);
-  const shapeName = meta?.name ?? shape;
-  const label = title ?? `${shapeName}, ${pal.name}`;
+  const shapeName = AVATAR_SHAPE_META.find((s) => s.id === shape)?.name ?? shape;
+  const label = title ?? `${shapeName} owl, ${pal.name}`;
 
-  const svgStyle: CSSProperties = {
-    width: size,
-    height: size,
-    color: pal.hex,
-    // Auto-enable the eye-patch outline on Sand, Amber, and Fog.
-    ...(pal.patchOutline ? ({ ["--patch-outline"]: "1.1" } as CSSProperties) : {}),
-  };
+  // Strokes are in 64-unit space: keep the visible line about 1px at every size.
+  const stroke = Math.max(2.2, 128 / size);
+  const vars: Record<string, string | number> = {};
+  if (pal.outline) {
+    vars["--ug-rim-color"] = NAVY;
+    vars["--ug-rim"] = stroke;
+    vars["--ug-line-color"] = NAVY;
+    vars["--ug-line"] = Math.min(2.4, Math.max(0.9, 48 / size));
+  } else if (rim ?? pal.rim) {
+    vars["--ug-rim-color"] = LIGHT_RIM;
+    vars["--ug-rim"] = stroke;
+  }
+
+  const style = { width: size, height: size, color: pal.hex, ...vars } as CSSProperties;
 
   return (
     <span
-      className={cx("orc-avatar", `orc-avatar--${mood}`, className)}
+      className={cx("ug-avatar", className)}
       data-mood={mood}
       data-shape={shape}
       data-color={color}
-      style={{ width: size, height: size, color: pal.hex }}
+      style={{ width: size, height: size }}
     >
-      <svg
-        width={size}
-        height={size}
-        viewBox="0 0 64 64"
-        role="img"
-        aria-label={label}
-        style={svgStyle}
-      >
-        {title ? <title>{title}</title> : null}
-        <use href={`${spriteUrl}#orc-${shape}`} />
+      <svg width={size} height={size} viewBox="0 0 64 64" role="img" aria-label={label} style={style}>
+        <use href={`${spriteUrl}#ug-${shape}`} />
       </svg>
     </span>
   );

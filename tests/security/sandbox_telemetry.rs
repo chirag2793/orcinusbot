@@ -1,9 +1,9 @@
 use std::collections::BTreeMap;
 
 use chrono::{Duration, Utc};
-use orcinus_core::SandboxId;
-use orcinus_sandbox::protocol::TelemetrySpan;
-use orcinus_sandbox::telemetry::{TelemetryConfig, TelemetryScrubber};
+use uggla_core::SandboxId;
+use uggla_sandbox::protocol::TelemetrySpan;
+use uggla_sandbox::telemetry::{TelemetryConfig, TelemetryScrubber};
 
 fn base_span() -> TelemetrySpan {
     let now = Utc::now();

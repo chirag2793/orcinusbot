@@ -3,8 +3,8 @@
 **Input**: spec.md, plan.md, data-model.md. **Tests first** (Constitution X). **Format**: `[ID] [P] [US] description`. Depends on 001 Gate S1 exit (and its T026–T036 store layer, T037–T046 sandbox).
 
 ## Phase A — Provider layer (US4)
-- [X] T001 Tests: `orcinus-llm/tests/provider_contract.rs` against `FakeProvider` (stream, tool call, cancel, usage)
-- [X] T002 [P] `orcinus-llm`: `LlmProvider` trait, `Delta` types, `FakeProvider`
+- [X] T001 Tests: `uggla-llm/tests/provider_contract.rs` against `FakeProvider` (stream, tool call, cancel, usage)
+- [X] T002 [P] `uggla-llm`: `LlmProvider` trait, `Delta` types, `FakeProvider`
 - [X] T003 [P] Adapters: anthropic, openai, gemini, deepseek, openai_compat with recorded-fixture tests
 - [X] T004 [P] Fuzz targets for each SSE/stream parser; property test for delta normalisation
 - [X] T005 Price table (versioned file) + usage labelling (provider_reported/computed/estimated) + limits parsing
@@ -20,7 +20,7 @@
 
 ## Phase C — Agent loop & durability (US1, US2)
 - [X] T011 Tests: checkpoint replay equivalence (property), duplicate-effect detection harness
-- [X] T012 `orcinus-agent`: context builder, loop, step intent/result transactions, idempotency keys
+- [X] T012 `uggla-agent`: context builder, loop, step intent/result transactions, idempotency keys
 - [X] T013 Worker run claiming (reuse 001 claim pattern) and cancellation
 - [X] T014 `needs_attention` path for non-idempotent in-flight steps
 - [X] T015 Chaos test: kill worker at random points over 1,000 runs; assert ≥ 99% resume, 0 duplicate effects

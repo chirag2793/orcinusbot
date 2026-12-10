@@ -1,4 +1,4 @@
-# Contract: Sandbox Channel & Egress (`orcinus-sandbox`, `orcinus-guest`)
+# Contract: Sandbox Channel & Egress (`uggla-sandbox`, `uggla-guest`)
 
 ## Transport
 - VM drivers: guest connects to vsock CID 2 port 5252.

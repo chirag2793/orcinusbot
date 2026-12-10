@@ -3,15 +3,15 @@
 use std::fs;
 use std::path::PathBuf;
 
-use orcinus_core::OrgId;
-use orcinus_store::{Store, StoreError};
-use orcinus_store_pg::{PgStore, PgStoreConfig};
 use sqlx::postgres::{PgConnectOptions, PgPoolOptions, PgSslMode};
 use sqlx::{PgPool, Row};
 use std::str::FromStr;
 use testcontainers::core::{IntoContainerPort, WaitFor};
 use testcontainers::runners::AsyncRunner;
 use testcontainers::{ContainerAsync, GenericImage, ImageExt};
+use uggla_core::OrgId;
+use uggla_store::{Store, StoreError};
+use uggla_store_pg::{PgStore, PgStoreConfig};
 
 /// Compile-time mutual-exclusion guard helper mirrored in `bins/*/src/main.rs`.
 #[macro_export]
@@ -66,7 +66,7 @@ impl PgTestHarness {
             ))
             .with_env_var("POSTGRES_USER", "postgres")
             .with_env_var("POSTGRES_PASSWORD", "postgres")
-            .with_env_var("POSTGRES_DB", "orcinus")
+            .with_env_var("POSTGRES_DB", "uggla")
             .with_env_var("PG_TLS_CERT", cert_pem.clone())
             .with_env_var("PG_TLS_KEY", key_pem)
             .with_cmd(["-c", startup_script]);
@@ -75,9 +75,9 @@ impl PgTestHarness {
         let port = container.get_host_port_ipv4(5432).await.expect("pg port");
         let host = "localhost".to_string();
 
-        let admin_url = format!("postgres://postgres:postgres@{host}:{port}/orcinus");
-        let owner_url = format!("postgres://orcinus_owner:owner_test_pw@{host}:{port}/orcinus");
-        let app_url = format!("postgres://orcinus_app:app_test_pw@{host}:{port}/orcinus");
+        let admin_url = format!("postgres://postgres:postgres@{host}:{port}/uggla");
+        let owner_url = format!("postgres://uggla_owner:owner_test_pw@{host}:{port}/uggla");
+        let app_url = format!("postgres://uggla_app:app_test_pw@{host}:{port}/uggla");
 
         let ca_bytes = cert_pem.into_bytes();
         let admin_opts = PgConnectOptions::from_str(&admin_url)
@@ -110,8 +110,8 @@ impl PgTestHarness {
             .await
             .expect("run pg-bootstrap.sql");
         sqlx::raw_sql(
-            "ALTER ROLE orcinus_owner WITH LOGIN PASSWORD 'owner_test_pw';
-             ALTER ROLE orcinus_app WITH LOGIN PASSWORD 'app_test_pw';",
+            "ALTER ROLE uggla_owner WITH LOGIN PASSWORD 'owner_test_pw';
+             ALTER ROLE uggla_app WITH LOGIN PASSWORD 'app_test_pw';",
         )
         .execute(&admin_pool)
         .await
@@ -184,7 +184,7 @@ pub async fn ensure_migrated_for_security(harness: &PgTestHarness, org: OrgId) {
     harness.store.migrate().await.unwrap();
     harness
         .store
-        .ensure_org(org, orcinus_core::OrgResidency::Eu)
+        .ensure_org(org, uggla_core::OrgResidency::Eu)
         .await
         .unwrap();
 }
@@ -203,7 +203,7 @@ pub fn ensure_sandboxd_bin() -> PathBuf {
     let cargo = std::env::var("CARGO").unwrap_or_else(|_| "cargo".to_string());
     let status = std::process::Command::new(cargo)
         .current_dir(&workspace_root)
-        .args(["build", "-p", "orcinus-guest", "--bin", "sandboxd"])
+        .args(["build", "-p", "uggla-guest", "--bin", "sandboxd"])
         .status()
         .expect("build sandboxd binary");
     assert!(status.success(), "failed to build sandboxd binary");

@@ -1,5 +1,5 @@
 import { describe, expect, it, vi } from "vitest";
-import { ApiError, OrcinusApiClient, createApiClient, type FetchLike } from "../client";
+import { ApiError, UgglaApiClient, createApiClient, type FetchLike } from "../client";
 import type { SecretMetadataRecord } from "../types";
 
 interface RecordedCall {
@@ -20,7 +20,7 @@ function makeMockFetch(
   return { fetchImpl, calls };
 }
 
-describe("OrcinusApiClient", () => {
+describe("UgglaApiClient", () => {
   it("sends credentials: include and X-CSRF-Token on mutations only, never putting tokens in URLs", async () => {
     const { fetchImpl, calls } = makeMockFetch((url) => {
       if (url.endsWith("/auth/session")) {
@@ -58,7 +58,7 @@ describe("OrcinusApiClient", () => {
       return new Response(null, { status: 204 });
     });
 
-    const client = new OrcinusApiClient({ fetchImpl });
+    const client = new UgglaApiClient({ fetchImpl });
 
     // GET /auth/session -> no X-CSRF-Token, sets credentials: include
     await client.getSession();
@@ -101,7 +101,7 @@ describe("OrcinusApiClient", () => {
       });
     });
 
-    const client = new OrcinusApiClient({ fetchImpl, csrfToken: "csrf-1" });
+    const client = new UgglaApiClient({ fetchImpl, csrfToken: "csrf-1" });
 
     await expect(client.decideApproval("a1", { approve: true })).rejects.toMatchObject({
       name: "ApiError",
@@ -145,7 +145,7 @@ describe("OrcinusApiClient", () => {
       return new Response(JSON.stringify([metadata]), { status: 200 });
     });
 
-    const client = new OrcinusApiClient({ fetchImpl });
+    const client = new UgglaApiClient({ fetchImpl });
     const secrets = await client.listSecrets();
     expect(secrets).toHaveLength(1);
     expect(secrets[0]).not.toHaveProperty("value");
@@ -217,7 +217,7 @@ describe("OrcinusApiClient", () => {
     });
 
     const client = createApiClient({
-      baseUrl: "https://api.orcinus.test///",
+      baseUrl: "https://api.uggla.test///",
       fetchImpl,
       onUnauthorized,
     });
@@ -230,7 +230,7 @@ describe("OrcinusApiClient", () => {
 
     const oidc = await client.startOidc();
     expect(oidc.state).toBe("st-1");
-    expect(calls[0]?.url).toBe("https://api.orcinus.test/auth/oidc/start");
+    expect(calls[0]?.url).toBe("https://api.uggla.test/auth/oidc/start");
 
     const session = await client.localLogin({ token: "install-tok" });
     expect(session.authenticated).toBe(true);
@@ -261,7 +261,7 @@ describe("OrcinusApiClient", () => {
     expect(onUnauthorized).toHaveBeenCalledTimes(1);
 
     // External getCsrfToken takes precedence when non-empty
-    const extClient = new OrcinusApiClient({
+    const extClient = new UgglaApiClient({
       fetchImpl,
       csrfToken: "fallback",
       getCsrfToken: () => "external-csrf",
@@ -295,7 +295,7 @@ describe("OrcinusApiClient", () => {
       } as unknown as Response);
     };
 
-    const client = new OrcinusApiClient({ fetchImpl });
+    const client = new UgglaApiClient({ fetchImpl });
 
     await expect(client.getHealth()).rejects.toMatchObject({
       status: 0,
@@ -345,7 +345,7 @@ describe("OrcinusApiClient", () => {
       return new Response(JSON.stringify({ ok: true }), { status: 200 });
     });
 
-    const client = new OrcinusApiClient({ fetchImpl, csrfToken: "csrf-all" });
+    const client = new UgglaApiClient({ fetchImpl, csrfToken: "csrf-all" });
 
     // Bots & Sessions
     await client.getBot("bot 1");

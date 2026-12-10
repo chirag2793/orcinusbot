@@ -1,4 +1,4 @@
-package orcinus.rds
+package uggla.rds
 
 import rego.v1
 

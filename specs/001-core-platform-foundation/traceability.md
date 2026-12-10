@@ -17,11 +17,11 @@ Source of truth for T069 / `scripts/check-traceability.sh`: every FR and SC row 
 | FR-009 | RDS encrypted, PITR, RPO/RTO capability | T017, T064, T065 | `policy/rds.rego`, terratest |
 | FR-010 | Object-locked buckets | T016, T064, T065 | `policy/s3_worm.rego`, terratest |
 | FR-011 | JIT operator access | T018, T065 | terratest `jit_session` |
-| FR-012 | Policy lock switches | T022, T025 | `orcinus-core/tests/policy_lock.rs` |
-| FR-013 | Provider metadata types | T022, T024 | `orcinus-core/tests/residency_matrix.rs` |
+| FR-012 | Policy lock switches | T022, T025 | `uggla-core/tests/policy_lock.rs` |
+| FR-013 | Provider metadata types | T022, T024 | `uggla-core/tests/residency_matrix.rs` |
 | FR-014 | Fail-closed residency decision | T022, T024, T054 | `residency_matrix.rs`, proptest, fuzz target |
 | FR-015 | Deterministic, side-effect free | T024 | `cargo tree` no-I/O check, proptest |
-| FR-016 | Repository contract + shared suite | T026, T033, T055 | `orcinus-store/src/contract/`, `tests/contract/*.rs` |
+| FR-016 | Repository contract + shared suite | T026, T033, T055 | `uggla-store/src/contract/`, `tests/contract/*.rs` |
 | FR-017 | Schema tables | T028, T029, T056 | `tests/contract/migrations.rs` |
 | FR-018 | Zero-PII keyed audit | T030, T052, T067 | `audit_props.rs`, `log_leaks.rs` |
 | FR-019 | Verifiable chain | T030, T035, T052, T058 | `audit_props.rs`, `audit_concurrency.rs` |
@@ -30,7 +30,7 @@ Source of truth for T069 / `scripts/check-traceability.sh`: every FR and SC row 
 | FR-022 | SQLCipher + Argon2id + keychain | T032, T034, T059, T062 | `store_security.rs`, failure-injection suite |
 | FR-023 | Local single org, no KMS | T032 | contract suite (sqlite) |
 | FR-024 | Forward-only migrations | T027, T056 | `tests/contract/migrations.rs` |
-| FR-025 | Driver trait + protocol | T038, T039 | `orcinus-sandbox/tests/protocol.rs` |
+| FR-025 | Driver trait + protocol | T038, T039 | `uggla-sandbox/tests/protocol.rs` |
 | FR-026 | Outbound-only channel | T037, T040, T044 | `tests/security/sandbox_listeners.rs` |
 | FR-027 | Egress proxy deny + DNS log | T037, T041, T053 | `sandbox_egress.rs`, `egress_props.rs` |
 | FR-028 | No keys in guest | T037, T046, T067 | `sandbox_no_keys.rs` |

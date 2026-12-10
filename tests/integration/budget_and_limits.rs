@@ -3,25 +3,25 @@ use std::sync::Arc;
 use std::time::Duration;
 
 use chrono::Utc;
-use orcinus_agent::{
-    ApiState, AuthPrincipal, GovernanceHandles, StaticTokenVerifier, ToolExecutor, ToolOutput,
-    WsHub, build_governed_api_router,
-};
-use orcinus_core::{Edition, OrgResidency, ProviderZdrMetadata, Region, SubjectId, ZdrStatus};
-use orcinus_llm::budget::{BudgetService, OnCapAction, ReserveOutcome};
-use orcinus_llm::fallback::{FallbackEntry, FallbackPlan, stream_with_approved_fallback};
-use orcinus_llm::residency::ProviderCallContext;
-use orcinus_llm::{
-    ChatMessage, CompletionRequest, Delta, FakeProvider, FakeResponse, FinishReason, LlmError,
-    LlmProvider, PriceTable, ProviderKind, Role, TokenUsage, ToolCall, ToolDefinition,
-};
-use orcinus_store::Store;
-use orcinus_store_sqlite::{SqliteKeySource, SqliteStore, SqliteStoreConfig};
 use reqwest::StatusCode;
 use tempfile::tempdir;
 use tokio::net::TcpListener;
 use tokio::sync::Mutex;
 use tokio_util::sync::CancellationToken;
+use uggla_agent::{
+    ApiState, AuthPrincipal, GovernanceHandles, StaticTokenVerifier, ToolExecutor, ToolOutput,
+    WsHub, build_governed_api_router,
+};
+use uggla_core::{Edition, OrgResidency, ProviderZdrMetadata, Region, SubjectId, ZdrStatus};
+use uggla_llm::budget::{BudgetService, OnCapAction, ReserveOutcome};
+use uggla_llm::fallback::{FallbackEntry, FallbackPlan, stream_with_approved_fallback};
+use uggla_llm::residency::ProviderCallContext;
+use uggla_llm::{
+    ChatMessage, CompletionRequest, Delta, FakeProvider, FakeResponse, FinishReason, LlmError,
+    LlmProvider, PriceTable, ProviderKind, Role, TokenUsage, ToolCall, ToolDefinition,
+};
+use uggla_store::Store;
+use uggla_store_sqlite::{SqliteKeySource, SqliteStore, SqliteStoreConfig};
 use uuid::Uuid;
 use zeroize::Zeroizing;
 
@@ -47,13 +47,13 @@ async fn budget_on_cap_stop_ask_degrade_and_user_approved_fallback_chain() {
     let bot_id = Uuid::new_v4();
     scope
         .bots()
-        .upsert(orcinus_store::BotRecord {
+        .upsert(uggla_store::BotRecord {
             id: bot_id,
             org_id,
             name: "bud-bot".into(),
             owner_subject: sub,
             config: serde_json::json!({}),
-            state: orcinus_store::BotState::Active,
+            state: uggla_store::BotState::Active,
             created_at: now,
             updated_at: now,
         })
@@ -62,7 +62,7 @@ async fn budget_on_cap_stop_ask_degrade_and_user_approved_fallback_chain() {
     let sess_id = Uuid::new_v4();
     scope
         .sessions()
-        .create(orcinus_store::SessionRecord {
+        .create(uggla_store::SessionRecord {
             id: sess_id,
             org_id,
             bot_id,
@@ -75,12 +75,12 @@ async fn budget_on_cap_stop_ask_degrade_and_user_approved_fallback_chain() {
     let run_id = Uuid::new_v4();
     scope
         .runs()
-        .create(orcinus_store::RunRecord {
+        .create(uggla_store::RunRecord {
             id: run_id,
             org_id,
             session_id: sess_id,
             bot_id,
-            state: orcinus_store::RunState::Running,
+            state: uggla_store::RunState::Running,
             claimed_by: None,
             claim_expires_at: None,
             tainted: false,
@@ -94,7 +94,7 @@ async fn budget_on_cap_stop_ask_degrade_and_user_approved_fallback_chain() {
     let budget_id = Uuid::new_v4();
     scope
         .budgets()
-        .upsert(orcinus_store::BudgetRecord {
+        .upsert(uggla_store::BudgetRecord {
             id: budget_id,
             org_id,
             scope: "org".into(),
@@ -226,7 +226,7 @@ impl ToolExecutor for NoopTools {
         &self,
         _c: &ToolCall,
         _k: &str,
-    ) -> Result<ToolOutput, orcinus_agent::AgentError> {
+    ) -> Result<ToolOutput, uggla_agent::AgentError> {
         unreachable!()
     }
 }
@@ -279,7 +279,7 @@ async fn rest_budgets_and_usage_limits_api_exposes_labelled_figures() {
         axum::serve(listener, app).await.unwrap();
     });
 
-    let client = orcinus_llm::adapters::tls13_http_client().unwrap();
+    let client = uggla_llm::adapters::tls13_http_client().unwrap();
     let base = format!("http://{addr}");
 
     let create_resp = client

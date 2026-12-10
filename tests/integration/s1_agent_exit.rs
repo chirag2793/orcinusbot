@@ -8,32 +8,32 @@ use axum::Router;
 use axum::response::sse::{Event, KeepAlive, Sse};
 use axum::routing::post;
 use futures_util::{SinkExt, StreamExt, stream};
-use orcinus_agent::{
-    AgentError, ApiState, AuthPrincipal, StaticTokenVerifier, ToolExecutor, ToolOutput, WsHub,
-    build_api_router,
-};
-use orcinus_core::{
-    Edition, OrgResidency, ProviderZdrMetadata, Region, SandboxId, SubjectId, ZdrStatus,
-};
-use orcinus_guest::{GuestConfig, serve_channel};
-use orcinus_llm::adapters::AdapterConfig;
-use orcinus_llm::adapters::openai_compat::OpenAiCompatAdapter;
-use orcinus_llm::{
-    Delta, FakeProvider, FakeResponse, FinishReason, PriceTable, ProviderKind, TokenUsage,
-    ToolCall, ToolDefinition,
-};
-use orcinus_sandbox::cdp::CdpActionKind;
-use orcinus_sandbox::protocol::{
-    Frame, Message, PROTO_VERSION, read_frame, verify_hello_mac, write_frame,
-};
-use orcinus_store::{BotRecord, RunRecord, RunState, SessionRecord, Store};
-use orcinus_store_sqlite::{SqliteKeySource, SqliteStore, SqliteStoreConfig};
 use reqwest::Client;
 use serde_json::json;
 use tokio::net::TcpListener;
 use tokio::sync::Mutex;
 use tokio_tungstenite::tungstenite::Message as WsMsg;
 use tokio_tungstenite::tungstenite::client::IntoClientRequest;
+use uggla_agent::{
+    AgentError, ApiState, AuthPrincipal, StaticTokenVerifier, ToolExecutor, ToolOutput, WsHub,
+    build_api_router,
+};
+use uggla_core::{
+    Edition, OrgResidency, ProviderZdrMetadata, Region, SandboxId, SubjectId, ZdrStatus,
+};
+use uggla_guest::{GuestConfig, serve_channel};
+use uggla_llm::adapters::AdapterConfig;
+use uggla_llm::adapters::openai_compat::OpenAiCompatAdapter;
+use uggla_llm::{
+    Delta, FakeProvider, FakeResponse, FinishReason, PriceTable, ProviderKind, TokenUsage,
+    ToolCall, ToolDefinition,
+};
+use uggla_sandbox::cdp::CdpActionKind;
+use uggla_sandbox::protocol::{
+    Frame, Message, PROTO_VERSION, read_frame, verify_hello_mac, write_frame,
+};
+use uggla_store::{BotRecord, RunRecord, RunState, SessionRecord, Store};
+use uggla_store_sqlite::{SqliteKeySource, SqliteStore, SqliteStoreConfig};
 use zeroize::Zeroizing;
 
 struct GuestCdpToolExecutor {
@@ -194,7 +194,7 @@ async fn s1_exit_hosted_fake_meets_end_to_end_summary_and_sc005_p95_latency() {
         .unwrap(),
     );
     store.migrate().await.unwrap();
-    let org_id = orcinus_core::LOCAL_ORG_ID;
+    let org_id = uggla_core::LOCAL_ORG_ID;
     store.ensure_org(org_id, OrgResidency::Eu).await.unwrap();
 
     let provider = Arc::new(FakeProvider::new(Some(ProviderZdrMetadata {
@@ -221,7 +221,7 @@ async fn s1_exit_hosted_fake_meets_end_to_end_summary_and_sc005_p95_latency() {
         default_provider_kind: ProviderKind::Fake,
         price_table: PriceTable::embedded_v1(),
         auth: Arc::new(verifier),
-        allowed_origins: vec!["https://app.orcinus.local".into()],
+        allowed_origins: vec!["https://app.uggla.local".into()],
         ws_hub: Arc::new(WsHub::new(256)),
         run_cancels: Arc::new(Mutex::new(HashMap::new())),
     });
@@ -258,7 +258,7 @@ async fn s1_exit_hosted_fake_meets_end_to_end_summary_and_sc005_p95_latency() {
     let mut ws_req = format!("ws://{addr}/v1/ws").into_client_request().unwrap();
     ws_req
         .headers_mut()
-        .insert("Origin", "https://app.orcinus.local".parse().unwrap());
+        .insert("Origin", "https://app.uggla.local".parse().unwrap());
     ws_req
         .headers_mut()
         .insert("Authorization", format!("Bearer {token}").parse().unwrap());
@@ -309,7 +309,7 @@ async fn s1_exit_hosted_fake_meets_end_to_end_summary_and_sc005_p95_latency() {
         })
         .await;
 
-    let msg_resp: orcinus_agent::api::PostMessageResp = client
+    let msg_resp: uggla_agent::api::PostMessageResp = client
         .post(format!("http://{addr}/v1/sessions/{}/messages", sess.id))
         .bearer_auth(&token)
         .json(&json!({"content":"Open example.org and summarise","model":"fake-model"}))
@@ -432,7 +432,7 @@ async fn s1_exit_local_openai_compatible_mock_server_runs_tool_and_summary() {
         .unwrap(),
     );
     store.migrate().await.unwrap();
-    let org_id = orcinus_core::LOCAL_ORG_ID;
+    let org_id = uggla_core::LOCAL_ORG_ID;
     store.ensure_org(org_id, OrgResidency::Eu).await.unwrap();
 
     // Start local OpenAI-compatible HTTP SSE server (representing Ollama/llama.cpp wire protocol)
@@ -542,7 +542,7 @@ async fn s1_exit_local_openai_compatible_mock_server_runs_tool_and_summary() {
         .json()
         .await
         .unwrap();
-    let msg_resp: orcinus_agent::api::PostMessageResp = client
+    let msg_resp: uggla_agent::api::PostMessageResp = client
         .post(format!("http://{addr}/v1/sessions/{}/messages", sess.id))
         .bearer_auth(&token)
         .json(&json!({"content":"Summarise local page","model":"qwen2.5-7b-instruct"}))
@@ -576,7 +576,7 @@ async fn s1_exit_local_openai_compatible_mock_server_runs_tool_and_summary() {
         "local OpenAI-compat S1 exit run did not complete"
     );
 
-    let msgs: Vec<orcinus_agent::api::MessageView> = client
+    let msgs: Vec<uggla_agent::api::MessageView> = client
         .get(format!(
             "http://{addr}/v1/sessions/{}/messages?after_seq=0&limit=10",
             sess.id

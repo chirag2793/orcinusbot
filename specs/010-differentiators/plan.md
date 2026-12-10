@@ -14,11 +14,11 @@ I–X Pass. II: hired-bot output is untrusted/tainted; III: dry-run enforced at 
 
 ## Project Structure
 ```text
-crates/orcinus-snapshot/   # overlay.rs, checkpoint.rs, rewind.rs, capability.rs (per driver)
-crates/orcinus-dryrun/     # intent.rs, capture.rs (tool layer + proxy hooks), promote.rs
-crates/orcinus-receipts/   # + anchor.rs (optional, async)
-crates/orcinus-hire/       # contract.rs, mailbox.rs, policy_intersect.rs, limits.rs
-crates/orcinus-trust/      # score.rs, ceiling.rs (const), suggest.rs
+crates/uggla-snapshot/   # overlay.rs, checkpoint.rs, rewind.rs, capability.rs (per driver)
+crates/uggla-dryrun/     # intent.rs, capture.rs (tool layer + proxy hooks), promote.rs
+crates/uggla-receipts/   # + anchor.rs (optional, async)
+crates/uggla-hire/       # contract.rs, mailbox.rs, policy_intersect.rs, limits.rs
+crates/uggla-trust/      # score.rs, ceiling.rs (const), suggest.rs
 ```
 
 ## 3. Research Decisions
@@ -34,7 +34,7 @@ crates/orcinus-trust/      # score.rs, ceiling.rs (const), suggest.rs
 `Checkpoint{create(sandbox)->Id, restore(id)}`; `RunMode::{Live, DryRun}`; `Intent{tool, args_hash, target, class}`; `HireRequest{contract}`/`HireResult{deliverable, tainted:true}`; `TrustSuggestion{rule_draft, evidence}`; REST `/v1/checkpoints`, `/v1/runs/{id}/dryrun`, `/v1/contracts`, `/v1/mailbox`, `/v1/trust/suggestions`.
 
 ## 5. Quickstart
-`cargo test -p orcinus-snapshot -p orcinus-dryrun`; run dry-run demo: `orcinus run --dry-run routine.yaml` then `orcinus intents list`; rewind demo against the Linux container driver.
+`cargo test -p uggla-snapshot -p uggla-dryrun`; run dry-run demo: `uggla run --dry-run routine.yaml` then `uggla intents list`; rewind demo against the Linux container driver.
 
 ## 6. Test Strategy (delta)
 Byte-identical rewind tests; dry-run no-leak suite (proxy capture shows zero non-read egress); 10,000 generated contracts to check privilege bounds (property: effective ⊆ each input); recursion/fan-out limit tests; trust ceiling property test (no ineligible class ever suggested or written).

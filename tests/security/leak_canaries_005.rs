@@ -5,20 +5,6 @@ use axum::Router;
 use axum::http::StatusCode;
 use axum::routing::post;
 use chrono::Utc;
-use orcinus_core::{Edition, EnterprisePolicyLock, OrgId, OrgResidency, SubjectId};
-use orcinus_mcp::manifest::{
-    AuthKind, ConnectorManifest, ConnectorMetadata, ManifestAuth, ManifestEgress,
-    ManifestPermissions, ManifestTool, ManifestTransport, SignedManifestEnvelope, TransportKind,
-};
-use orcinus_mcp::marketplace::install_connector;
-use orcinus_mcp::{
-    ByoOAuthConfig, ConnectorContext, ConnectorEgressGuard, OAuthCallback, OAuthPendingAuth,
-    OAuthTokenBundle, load_oauth_tokens, publish_listing, refresh_oauth_token, store_oauth_tokens,
-    verify_oauth_callback,
-};
-use orcinus_store::{ConnectorVisibility, Store};
-use orcinus_store_sqlite::{SqliteKeySource, SqliteStore, SqliteStoreConfig};
-use orcinus_vault::{DekScope, LocalKeySource, LocalKeychainBackend, SecretBytes, VaultService};
 use serde_json::json;
 use sqlx::Row;
 use tempfile::tempdir;
@@ -26,6 +12,20 @@ use tokio::net::TcpListener;
 use tracing::Subscriber;
 use tracing_subscriber::Layer;
 use tracing_subscriber::layer::{Context, SubscriberExt};
+use uggla_core::{Edition, EnterprisePolicyLock, OrgId, OrgResidency, SubjectId};
+use uggla_mcp::manifest::{
+    AuthKind, ConnectorManifest, ConnectorMetadata, ManifestAuth, ManifestEgress,
+    ManifestPermissions, ManifestTool, ManifestTransport, SignedManifestEnvelope, TransportKind,
+};
+use uggla_mcp::marketplace::install_connector;
+use uggla_mcp::{
+    ByoOAuthConfig, ConnectorContext, ConnectorEgressGuard, OAuthCallback, OAuthPendingAuth,
+    OAuthTokenBundle, load_oauth_tokens, publish_listing, refresh_oauth_token, store_oauth_tokens,
+    verify_oauth_callback,
+};
+use uggla_store::{ConnectorVisibility, Store};
+use uggla_store_sqlite::{SqliteKeySource, SqliteStore, SqliteStoreConfig};
+use uggla_vault::{DekScope, LocalKeySource, LocalKeychainBackend, SecretBytes, VaultService};
 use uuid::Uuid;
 use zeroize::Zeroizing;
 
@@ -81,7 +81,7 @@ async fn leak_canaries_005_oauth_tokens_and_client_secrets_absent_from_debug_db_
     observed_surfaces.push(format!("{ctx:?}"));
 
     let pending = OAuthPendingAuth::new(
-        "https://app.orcinus.dev/oauth/callback",
+        "https://app.uggla.dev/oauth/callback",
         vec!["read".into()],
         now,
     )
@@ -136,7 +136,7 @@ async fn leak_canaries_005_oauth_tokens_and_client_secrets_absent_from_debug_db_
     let byo = ByoOAuthConfig {
         client_id: "byo-client-123".into(),
         client_secret_id: Some(client_secret_meta.id),
-        redirect_uri: "https://app.orcinus.dev/oauth/callback".into(),
+        redirect_uri: "https://app.uggla.dev/oauth/callback".into(),
     };
     observed_surfaces.push(format!("{byo:?}"));
     observed_surfaces.push(serde_json::to_string(&byo).unwrap());
@@ -162,7 +162,7 @@ async fn leak_canaries_005_oauth_tokens_and_client_secrets_absent_from_debug_db_
         connector: ConnectorMetadata {
             id: "canary-conn".into(),
             name: "Canary Conn".into(),
-            publisher: "Orcinus".into(),
+            publisher: "Uggla".into(),
             version: "1.0.0".into(),
             category: "wave1".into(),
             visibility: ConnectorVisibility::Public,

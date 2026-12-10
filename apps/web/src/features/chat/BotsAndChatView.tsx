@@ -1,6 +1,15 @@
 import * as React from "react";
 import { ModelKeyNudge } from "../settings/ModelKeyNudge";
-import { ArrowDown, ArrowUp, ChevronDown, Monitor, Plus, Settings2, Square } from "lucide-react";
+import {
+  ArrowDown,
+  ArrowUp,
+  ChevronDown,
+  History,
+  Monitor,
+  Plus,
+  Settings2,
+  Square,
+} from "lucide-react";
 import { FormattedMessage, useIntl } from "react-intl";
 import { ApiError } from "../../api/client";
 import { ActivityTimeline } from "../tasks/ActivityTimeline";
@@ -14,19 +23,23 @@ import {
   type ToolCallEntry,
 } from "../../api/eventReducer";
 import type { ActivityStep, MessageView, RunActivity } from "../../api/types";
+import { BrandMark } from "../../components/BrandMark";
+import { Constellation, useFitSize } from "../../components/Constellation";
 import { SafeMarkdown } from "../../components/SafeMarkdown";
 import { Badge, Banner, Button } from "../../components/ui";
 import { formatExplicitTimestamp } from "../../i18n";
 import { deliverVoiceTranscript, getPlatformCapabilities } from "../../platform";
-import { useOrcinusApp } from "../../state/sessionStore";
+import { useUgglaApp } from "../../state/sessionStore";
 import { APPROVER_ROLES } from "../approvals/usePendingApprovals";
 import type { AvatarMood } from "../../avatars/avatar-types";
 import { BotAvatar } from "./BotAvatar";
+import { ConversationPanel } from "./ConversationPanel";
 import { InlineApprovals } from "./InlineApprovals";
 import { BlockedSites } from "../liveview/BlockedSites";
 import { LocalBrowserControl } from "../liveview/LocalBrowserControl";
 import { reportBusy } from "../../state/busyBots";
 import { LiveStep } from "./LiveStep";
+import { PeekOwl } from "./PeekOwl";
 import { useWorkspace } from "./workspace";
 
 /** Timeline items drawn at once; "show earlier" reveals this many more. */
@@ -421,7 +434,7 @@ const TimelineRunRow = React.memo(function TimelineRunRow({
 
 export function BotsAndChatView(): React.ReactElement {
   const intl = useIntl();
-  const { api, ws, wsState: appWsState, timeZone, hasRole } = useOrcinusApp();
+  const { api, ws, wsState: appWsState, timeZone, hasRole } = useUgglaApp();
   const {
     selectedBot,
     selectedSession,
@@ -434,7 +447,10 @@ export function BotsAndChatView(): React.ReactElement {
     modelOf,
     sessions,
     selectSession,
+    adoptSession,
+    bots,
   } = useWorkspace();
+  const [showConversation, setShowConversation] = React.useState(false);
   const selectedSessionId = selectedSession?.id ?? null;
   const openTaskSession = React.useCallback(
     (id: string): boolean => {
@@ -870,6 +886,23 @@ export function BotsAndChatView(): React.ReactElement {
   };
 
   const empty = totalCount === 0;
+  // The welcome ring grows with the window (200px to 520px) and leaves room for the message box.
+  const ringSize = useFitSize(200, 520);
+  // Ideas for a first message; a click puts one in the message box to edit, never sends it.
+  const starters = [
+    intl.formatMessage({
+      id: "chat.starterResearch",
+      defaultMessage: "Research a topic and give me a one-page summary",
+    }),
+    intl.formatMessage({
+      id: "chat.starterPlan",
+      defaultMessage: "Plan my week from the notes in my workspace",
+    }),
+    intl.formatMessage({
+      id: "chat.starterDraft",
+      defaultMessage: "Draft an email, and show it to me before sending",
+    }),
+  ];
   const botName = selectedBot?.name ?? "";
 
   return (
@@ -889,6 +922,21 @@ export function BotsAndChatView(): React.ReactElement {
             <div />
           )}
           <div className="chat-head__actions">
+            {selectedBot && selectedSession ? (
+              <button
+                type="button"
+                className="icon-button"
+                aria-label={intl.formatMessage({
+                  id: "conversation.open",
+                  defaultMessage: "Conversation summary, notes and history",
+                })}
+                onClick={() => {
+                  setShowConversation(true);
+                }}
+              >
+                <History size={18} aria-hidden="true" />
+              </button>
+            ) : null}
             {selectedBot ? (
               <button
                 type="button"
@@ -923,6 +971,18 @@ export function BotsAndChatView(): React.ReactElement {
             ) : null}
           </div>
         </header>
+        {showConversation && selectedBot && selectedSession ? (
+          <ConversationPanel
+            session={selectedSession}
+            bot={selectedBot}
+            bots={bots}
+            onClose={() => {
+              setShowConversation(false);
+            }}
+            onOpenNew={adoptSession}
+            onOpenFound={openTaskSession}
+          />
+        ) : null}
 
         {wsState === "reconnecting" ? (
           <Banner variant="warning" role="status">
@@ -945,11 +1005,21 @@ export function BotsAndChatView(): React.ReactElement {
 
         {empty ? (
           <div className="chat-hero">
-            {selectedBot ? (
-              <span className="chat-hero__avatar">
-                <BotAvatar name={botName} config={selectedBot.config} size={72} />
-              </span>
-            ) : null}
+            <Constellation size={ringSize} points={140} className="chat-hero__ring">
+              {selectedBot ? (
+                <span className="chat-hero__avatar">
+                  <BotAvatar
+                    name={botName}
+                    config={selectedBot.config}
+                    size={Math.round(ringSize * 0.3)}
+                  />
+                </span>
+              ) : (
+                <span className="chat-hero__avatar">
+                  <BrandMark size={Math.round(ringSize * 0.26)} />
+                </span>
+              )}
+            </Constellation>
             <h1>
               {selectedBot ? (
                 <FormattedMessage
@@ -967,6 +1037,23 @@ export function BotsAndChatView(): React.ReactElement {
                 defaultMessage="Ask a question, hand over a task, or mention another bot with @."
               />
             </p>
+            {selectedBot ? (
+              <div className="chat-hero__starters">
+                {starters.map((starter) => (
+                  <button
+                    key={starter}
+                    type="button"
+                    className="chat-hero__starter"
+                    onClick={() => {
+                      setDraft(starter);
+                      composerRef.current?.focus();
+                    }}
+                  >
+                    {starter}
+                  </button>
+                ))}
+              </div>
+            ) : null}
           </div>
         ) : (
           <div
@@ -1120,11 +1207,7 @@ export function BotsAndChatView(): React.ReactElement {
           ) : null}
 
           <form className="composer" onSubmit={(e) => void handleSendMessage(e)}>
-            {selectedBot ? (
-              <span className="composer__peek" data-visible={draft.length > 0}>
-                <BotAvatar name={botName} config={selectedBot.config} size={36} />
-              </span>
-            ) : null}
+            {selectedBot ? <PeekOwl draft={draft} /> : null}
             <textarea
               ref={composerRef}
               rows={2}

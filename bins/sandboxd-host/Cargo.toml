@@ -15,8 +15,8 @@ edition-local = []
 
 [dependencies]
 hex.workspace = true
-orcinus-core.workspace = true
-orcinus-sandbox.workspace = true
+uggla-core.workspace = true
+uggla-sandbox.workspace = true
 tokio.workspace = true
 tracing.workspace = true
 tracing-subscriber.workspace = true

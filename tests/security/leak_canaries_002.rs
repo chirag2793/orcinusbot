@@ -2,21 +2,21 @@ use std::collections::HashMap;
 use std::fmt;
 use std::sync::{Arc, Mutex};
 
-use orcinus_agent::{
-    ApiState, AuthPrincipal, StaticTokenVerifier, WsHub, build_api_router, redact_tool_args,
-};
-use orcinus_core::{Edition, OrgResidency, SandboxId, SubjectId};
-use orcinus_guest::GuestConfig;
-use orcinus_llm::adapters::AdapterConfig;
-use orcinus_llm::{FakeProvider, PriceTable, ProviderKind};
-use orcinus_sandbox::derived_creds::DerivedCredentialAuthority;
-use orcinus_store::Store;
-use orcinus_store_sqlite::{SqliteKeySource, SqliteStore, SqliteStoreConfig};
 use reqwest::Client;
 use secrecy::SecretString;
 use tracing::Subscriber;
 use tracing_subscriber::Layer;
 use tracing_subscriber::layer::{Context, SubscriberExt};
+use uggla_agent::{
+    ApiState, AuthPrincipal, StaticTokenVerifier, WsHub, build_api_router, redact_tool_args,
+};
+use uggla_core::{Edition, OrgResidency, SandboxId, SubjectId};
+use uggla_guest::GuestConfig;
+use uggla_llm::adapters::AdapterConfig;
+use uggla_llm::{FakeProvider, PriceTable, ProviderKind};
+use uggla_sandbox::derived_creds::DerivedCredentialAuthority;
+use uggla_store::Store;
+use uggla_store_sqlite::{SqliteKeySource, SqliteStore, SqliteStoreConfig};
 use uuid::Uuid;
 use zeroize::Zeroizing;
 
@@ -80,7 +80,7 @@ async fn leak_canaries_002_never_surface_in_debug_logs_errors_or_ws_events() {
         .unwrap(),
     );
     store.migrate().await.unwrap();
-    let org_id = orcinus_core::LOCAL_ORG_ID;
+    let org_id = uggla_core::LOCAL_ORG_ID;
     store.ensure_org(org_id, OrgResidency::Eu).await.unwrap();
     let scope = store.scope(org_id).await.unwrap();
     let conn_rec = scope
@@ -131,7 +131,7 @@ async fn leak_canaries_002_never_surface_in_debug_logs_errors_or_ws_events() {
         default_provider_kind: ProviderKind::Fake,
         price_table: PriceTable::embedded_v1(),
         auth: Arc::new(verifier),
-        allowed_origins: vec!["https://app.orcinus.local".into()],
+        allowed_origins: vec!["https://app.uggla.local".into()],
         ws_hub: Arc::new(WsHub::new(32)),
         run_cancels: Arc::new(tokio::sync::Mutex::new(HashMap::new())),
     });
@@ -161,8 +161,8 @@ async fn leak_canaries_002_never_surface_in_debug_logs_errors_or_ws_events() {
 struct NoopTools;
 
 #[async_trait::async_trait]
-impl orcinus_agent::ToolExecutor for NoopTools {
-    fn definitions(&self) -> Vec<orcinus_llm::ToolDefinition> {
+impl uggla_agent::ToolExecutor for NoopTools {
+    fn definitions(&self) -> Vec<uggla_llm::ToolDefinition> {
         Vec::new()
     }
 
@@ -172,10 +172,10 @@ impl orcinus_agent::ToolExecutor for NoopTools {
 
     async fn execute(
         &self,
-        _call: &orcinus_llm::ToolCall,
+        _call: &uggla_llm::ToolCall,
         _key: &str,
-    ) -> Result<orcinus_agent::ToolOutput, orcinus_agent::AgentError> {
-        Ok(orcinus_agent::ToolOutput {
+    ) -> Result<uggla_agent::ToolOutput, uggla_agent::AgentError> {
+        Ok(uggla_agent::ToolOutput {
             summary: "ok".into(),
             raw_json: serde_json::json!({}),
             idempotent: true,

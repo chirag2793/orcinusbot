@@ -4,16 +4,16 @@ use std::time::Duration;
 
 use async_trait::async_trait;
 use chrono::Utc;
-use orcinus_agent::{RunConfig, ToolExecutor, ToolOutput, execute_or_resume_run};
-use orcinus_core::{OrgResidency, ProviderZdrMetadata, Region, SubjectId, ZdrStatus};
-use orcinus_llm::{
+use tokio::sync::Mutex;
+use tokio_util::sync::CancellationToken;
+use uggla_agent::{RunConfig, ToolExecutor, ToolOutput, execute_or_resume_run};
+use uggla_core::{OrgResidency, ProviderZdrMetadata, Region, SubjectId, ZdrStatus};
+use uggla_llm::{
     Delta, FakeProvider, FakeResponse, FinishReason, PriceTable, ProviderCallContext, ToolCall,
     ToolDefinition,
 };
-use orcinus_store::{BotRecord, BotState, MessageRole, RunRecord, RunState, SessionRecord, Store};
-use orcinus_store_sqlite::{SqliteKeySource, SqliteStore, SqliteStoreConfig};
-use tokio::sync::Mutex;
-use tokio_util::sync::CancellationToken;
+use uggla_store::{BotRecord, BotState, MessageRole, RunRecord, RunState, SessionRecord, Store};
+use uggla_store_sqlite::{SqliteKeySource, SqliteStore, SqliteStoreConfig};
 use uuid::Uuid;
 use zeroize::Zeroizing;
 
@@ -56,7 +56,7 @@ impl ToolExecutor for ChaosToolExecutor {
         &self,
         call: &ToolCall,
         idempotency_key: &str,
-    ) -> Result<ToolOutput, orcinus_agent::AgentError> {
+    ) -> Result<ToolOutput, uggla_agent::AgentError> {
         if call.name == "web_open" {
             self.ledger
                 .idem_seen
@@ -91,7 +91,7 @@ impl ToolExecutor for ChaosToolExecutor {
 
 #[tokio::test]
 async fn chaos_worker_kill_over_1000_runs_zero_duplicate_side_effects_and_high_resume() {
-    let total_runs: usize = std::env::var("ORCINUS_CHAOS_RUNS")
+    let total_runs: usize = std::env::var("UGGLA_CHAOS_RUNS")
         .ok()
         .and_then(|s| s.parse().ok())
         .unwrap_or(1_000);
@@ -138,7 +138,7 @@ async fn run_chaos_shard(start: usize, end: usize) -> usize {
         .execute(store.pool())
         .await
         .unwrap();
-    let org = orcinus_core::LOCAL_ORG_ID;
+    let org = uggla_core::LOCAL_ORG_ID;
     store.ensure_org(org, OrgResidency::Other).await.unwrap();
     let scope = store.scope(org).await.unwrap();
     let now = Utc::now();
@@ -260,7 +260,7 @@ async fn run_chaos_shard(start: usize, end: usize) -> usize {
         // Kill worker mid-run on ~1/3 via cancellation and simulate pre-result crash on ~1/5
         if i % 5 == 1 {
             // Simulate Worker A crashing after committing step 1 LLM + step 2 idempotent tool intent
-            let step1_res = orcinus_agent::StepResult {
+            let step1_res = uggla_agent::StepResult {
                 assistant_text: String::new(),
                 tool_calls: vec![ToolCall {
                     id: "tc1".into(),
@@ -270,14 +270,14 @@ async fn run_chaos_shard(start: usize, end: usize) -> usize {
                 tool_output: None,
                 tainted: false,
             };
-            let step1_intent = orcinus_agent::StepIntent {
-                kind: orcinus_agent::StepKind::LlmCall,
+            let step1_intent = uggla_agent::StepIntent {
+                kind: uggla_agent::StepKind::LlmCall,
                 model: "fake-model".into(),
                 tool_call: None,
             };
             scope
                 .steps()
-                .record_intent(orcinus_store::RunStepRecord {
+                .record_intent(uggla_store::RunStepRecord {
                     run_id,
                     org_id: org,
                     step_no: 1,
@@ -298,8 +298,8 @@ async fn run_chaos_shard(start: usize, end: usize) -> usize {
                 .await
                 .unwrap();
 
-            let step2_intent = orcinus_agent::StepIntent {
-                kind: orcinus_agent::StepKind::ToolCall,
+            let step2_intent = uggla_agent::StepIntent {
+                kind: uggla_agent::StepKind::ToolCall,
                 model: "fake-model".into(),
                 tool_call: Some(ToolCall {
                     id: "tc1".into(),
@@ -309,7 +309,7 @@ async fn run_chaos_shard(start: usize, end: usize) -> usize {
             };
             scope
                 .steps()
-                .record_intent(orcinus_store::RunStepRecord {
+                .record_intent(uggla_store::RunStepRecord {
                     run_id,
                     org_id: org,
                     step_no: 2,
@@ -422,7 +422,7 @@ async fn non_idempotent_in_flight_step_pauses_in_needs_attention() {
         .execute(store.pool())
         .await
         .unwrap();
-    let org = orcinus_core::LOCAL_ORG_ID;
+    let org = uggla_core::LOCAL_ORG_ID;
     store.ensure_org(org, OrgResidency::Other).await.unwrap();
     let scope = store.scope(org).await.unwrap();
     let now = Utc::now();
@@ -474,8 +474,8 @@ async fn non_idempotent_in_flight_step_pauses_in_needs_attention() {
         .unwrap();
 
     // Simulate worker dying right after writing intent for a NON-IDEMPOTENT tool call (`result_enc = None`)
-    let intent = orcinus_agent::StepIntent {
-        kind: orcinus_agent::StepKind::ToolCall,
+    let intent = uggla_agent::StepIntent {
+        kind: uggla_agent::StepKind::ToolCall,
         model: "fake-model".into(),
         tool_call: Some(ToolCall {
             id: "tc_non_idem".into(),
@@ -485,7 +485,7 @@ async fn non_idempotent_in_flight_step_pauses_in_needs_attention() {
     };
     scope
         .steps()
-        .record_intent(orcinus_store::RunStepRecord {
+        .record_intent(uggla_store::RunStepRecord {
             run_id,
             org_id: org,
             step_no: 1,
@@ -543,7 +543,7 @@ async fn non_idempotent_in_flight_step_pauses_in_needs_attention() {
 
 #[tokio::test]
 async fn soak_50_concurrent_runs_on_fake_provider_completes_without_leaks() {
-    let soak_secs: u64 = std::env::var("ORCINUS_SOAK_SECS")
+    let soak_secs: u64 = std::env::var("UGGLA_SOAK_SECS")
         .ok()
         .and_then(|s| s.parse().ok())
         .unwrap_or(0);
@@ -563,7 +563,7 @@ async fn soak_50_concurrent_runs_on_fake_provider_completes_without_leaks() {
         .execute(store.pool())
         .await
         .unwrap();
-    let org = orcinus_core::LOCAL_ORG_ID;
+    let org = uggla_core::LOCAL_ORG_ID;
     store.ensure_org(org, OrgResidency::Other).await.unwrap();
     let scope = store.scope(org).await.unwrap();
     let now = Utc::now();

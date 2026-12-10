@@ -12,10 +12,15 @@ import {
 } from "../../components/ui";
 import { formatExplicitTimestamp } from "../../i18n";
 import { setInterfaceMode, useAdvancedMode } from "../../state/interfaceMode";
-import { useOrcinusApp, type UiDensity } from "../../state/sessionStore";
+import { useUgglaApp, type UiDensity } from "../../state/sessionStore";
 import { ComputersSection } from "./ComputersSection";
 import { ModelKeyCard } from "./ModelKeyCard";
 import { ModelsSection } from "./ModelsSection";
+import {
+  jobNotificationsEnabled,
+  notificationsSupported,
+  setJobNotifications,
+} from "../tasks/notify";
 import { THEMES, isThemeName, type ThemeName } from "../../tokens/themes";
 
 const SUPPORTED_TIMEZONES = [
@@ -56,6 +61,7 @@ const SECTIONS: readonly { readonly id: SettingsSection; readonly icon: LucideIc
 
 export function SettingsView(): React.ReactElement {
   const intl = useIntl();
+  const [notifyJobs, setNotifyJobs] = React.useState(jobNotificationsEnabled);
   const [section, setSection] = React.useState<SettingsSection>(() => {
     // A link such as /settings?section=models opens that part directly.
     const wanted = new URLSearchParams(window.location.search).get("section");
@@ -72,7 +78,7 @@ export function SettingsView(): React.ReactElement {
     setTimeZone,
     policyLock,
     refreshPolicyLock,
-  } = useOrcinusApp();
+  } = useUgglaApp();
 
   const [isRefreshingPolicy, setIsRefreshingPolicy] = React.useState(false);
   const [surfaceState, setSurfaceState] = React.useState<SurfaceTogglesState>(() => ({
@@ -289,6 +295,23 @@ export function SettingsView(): React.ReactElement {
                 checked={advancedMode}
                 onCheckedChange={(checked) => {
                   setInterfaceMode(checked ? "advanced" : "simple");
+                }}
+              />
+              <Switch
+                id="notify-jobs"
+                label={intl.formatMessage({
+                  id: "settings.notifyJobsLabel",
+                  defaultMessage: "Notify me about background jobs",
+                })}
+                description={intl.formatMessage({
+                  id: "settings.notifyJobsDescription",
+                  defaultMessage:
+                    "A desktop notification when a job finishes, stops or needs your approval, while Uggla is in the background.",
+                })}
+                checked={notifyJobs}
+                disabled={!notificationsSupported()}
+                onCheckedChange={(checked) => {
+                  void setJobNotifications(checked).then(setNotifyJobs);
                 }}
               />
             </Card>

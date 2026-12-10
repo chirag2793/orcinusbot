@@ -33,7 +33,7 @@ pub fn register_global_hotkey(platform: HotkeyPlatform, binding: &HotkeyBinding)
                 "Global hotkeys on Wayland without xdg-desktop-portal require binding '{}' in your compositor settings or clicking the composer mic button.",
                 format_combo(binding)
             ),
-            ui_shortcut: "Press mic icon in Orcinus composer".into(),
+            ui_shortcut: "Press mic icon in Uggla composer".into(),
         },
         HotkeyPlatform::LinuxWayland {
             desktop_portal_available: true,

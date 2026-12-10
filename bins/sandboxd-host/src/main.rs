@@ -7,10 +7,10 @@ use std::net::SocketAddr;
 use std::path::PathBuf;
 use std::sync::Arc;
 
-use orcinus_core::SandboxId;
-use orcinus_sandbox::egress::{EgressPolicyConfig, EgressProxy, HickoryDnsResolver};
-use orcinus_sandbox::host_channel::HostChannelListener;
 use tracing_subscriber::EnvFilter;
+use uggla_core::SandboxId;
+use uggla_sandbox::egress::{EgressPolicyConfig, EgressProxy, HickoryDnsResolver};
+use uggla_sandbox::host_channel::HostChannelListener;
 
 #[tokio::main]
 async fn main() -> Result<(), Box<dyn std::error::Error>> {
@@ -19,28 +19,28 @@ async fn main() -> Result<(), Box<dyn std::error::Error>> {
         .json()
         .init();
 
-    let sandbox_id = std::env::var("ORCINUS_SANDBOX_ID")
+    let sandbox_id = std::env::var("UGGLA_SANDBOX_ID")
         .ok()
         .and_then(|s| s.parse::<uuid::Uuid>().ok())
         .map(SandboxId::from_uuid)
         .unwrap_or_default();
 
     let channel_sock = PathBuf::from(
-        std::env::var("ORCINUS_HOST_CHAN_SOCK")
-            .unwrap_or_else(|_| format!("/tmp/orcinus-sbx-{sandbox_id}/chan.sock")),
+        std::env::var("UGGLA_HOST_CHAN_SOCK")
+            .unwrap_or_else(|_| format!("/tmp/uggla-sbx-{sandbox_id}/chan.sock")),
     );
-    let proxy_addr: SocketAddr = std::env::var("ORCINUS_EGRESS_BIND")
+    let proxy_addr: SocketAddr = std::env::var("UGGLA_EGRESS_BIND")
         .unwrap_or_else(|_| "127.0.0.1:0".to_string())
         .parse()?;
 
     // No default: a guessable token would let any local process pose as the guest.
     let start_token: [u8; 32] = hex::decode(
-        std::env::var("ORCINUS_START_TOKEN_HEX")
-            .map_err(|_| "ORCINUS_START_TOKEN_HEX must be set")?
+        std::env::var("UGGLA_START_TOKEN_HEX")
+            .map_err(|_| "UGGLA_START_TOKEN_HEX must be set")?
             .trim(),
     )?
     .try_into()
-    .map_err(|_| "ORCINUS_START_TOKEN_HEX must be 32 bytes")?;
+    .map_err(|_| "UGGLA_START_TOKEN_HEX must be 32 bytes")?;
 
     let resolver = Arc::new(HickoryDnsResolver::system_or_default());
     let proxy = EgressProxy::start(

@@ -4,28 +4,26 @@ use std::os::unix::fs::PermissionsExt;
 
 use chrono::{Duration, Utc};
 use ed25519_dalek::{SigningKey, VerifyingKey};
-use orcinus_core::policy::{EnterprisePolicyLock, Surface};
-use orcinus_core::{OrgId, OrgResidency};
-use orcinus_desktop::codesign::{
-    CodesignError, CodesignProvider, SigningCredentials, validate_signing_gate,
-};
-use orcinus_desktop::hotkeys::{
-    HotkeyBinding, HotkeyPlatform, HotkeyResult, register_global_hotkey,
-};
-use orcinus_desktop::ipc::{
-    IpcAuthGuard, IpcError, IpcRequest, IpcTransportConfig, bind_ipc_listener,
-    is_secret_bearing_command, verify_windows_pipe_sddl,
-};
-use orcinus_desktop::policy_lock::{PolicyLockClient, PolicyLockError, sign_policy_document};
-use orcinus_desktop::tray::{TrayController, TrayStatus};
-use orcinus_desktop::updater::{
-    BootOutcome, UpdateManifest, UpdaterEngine, UpdaterError, sign_update_manifest,
-};
-use orcinus_store::{PolicyLockStateRecord, Store, UpdateChannel};
-use orcinus_store_sqlite::{SqliteKeySource, SqliteStore, SqliteStoreConfig};
 use sha2::{Digest, Sha256};
 use tempfile::tempdir;
 use tokio::io::{AsyncReadExt, AsyncWriteExt};
+use uggla_core::policy::{EnterprisePolicyLock, Surface};
+use uggla_core::{OrgId, OrgResidency};
+use uggla_desktop::codesign::{
+    CodesignError, CodesignProvider, SigningCredentials, validate_signing_gate,
+};
+use uggla_desktop::hotkeys::{HotkeyBinding, HotkeyPlatform, HotkeyResult, register_global_hotkey};
+use uggla_desktop::ipc::{
+    IpcAuthGuard, IpcError, IpcRequest, IpcTransportConfig, bind_ipc_listener,
+    is_secret_bearing_command, verify_windows_pipe_sddl,
+};
+use uggla_desktop::policy_lock::{PolicyLockClient, PolicyLockError, sign_policy_document};
+use uggla_desktop::tray::{TrayController, TrayStatus};
+use uggla_desktop::updater::{
+    BootOutcome, UpdateManifest, UpdaterEngine, UpdaterError, sign_update_manifest,
+};
+use uggla_store::{PolicyLockStateRecord, Store, UpdateChannel};
+use uggla_store_sqlite::{SqliteKeySource, SqliteStore, SqliteStoreConfig};
 use zeroize::Zeroizing;
 
 async fn open_test_store() -> (tempfile::TempDir, SqliteStore, OrgId) {
@@ -235,7 +233,7 @@ async fn ipc_never_leaves_loopback_and_refuses_what_it_cannot_serve() {
     // A valid pipe ACL must not look like a working listener.
     let pipe = bind_ipc_listener(
         &IpcTransportConfig::WindowsNamedPipe {
-            name: r"\\.\pipe\orcinus".into(),
+            name: r"\\.\pipe\uggla".into(),
             sddl: "D:P(A;;GA;;;OW)".into(),
         },
         [0x11u8; 32],
@@ -282,13 +280,13 @@ async fn ipc_never_leaves_loopback_and_refuses_what_it_cannot_serve() {
 #[tokio::test]
 async fn unix_domain_socket_sets_0600_and_serves_safe_commands() {
     let dir = tempdir().unwrap();
-    let sock_path = dir.path().join("orcinus-desktop.sock");
+    let sock_path = dir.path().join("uggla-desktop.sock");
     // A socket file left over from a previous launch is replaced.
     fs::write(&sock_path, b"stale").unwrap();
     let cfg = IpcTransportConfig::UnixSocket {
         path: sock_path.clone(),
     };
-    let handle = orcinus_desktop::ipc::bind_ipc_listener(&cfg, [0x7Bu8; 32])
+    let handle = uggla_desktop::ipc::bind_ipc_listener(&cfg, [0x7Bu8; 32])
         .await
         .unwrap();
 
@@ -296,7 +294,7 @@ async fn unix_domain_socket_sets_0600_and_serves_safe_commands() {
     assert_eq!(mode, 0o600);
 
     // Valid command roundtrip
-    let resp = orcinus_desktop::ipc::send_uds_request(
+    let resp = uggla_desktop::ipc::send_uds_request(
         &sock_path,
         &IpcRequest {
             command: "get_health".into(),
@@ -311,7 +309,7 @@ async fn unix_domain_socket_sets_0600_and_serves_safe_commands() {
     assert_eq!(resp.status, "ok");
 
     // Unauthenticated UDS call denied even though socket is local
-    let denied = orcinus_desktop::ipc::send_uds_request(
+    let denied = uggla_desktop::ipc::send_uds_request(
         &sock_path,
         &IpcRequest {
             command: "get_health".into(),
@@ -336,7 +334,7 @@ async fn policy_lock_verifies_signature_persists_last_good_and_fails_closed_on_e
     let verifying: VerifyingKey = signing.verifying_key();
     let client = PolicyLockClient::new(verifying);
 
-    let now = orcinus_store::audit::normalize_timestamp(Utc::now());
+    let now = uggla_store::audit::normalize_timestamp(Utc::now());
     let lock = EnterprisePolicyLock {
         disable_local_pc: false,
         disable_chrome_ext: true,
@@ -408,7 +406,7 @@ async fn updater_verifies_ed25519_prevents_downgrade_and_rolls_back_on_health_fa
     let signing = SigningKey::from_bytes(&[0x28u8; 32]);
     let engine = UpdaterEngine::new(signing.verifying_key(), "0.7.0", UpdateChannel::Stable);
 
-    let payload = b"orcinus-bundle-0.7.1-bytes";
+    let payload = b"uggla-bundle-0.7.1-bytes";
     let digest: [u8; 32] = Sha256::digest(payload).into();
     let t1 = Utc::now();
 
@@ -417,7 +415,7 @@ async fn updater_verifies_ed25519_prevents_downgrade_and_rolls_back_on_health_fa
             version: "0.7.1".into(),
             channel: UpdateChannel::Stable,
             pub_date: t1,
-            url: "https://releases.orcinus.io/stable/0.7.1.tar.gz".into(),
+            url: "https://releases.uggla.io/stable/0.7.1.tar.gz".into(),
             sha256: digest,
             signature: vec![],
         },
@@ -430,7 +428,7 @@ async fn updater_verifies_ed25519_prevents_downgrade_and_rolls_back_on_health_fa
             version: "0.7.2-beta.1".into(),
             channel: UpdateChannel::Beta,
             pub_date: t1 + Duration::seconds(10),
-            url: "https://releases.orcinus.io/beta/0.7.2-beta.1.tar.gz".into(),
+            url: "https://releases.uggla.io/beta/0.7.2-beta.1.tar.gz".into(),
             sha256: digest,
             signature: vec![],
         },
@@ -486,7 +484,7 @@ async fn updater_verifies_ed25519_prevents_downgrade_and_rolls_back_on_health_fa
             version: "0.7.1".into(),
             channel: UpdateChannel::Stable,
             pub_date: t1 - Duration::minutes(5),
-            url: "https://releases.orcinus.io/stable/0.7.1.tar.gz".into(),
+            url: "https://releases.uggla.io/stable/0.7.1.tar.gz".into(),
             sha256: digest,
             signature: vec![],
         },
@@ -511,7 +509,7 @@ async fn updater_verifies_ed25519_prevents_downgrade_and_rolls_back_on_health_fa
     // Regression below persisted last_manifest_version ("0.7.2" > current "0.7.0", but < last "0.7.3") fails
     scope
         .desktop()
-        .upsert_update_state(orcinus_store::UpdateStateRecord {
+        .upsert_update_state(uggla_store::UpdateStateRecord {
             channel: UpdateChannel::Stable,
             last_manifest_version: "0.7.3".into(),
             last_manifest_pub_date: t1,
@@ -528,7 +526,7 @@ async fn updater_verifies_ed25519_prevents_downgrade_and_rolls_back_on_health_fa
                         version: "0.7.2".into(),
                         channel: UpdateChannel::Stable,
                         pub_date: t1 + Duration::minutes(2),
-                        url: "https://releases.orcinus.io/x".into(),
+                        url: "https://releases.uggla.io/x".into(),
                         sha256: digest,
                         signature: vec![],
                     },
@@ -549,7 +547,7 @@ async fn updater_verifies_ed25519_prevents_downgrade_and_rolls_back_on_health_fa
                         version: "invalid".into(),
                         channel: UpdateChannel::Stable,
                         pub_date: t1 + Duration::minutes(1),
-                        url: "https://releases.orcinus.io/x".into(),
+                        url: "https://releases.uggla.io/x".into(),
                         sha256: digest,
                         signature: vec![],
                     },
@@ -615,19 +613,19 @@ fn hotkeys_handle_wayland_without_portal_and_tray_tracks_state() {
 
     let mut tray = TrayController::default();
     assert_eq!(tray.status(), TrayStatus::Idle);
-    assert_eq!(tray.tooltip(), "Orcinus: Idle");
+    assert_eq!(tray.tooltip(), "Uggla: Idle");
     tray.set_status(TrayStatus::Running);
-    assert_eq!(tray.tooltip(), "Orcinus: Local server running");
+    assert_eq!(tray.tooltip(), "Uggla: Local server running");
     tray.set_status(TrayStatus::Listening);
     assert_eq!(tray.status(), TrayStatus::Listening);
-    assert_eq!(tray.tooltip(), "Orcinus: Dictation active");
+    assert_eq!(tray.tooltip(), "Uggla: Dictation active");
     tray.set_status(TrayStatus::PausedByPolicy);
     assert_eq!(
         tray.tooltip(),
-        "Orcinus: Restricted by Enterprise Policy Lock"
+        "Uggla: Restricted by Enterprise Policy Lock"
     );
     tray.set_status(TrayStatus::UpdatePending);
-    assert_eq!(tray.tooltip(), "Orcinus: Verified update ready to restart");
+    assert_eq!(tray.tooltip(), "Uggla: Verified update ready to restart");
 }
 
 #[tokio::test]
@@ -636,7 +634,7 @@ async fn policy_lock_refuses_other_orgs_expired_and_damaged_state() {
     let scope = store.scope(org).await.unwrap();
     let signing = SigningKey::from_bytes(&[0x19u8; 32]);
     let client = PolicyLockClient::new(signing.verifying_key());
-    let now = orcinus_store::audit::normalize_timestamp(Utc::now());
+    let now = uggla_store::audit::normalize_timestamp(Utc::now());
     let sign = |org, until| {
         sign_policy_document(
             org,
@@ -703,7 +701,7 @@ async fn updater_orders_prereleases_and_rejects_bad_versions_and_replays() {
     let (dir, store, org) = open_test_store().await;
     let scope = store.scope(org).await.unwrap();
     let signing = SigningKey::from_bytes(&[0x28u8; 32]);
-    let now = orcinus_store::audit::normalize_timestamp(Utc::now());
+    let now = uggla_store::audit::normalize_timestamp(Utc::now());
     let manifest = |version: &str, at| {
         sign_update_manifest(
             UpdateManifest {

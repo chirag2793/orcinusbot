@@ -5,9 +5,9 @@ import axe from "axe-core";
 import { beforeEach, describe, expect, it, vi } from "vitest";
 import { createApiClient, type FetchLike } from "../../api/client";
 import type { PolicyLockState, UiSession } from "../../api/types";
-import { OrcinusWsClient, type WebSocketFactory, type WebSocketLike } from "../../api/wsClient";
+import { UgglaWsClient, type WebSocketFactory, type WebSocketLike } from "../../api/wsClient";
 import { formatExplicitTimestamp } from "../../i18n";
-import { OrcinusAppProvider, useOrcinusApp } from "../../state/sessionStore";
+import { UgglaAppProvider, useUgglaApp } from "../../state/sessionStore";
 import { AuthView, RoleGate } from "./AuthView";
 
 const UNAUTHENTICATED_SESSION: UiSession = {
@@ -63,7 +63,7 @@ const DEFAULT_POLICY_LOCK: PolicyLockState = {
   },
 };
 
-function createStubWsClient(): OrcinusWsClient {
+function createStubWsClient(): UgglaWsClient {
   const socket: WebSocketLike = {
     readyState: 3,
     send: vi.fn(),
@@ -74,7 +74,7 @@ function createStubWsClient(): OrcinusWsClient {
     onmessage: null,
   };
   const webSocketFactory: WebSocketFactory = () => socket;
-  return new OrcinusWsClient({ url: "ws://localhost/ws", webSocketFactory });
+  return new UgglaWsClient({ url: "ws://localhost/ws", webSocketFactory });
 }
 
 function jsonResponse(body: unknown, status = 200): Response {
@@ -103,14 +103,14 @@ describe("AuthView & RoleGate (T006)", () => {
 
   it("offers only local owner login while SSO is disabled", () => {
     render(
-      <OrcinusAppProvider
+      <UgglaAppProvider
         apiClient={createApiClient({ fetchImpl: vi.fn<FetchLike>() })}
         wsClient={createStubWsClient()}
         initialSession={UNAUTHENTICATED_SESSION}
         initialPolicyLock={DEFAULT_POLICY_LOCK}
       >
         <AuthView />
-      </OrcinusAppProvider>,
+      </UgglaAppProvider>,
     );
 
     expect(screen.getByLabelText(/install token/i)).toBeInTheDocument();
@@ -136,14 +136,14 @@ describe("AuthView & RoleGate (T006)", () => {
 
     const api = createApiClient({ fetchImpl: fetchMock });
     render(
-      <OrcinusAppProvider
+      <UgglaAppProvider
         apiClient={api}
         wsClient={createStubWsClient()}
         initialSession={UNAUTHENTICATED_SESSION}
         initialPolicyLock={DEFAULT_POLICY_LOCK}
       >
         <AuthView ssoEnabled onOidcRedirect={onOidcRedirect} />
-      </OrcinusAppProvider>,
+      </UgglaAppProvider>,
     );
 
     const ssoBtn = screen.getByRole("button", { name: /continue with organization sso/i });
@@ -173,14 +173,14 @@ describe("AuthView & RoleGate (T006)", () => {
 
     const api = createApiClient({ fetchImpl: fetchMock });
     render(
-      <OrcinusAppProvider
+      <UgglaAppProvider
         apiClient={api}
         wsClient={createStubWsClient()}
         initialSession={UNAUTHENTICATED_SESSION}
         initialPolicyLock={DEFAULT_POLICY_LOCK}
       >
         <AuthView ssoEnabled onOidcRedirect={onOidcRedirect} />
-      </OrcinusAppProvider>,
+      </UgglaAppProvider>,
     );
 
     await user.click(screen.getByRole("button", { name: /continue with organization sso/i }));
@@ -193,7 +193,7 @@ describe("AuthView & RoleGate (T006)", () => {
 
   it("submits local owner login via POST /auth/local/login without persisting token in storage or URL", async () => {
     const user = userEvent.setup();
-    const installToken = "orcinus-local-secret-canary-98765";
+    const installToken = "uggla-local-secret-canary-98765";
 
     const fetchMock = vi.fn<FetchLike>((input, init) => {
       const url = getRequestUrl(input);
@@ -215,14 +215,14 @@ describe("AuthView & RoleGate (T006)", () => {
 
     const api = createApiClient({ fetchImpl: fetchMock });
     render(
-      <OrcinusAppProvider
+      <UgglaAppProvider
         apiClient={api}
         wsClient={createStubWsClient()}
         initialSession={UNAUTHENTICATED_SESSION}
         initialPolicyLock={DEFAULT_POLICY_LOCK}
       >
         <AuthView />
-      </OrcinusAppProvider>,
+      </UgglaAppProvider>,
     );
 
     const tokenInput = screen.getByLabelText(/install token/i);
@@ -231,7 +231,9 @@ describe("AuthView & RoleGate (T006)", () => {
     // Submitting empty token displays validation error and avoids network request
     await user.click(screen.getByRole("button", { name: /sign in as local owner/i }));
     expect(screen.getByRole("alert")).toBeInTheDocument();
-    expect(fetchMock).not.toHaveBeenCalled();
+    // Only the server-status check may have gone out; no sign-in request.
+    const calls = fetchMock.mock.calls.map(([input]) => getRequestUrl(input));
+    expect(calls.every((url) => url.endsWith("/healthz"))).toBe(true);
 
     await user.type(tokenInput, installToken);
     await user.click(screen.getByRole("button", { name: /sign in as local owner/i }));
@@ -268,14 +270,14 @@ describe("AuthView & RoleGate (T006)", () => {
 
     const api = createApiClient({ fetchImpl: fetchMock });
     render(
-      <OrcinusAppProvider
+      <UgglaAppProvider
         apiClient={api}
         wsClient={createStubWsClient()}
         initialSession={AUTHENTICATED_ADMIN_SESSION}
         initialPolicyLock={DEFAULT_POLICY_LOCK}
       >
         <AuthView />
-      </OrcinusAppProvider>,
+      </UgglaAppProvider>,
     );
 
     expect(screen.getByText(/device-bound session active/i)).toBeInTheDocument();
@@ -309,7 +311,7 @@ describe("AuthView & RoleGate (T006)", () => {
     });
 
     const { container } = render(
-      <OrcinusAppProvider
+      <UgglaAppProvider
         apiClient={api401}
         wsClient={createStubWsClient()}
         initialSession={AUTHENTICATED_ADMIN_SESSION}
@@ -317,7 +319,7 @@ describe("AuthView & RoleGate (T006)", () => {
         loginEnabled
       >
         <AuthViewWithRefreshTest />
-      </OrcinusAppProvider>,
+      </UgglaAppProvider>,
     );
 
     expect(screen.queryByTestId("session-expired-banner")).not.toBeInTheDocument();
@@ -337,7 +339,7 @@ describe("AuthView & RoleGate (T006)", () => {
 
   it("gates restricted actions by role and explains insufficient permissions", () => {
     render(
-      <OrcinusAppProvider
+      <UgglaAppProvider
         wsClient={createStubWsClient()}
         initialSession={AUTHENTICATED_VIEWER_SESSION}
         initialPolicyLock={DEFAULT_POLICY_LOCK}
@@ -347,7 +349,7 @@ describe("AuthView & RoleGate (T006)", () => {
           <button type="button">Create Secret</button>
         </RoleGate>
         <AuthView />
-      </OrcinusAppProvider>,
+      </UgglaAppProvider>,
     );
 
     expect(screen.queryByRole("button", { name: "Create Secret" })).not.toBeInTheDocument();
@@ -359,7 +361,7 @@ describe("AuthView & RoleGate (T006)", () => {
 
   it("allows gated content when user holds an allowed role and passes axe", async () => {
     const { container } = render(
-      <OrcinusAppProvider
+      <UgglaAppProvider
         wsClient={createStubWsClient()}
         initialSession={AUTHENTICATED_ADMIN_SESSION}
         initialPolicyLock={DEFAULT_POLICY_LOCK}
@@ -369,7 +371,7 @@ describe("AuthView & RoleGate (T006)", () => {
           <button type="button">Create Secret</button>
         </RoleGate>
         <AuthView />
-      </OrcinusAppProvider>,
+      </UgglaAppProvider>,
     );
 
     expect(screen.getByRole("button", { name: "Create Secret" })).toBeInTheDocument();
@@ -379,7 +381,7 @@ describe("AuthView & RoleGate (T006)", () => {
 });
 
 function AuthViewWithRefreshTest(): React.ReactElement {
-  const { refreshSession } = useOrcinusApp();
+  const { refreshSession } = useUgglaApp();
   return (
     <div>
       <button

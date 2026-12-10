@@ -1,9 +1,9 @@
 use async_trait::async_trait;
-use orcinus_core::OrgId;
-use orcinus_store::StoreError;
-use orcinus_store::contract::{RawStoreControl, run_all};
-use orcinus_tests::{PgTestHarness, map_pg_raw_error};
 use sqlx::PgPool;
+use uggla_core::OrgId;
+use uggla_store::StoreError;
+use uggla_store::contract::{RawStoreControl, run_all};
+use uggla_tests::{PgTestHarness, map_pg_raw_error};
 
 struct PgRawHandle<'a> {
     admin_pool: &'a PgPool,

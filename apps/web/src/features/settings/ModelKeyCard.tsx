@@ -4,13 +4,14 @@ import { FormattedMessage, useIntl } from "react-intl";
 import { ApiError } from "../../api/client";
 import type { ModelSettingsView } from "../../api/types";
 import { Badge, Banner, Button, Card, Input, Select } from "../../components/ui";
-import { useOrcinusApp } from "../../state/sessionStore";
+import { useUgglaApp } from "../../state/sessionStore";
 
 const LABELS: Record<string, string> = {
   anthropic: "Anthropic (Claude)",
   openai: "OpenAI",
   gemini: "Google Gemini",
   deepseek: "DeepSeek",
+  nvidia: "NVIDIA (build.nvidia.com)",
   "openai-compat": "Other (OpenAI-compatible)",
 };
 
@@ -19,6 +20,7 @@ const KEY_LINKS: Record<string, string> = {
   openai: "platform.openai.com/api-keys",
   gemini: "aistudio.google.com/apikey",
   deepseek: "platform.deepseek.com/api_keys",
+  nvidia: "build.nvidia.com",
 };
 
 export interface ModelKeyCardProps {
@@ -26,11 +28,11 @@ export interface ModelKeyCardProps {
   readonly onChanged?: () => void;
 }
 
-/** Where the person gives OrcinusBot their model provider and key. The key is kept sealed on
+/** Where the person gives Uggla their model provider and key. The key is kept sealed on
  * this computer and is never shown again, only its last four characters. */
 export function ModelKeyCard({ onChanged }: ModelKeyCardProps): React.ReactElement | null {
   const intl = useIntl();
-  const { api } = useOrcinusApp();
+  const { api } = useUgglaApp();
   const [view, setView] = React.useState<ModelSettingsView | null>(null);
   const [hidden, setHidden] = React.useState(false);
   const [provider, setProvider] = React.useState("anthropic");

@@ -12,6 +12,8 @@ release/
 # Environment & secrets
 .env
 .env.*
+# Real settings belong in ~/.config/uggla/env; only the example is tracked.
+/.config/uggla/env
 *.pem
 *.key
 *.crt

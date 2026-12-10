@@ -52,15 +52,14 @@ const __dirname = path.dirname(fileURLToPath(import.meta.url));
 const WEB_ROOT = path.resolve(__dirname, "..");
 const DIST_DIR = path.join(WEB_ROOT, "dist");
 const CSP_PATH = path.join(WEB_ROOT, "csp.json");
-const OPENAPI_PATH = path.join(WEB_ROOT, "openapi", "orcinus-api.openapi.json");
+const OPENAPI_PATH = path.join(WEB_ROOT, "openapi", "uggla-api.openapi.json");
 
 const OPEN_MODE = process.env["E2E_REQUIRE_LOGIN"] !== "1";
 const OPEN_SESSION_ID = "open-testing-session";
 const DEFAULT_PORT = Number(process.env["E2E_PORT"] ?? 4173);
 const HOST = "127.0.0.1";
-const SESSION_COOKIE_NAME = "orcinus_session";
-const DEFAULT_LOCAL_INSTALL_TOKEN =
-  process.env["E2E_INSTALL_TOKEN"] ?? "orcinus-local-install-token";
+const SESSION_COOKIE_NAME = "uggla_session";
+const DEFAULT_LOCAL_INSTALL_TOKEN = process.env["E2E_INSTALL_TOKEN"] ?? "uggla-local-install-token";
 
 const ORG_ID = "11111111-1111-4111-8111-111111111111";
 const USER_SUBJECT_ID = "22222222-2222-4222-8222-222222222222";
@@ -277,7 +276,7 @@ function createInitialState(overrides?: {
     entries_hash_hex: "0123456789abcdef0123456789abcdef",
     final_hash_hex: "fedcba9876543210fedcba9876543210",
     signature_hex: "00112233445566778899aabbccddeeff00112233445566778899aabbccddeeff",
-    key_id: "key-orcinus-ed25519-01",
+    key_id: "key-uggla-ed25519-01",
     algo: "ed25519",
     verified: true,
     body: {
@@ -365,7 +364,7 @@ function createInitialState(overrides?: {
     id: DEFAULT_CONNECTOR_VERIFIED_ID,
     connector_id: "github-enterprise",
     version: "1.4.0",
-    publisher: "Orcinus Verified",
+    publisher: "Uggla Verified",
     review_status: "verified",
     visibility: "first_party",
     trust: "verified",
@@ -1341,7 +1340,7 @@ async function handleApiRequest(
 <body>
   <main>
     <h1>Acme Organization SSO (Mock IdP)</h1>
-    <p>Authorize sign-in to OrcinusBot as Ada Lovelace (owner).</p>
+    <p>Authorize sign-in to Uggla as Ada Lovelace (owner).</p>
     <form method="POST" action="/mock-idp/authorize">
       <input type="hidden" name="state" value="${escapeHtml(oidcState)}" />
       <label for="idp-user">Account</label>
@@ -1352,7 +1351,7 @@ async function handleApiRequest(
         <option value="admin">admin</option>
         <option value="member">member</option>
       </select>
-      <button type="submit">Continue to OrcinusBot</button>
+      <button type="submit">Continue to Uggla</button>
     </form>
   </main>
 </body>
@@ -1985,7 +1984,7 @@ async function handleApiRequest(
       entries_hash_hex: "aaaabbbbccccddddeeeeffff00001111",
       final_hash_hex: "11110000ffffeeeeddddccccbbbbaaaa",
       signature_hex: `${runId.replaceAll("-", "")}${runId.replaceAll("-", "")}`,
-      key_id: "key-orcinus-ed25519-01",
+      key_id: "key-uggla-ed25519-01",
       algo: "ed25519",
       verified: true,
       body: { routine_id: id, trigger: "manual" },
@@ -2224,7 +2223,7 @@ async function startServer(): Promise<void> {
         if (kind === "stream") {
           sendStreamMessage(ws, { type: "screen_png", png: [...SAMPLE_PNG_BYTES] });
         } else {
-          const welcome = Array.from(Buffer.from("orcinus-sandbox$ ready\r\n", "utf8"));
+          const welcome = Array.from(Buffer.from("uggla-sandbox$ ready\r\n", "utf8"));
           sendStreamMessage(ws, {
             type: "terminal_output",
             session_id: sandboxId,

@@ -10,15 +10,15 @@ workspace = true
 
 [features]
 default = ["edition-hosted"]
-edition-hosted = ["dep:orcinus-store-pg"]
+edition-hosted = ["dep:uggla-store-pg"]
 edition-local = []
 
 [dependencies]
 hex.workspace = true
-orcinus-agent.workspace = true
-orcinus-core.workspace = true
-orcinus-store.workspace = true
-orcinus-store-pg = { workspace = true, optional = true }
+uggla-agent.workspace = true
+uggla-core.workspace = true
+uggla-store.workspace = true
+uggla-store-pg = { workspace = true, optional = true }
 tokio.workspace = true
 tracing.workspace = true
 tracing-subscriber.workspace = true

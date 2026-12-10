@@ -2,22 +2,22 @@ use std::sync::Arc;
 
 use async_trait::async_trait;
 use chrono::{Duration, TimeZone, Utc};
-use orcinus_core::{OrgId, OrgResidency, SubjectId};
-use orcinus_memory::MemoryError;
-use orcinus_memory::embed::Embedder;
-use orcinus_memory::extract::ExtractionSource;
-use orcinus_memory::store::MemoryPipeline;
-use orcinus_receipts::chain::{ReceiptEntry, ReceiptRunMetadata};
-use orcinus_receipts::sign::{InMemoryReceiptKeyring, ReceiptBuilder};
-use orcinus_scheduler::claim::{ClaimEngine, ConcurrencyPolicy, DispatchOutcome};
-use orcinus_scheduler::cron::CronSchedule;
-use orcinus_store::{
+use tempfile::tempdir;
+use uggla_core::{OrgId, OrgResidency, SubjectId};
+use uggla_memory::MemoryError;
+use uggla_memory::embed::Embedder;
+use uggla_memory::extract::ExtractionSource;
+use uggla_memory::store::MemoryPipeline;
+use uggla_receipts::chain::{ReceiptEntry, ReceiptRunMetadata};
+use uggla_receipts::sign::{InMemoryReceiptKeyring, ReceiptBuilder};
+use uggla_scheduler::claim::{ClaimEngine, ConcurrencyPolicy, DispatchOutcome};
+use uggla_scheduler::cron::CronSchedule;
+use uggla_store::{
     BotRecord, BotState, RoutineAutonomy, RoutineCatchup, RoutineFireRecord, RoutineFireState,
     RoutineRecord, SessionRecord, Store, audit,
 };
-use orcinus_store_sqlite::{SqliteKeySource, SqliteStore, SqliteStoreConfig};
-use orcinus_vault::{LocalKeySource, LocalKeychainBackend, VaultService};
-use tempfile::tempdir;
+use uggla_store_sqlite::{SqliteKeySource, SqliteStore, SqliteStoreConfig};
+use uggla_vault::{LocalKeySource, LocalKeychainBackend, VaultService};
 use uuid::Uuid;
 use zeroize::Zeroizing;
 
@@ -42,7 +42,7 @@ impl Embedder for FailingEmbedder {
 
 struct FailingKeyring;
 
-impl orcinus_receipts::sign::ReceiptSignerBackend for FailingKeyring {
+impl uggla_receipts::sign::ReceiptSignerBackend for FailingKeyring {
     fn active_key_id(&self) -> &str {
         "missing-kms-key"
     }
@@ -51,15 +51,12 @@ impl orcinus_receipts::sign::ReceiptSignerBackend for FailingKeyring {
         &self,
         key_id: &str,
         _msg: &[u8],
-    ) -> Result<Vec<u8>, orcinus_receipts::ReceiptError> {
-        Err(orcinus_receipts::ReceiptError::UnknownKey(key_id.into()))
+    ) -> Result<Vec<u8>, uggla_receipts::ReceiptError> {
+        Err(uggla_receipts::ReceiptError::UnknownKey(key_id.into()))
     }
 
-    fn verifying_key_bytes(
-        &self,
-        key_id: &str,
-    ) -> Result<[u8; 32], orcinus_receipts::ReceiptError> {
-        Err(orcinus_receipts::ReceiptError::UnknownKey(key_id.into()))
+    fn verifying_key_bytes(&self, key_id: &str) -> Result<[u8; 32], uggla_receipts::ReceiptError> {
+        Err(uggla_receipts::ReceiptError::UnknownKey(key_id.into()))
     }
 }
 

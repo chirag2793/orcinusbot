@@ -24,14 +24,14 @@ Tests first. Depends on 001 (infra, store), 002 (sandbox lifecycle), 003 (DEKs, 
 
 ## Phase D — Audit durability (US3)
 - [ ] T012 Tests: WAL crash recovery, replay, duplicate dedupe, thresholds 70%/95%, vault fail-closed integration
-- [ ] T013 `orcinus-audit-ship` WAL + shipper + backpressure (R6)
+- [ ] T013 `uggla-audit-ship` WAL + shipper + backpressure (R6)
 - [ ] T014 Terraform: SIEM bucket policies, shipper IAM, alerts
 - [ ] T015 6-hour SIEM outage chaos test (SC-003)
 - **Gate D**: SC-003.
 
 ## Phase E — Edge, quotas, billing hooks (US5)
 - [ ] T016 Terraform WAF rules + app-level org limits; abuse tests
-- [ ] T017 `orcinus-quota` limits/metering; `usage_outbox` + signed events + idempotent consumer test
+- [ ] T017 `uggla-quota` limits/metering; `usage_outbox` + signed events + idempotent consumer test
 - **Gate E**: limit enforcement tests green.
 
 ## Phase F — DR & backup (US4)

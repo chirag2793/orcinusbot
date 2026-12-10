@@ -1,18 +1,18 @@
 use chrono::Utc;
-use orcinus_core::{OrgId, OrgResidency, SandboxId, SubjectId};
-use orcinus_llm::ToolCall;
-use orcinus_sandbox::cdp::ElementRef;
-use orcinus_sandbox::container::ContainerDriver;
-use orcinus_sandbox::driver::{SandboxQuota, SandboxSpec};
-use orcinus_sandbox::egress::EgressPolicyConfig;
-use orcinus_sandbox::host_channel::HostChannelListener;
-use orcinus_sandbox::protocol::{Message, RedactedFillBytes};
-use orcinus_store::{BotRecord, BotState, Store};
-use orcinus_store_sqlite::{SqliteKeySource, SqliteStore, SqliteStoreConfig};
-use orcinus_vault::{DekScope, SecretBytes, VaultService};
 use serde_json::json;
 use tempfile::tempdir;
 use tokio::sync::Mutex;
+use uggla_core::{OrgId, OrgResidency, SandboxId, SubjectId};
+use uggla_llm::ToolCall;
+use uggla_sandbox::cdp::ElementRef;
+use uggla_sandbox::container::ContainerDriver;
+use uggla_sandbox::driver::{SandboxQuota, SandboxSpec};
+use uggla_sandbox::egress::EgressPolicyConfig;
+use uggla_sandbox::host_channel::HostChannelListener;
+use uggla_sandbox::protocol::{Message, RedactedFillBytes};
+use uggla_store::{BotRecord, BotState, Store};
+use uggla_store_sqlite::{SqliteKeySource, SqliteStore, SqliteStoreConfig};
+use uggla_vault::{DekScope, SecretBytes, VaultService};
 use uuid::Uuid;
 use zeroize::Zeroizing;
 
@@ -80,7 +80,7 @@ async fn leak_canaries_013_never_appear_in_debug_audit_snapshots_or_profile_ciph
     let listener = HostChannelListener::bind(&ch.join("chan.sock"), sbx, token)
         .await
         .unwrap();
-    let cfg = orcinus_guest::GuestConfig {
+    let cfg = uggla_guest::GuestConfig {
         sandbox_id: sbx,
         start_token: token,
         channel_socket: ch.join("chan.sock"),
@@ -90,7 +90,7 @@ async fn leak_canaries_013_never_appear_in_debug_audit_snapshots_or_profile_ciph
         let s = tokio::net::UnixStream::connect(&cfg.channel_socket)
             .await
             .unwrap();
-        let _ = orcinus_guest::serve_channel(s, cfg).await;
+        let _ = uggla_guest::serve_channel(s, cfg).await;
     });
     let session = listener.accept_authenticated().await.unwrap();
     let driver = ContainerDriver::connect_local_defaults().unwrap();
@@ -99,7 +99,7 @@ async fn leak_canaries_013_never_appear_in_debug_audit_snapshots_or_profile_ciph
             SandboxSpec {
                 sandbox_id: sbx,
                 bot_id,
-                image: "orcinusbot/guest:s1".into(),
+                image: "uggla/guest:s1".into(),
                 workspace_dir: ws,
                 channel_dir: ch,
                 egress_proxy_addr: ([127, 0, 0, 1], 0).into(),
@@ -111,7 +111,7 @@ async fn leak_canaries_013_never_appear_in_debug_audit_snapshots_or_profile_ciph
         )
         .await;
 
-    let manager = orcinus_agent::sandbox::SandboxManager::new_with_driver(
+    let manager = uggla_agent::sandbox::SandboxManager::new_with_driver(
         driver,
         dir.path().join("ws"),
         dir.path().join("ch"),
@@ -119,7 +119,7 @@ async fn leak_canaries_013_never_appear_in_debug_audit_snapshots_or_profile_ciph
         900,
     );
     let backend = std::sync::Arc::new(
-        orcinus_vault::LocalKeychainBackend::new(orcinus_vault::LocalKeySource::RawKek(
+        uggla_vault::LocalKeychainBackend::new(uggla_vault::LocalKeySource::RawKek(
             Zeroizing::new([0x33u8; 32]),
         ))
         .unwrap(),

@@ -57,10 +57,10 @@ fn bundle(tmp: &Path, version: &str, key: &Path) -> PathBuf {
     fs::write(web.join("index.html"), version).unwrap();
     assert!(run(Command::new(repo_root().join("dist/package.sh"))
         .arg(&out)
-        .env("ORCINUS_VERSION", version)
-        .env("ORCINUS_BIN_SOURCE", &bins)
-        .env("ORCINUS_WEB_DIST", &web)
-        .env("ORCINUS_SIGN_KEY", key)));
+        .env("UGGLA_VERSION", version)
+        .env("UGGLA_BIN_SOURCE", &bins)
+        .env("UGGLA_WEB_DIST", &web)
+        .env("UGGLA_SIGN_KEY", key)));
     let tarball = fs::read_dir(&out)
         .unwrap()
         .map(|e| e.unwrap().path())
@@ -71,7 +71,7 @@ fn bundle(tmp: &Path, version: &str, key: &Path) -> PathBuf {
         .arg(&tarball)
         .arg("-C")
         .arg(&unpacked)));
-    unpacked.join(format!("orcinus-{version}"))
+    unpacked.join(format!("uggla-{version}"))
 }
 
 struct Target {
@@ -119,11 +119,11 @@ fn only_a_signed_complete_bundle_installs_and_upgrade_rollback_keep_data() {
         "install",
         &["--pubkey", other_public.to_str().unwrap()]
     ));
-    assert_eq!(target.read("usr/bin/orcinus-server"), "");
+    assert_eq!(target.read("usr/bin/uggla-server"), "");
 
     assert!(target.install(&v1, "install", &signed));
-    assert!(target.read("usr/bin/orcinus-server").contains("v1"));
-    assert_eq!(target.read("usr/share/orcinus/web/index.html"), "v1");
+    assert!(target.read("usr/bin/uggla-server").contains("v1"));
+    assert_eq!(target.read("usr/share/uggla/web/index.html"), "v1");
 
     // Secrets are generated, root-only, and not in the settings file.
     let token = target.read("etc/credentials/api-token");
@@ -135,10 +135,10 @@ fn only_a_signed_complete_bundle_installs_and_upgrade_rollback_keep_data() {
             .mode();
         assert_eq!(mode & 0o077, 0, "{file} is readable by others");
     }
-    assert!(!target.read("etc/orcinus.env").contains(token.trim()));
-    let unit = target.read("systemd/orcinus.service");
+    assert!(!target.read("etc/uggla.env").contains(token.trim()));
+    let unit = target.read("systemd/uggla.service");
     for directive in [
-        "User=orcinus",
+        "User=uggla",
         "NoNewPrivileges=yes",
         "ProtectSystem=strict",
         "ProtectHome=yes",
@@ -147,7 +147,7 @@ fn only_a_signed_complete_bundle_installs_and_upgrade_rollback_keep_data() {
     ] {
         assert!(unit.contains(directive), "unit lacks {directive}");
     }
-    assert!(unit.contains(target.root.join("usr/bin/orcinus-server").to_str().unwrap()));
+    assert!(unit.contains(target.root.join("usr/bin/uggla-server").to_str().unwrap()));
 
     let state = target.root.join("data/state.db");
     fs::write(&state, b"operator data").unwrap();
@@ -157,21 +157,21 @@ fn only_a_signed_complete_bundle_installs_and_upgrade_rollback_keep_data() {
     fs::write(&extra, "alert(1)").unwrap();
     assert!(!target.install(&v2, "upgrade", &signed));
     fs::remove_file(&extra).unwrap();
-    let server = v2.join("orcinus-server");
+    let server = v2.join("uggla-server");
     let original = fs::read(&server).unwrap();
     fs::write(&server, "#!/bin/sh\necho evil\n").unwrap();
     assert!(!target.install(&v2, "upgrade", &signed));
     fs::write(&server, original).unwrap();
-    assert!(target.read("usr/bin/orcinus-server").contains("v1"));
+    assert!(target.read("usr/bin/uggla-server").contains("v1"));
 
     assert!(target.install(&v2, "upgrade", &signed));
-    assert!(target.read("usr/bin/orcinus-server").contains("v2"));
+    assert!(target.read("usr/bin/uggla-server").contains("v2"));
     assert_eq!(target.read("etc/credentials/api-token"), token);
     assert_eq!(fs::read(&state).unwrap(), b"operator data");
 
     assert!(target.install(&v2, "rollback", &[]));
-    assert!(target.read("usr/bin/orcinus-server").contains("v1"));
-    assert_eq!(target.read("usr/share/orcinus/web/index.html"), "v1");
+    assert!(target.read("usr/bin/uggla-server").contains("v1"));
+    assert_eq!(target.read("usr/share/uggla/web/index.html"), "v1");
     assert_eq!(fs::read(&state).unwrap(), b"operator data");
 }
 
@@ -181,9 +181,9 @@ fn packaging_refuses_to_build_an_unsigned_release_or_an_empty_one() {
     let script = repo_root().join("dist/package.sh");
     assert!(!run(Command::new(&script)
         .arg(tmp.path().join("out"))
-        .env_remove("ORCINUS_SIGN_KEY")));
+        .env_remove("UGGLA_SIGN_KEY")));
     assert!(!run(Command::new(&script)
         .arg(tmp.path().join("out"))
         .arg("--unsigned")
-        .env("ORCINUS_BIN_SOURCE", tmp.path())));
+        .env("UGGLA_BIN_SOURCE", tmp.path())));
 }

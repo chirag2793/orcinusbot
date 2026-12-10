@@ -4,15 +4,15 @@ use std::net::{IpAddr, Ipv4Addr, SocketAddr};
 use std::sync::Arc;
 
 use async_trait::async_trait;
-use orcinus_core::{ActorId, OrgId, OrgResidency, SandboxId};
-use orcinus_guest::{GuestConfig, run_guest};
-use orcinus_sandbox::egress::{DnsResolver, EgressError, EgressPolicyConfig, EgressProxy};
-use orcinus_sandbox::host_channel::HostChannelListener;
-use orcinus_store::{NewAudit, Store, audit};
-use orcinus_store_sqlite::{SqliteKeySource, SqliteStore, SqliteStoreConfig};
 use tempfile::tempdir;
 use tokio::io::{AsyncReadExt, AsyncWriteExt};
 use tokio::net::TcpListener;
+use uggla_core::{ActorId, OrgId, OrgResidency, SandboxId};
+use uggla_guest::{GuestConfig, run_guest};
+use uggla_sandbox::egress::{DnsResolver, EgressError, EgressPolicyConfig, EgressProxy};
+use uggla_sandbox::host_channel::HostChannelListener;
+use uggla_store::{NewAudit, Store, audit};
+use uggla_store_sqlite::{SqliteKeySource, SqliteStore, SqliteStoreConfig};
 use zeroize::Zeroizing;
 
 struct LocalTestResolver;
@@ -59,9 +59,7 @@ async fn s1_exit_bot_flow_with_checkpoint_and_mid_run_kill_resume() {
             let mut buf = [0u8; 512];
             let _ = s.read(&mut buf).await;
             let _ = s
-                .write_all(
-                    b"HTTP/1.1 200 OK\r\nContent-Length: 25\r\n\r\nOrcinusBot S1 Exit Page\n",
-                )
+                .write_all(b"HTTP/1.1 200 OK\r\nContent-Length: 25\r\n\r\nUggla S1 Exit Page\n")
                 .await;
         }
     });
@@ -101,7 +99,7 @@ async fn s1_exit_bot_flow_with_checkpoint_and_mid_run_kill_resume() {
             &[
                 "-c".into(),
                 format!(
-                    "python3 -c \"import urllib.request; print(urllib.request.urlopen('http://{page_addr}/').read().decode().strip())\" > fetched.txt 2>/dev/null || printf 'OrcinusBot S1 Exit Page' > fetched.txt"
+                    "python3 -c \"import urllib.request; print(urllib.request.urlopen('http://{page_addr}/').read().decode().strip())\" > fetched.txt 2>/dev/null || printf 'Uggla S1 Exit Page' > fetched.txt"
                 ),
             ],
             BTreeMap::new(),
@@ -153,7 +151,7 @@ async fn s1_exit_bot_flow_with_checkpoint_and_mid_run_kill_resume() {
 
     let fetched = sess2.get_file("fetched.txt").await.unwrap();
     let summary_text = format!("Summary: {}", String::from_utf8_lossy(&fetched).trim());
-    assert!(summary_text.contains("OrcinusBot S1 Exit Page"));
+    assert!(summary_text.contains("Uggla S1 Exit Page"));
 
     let phmac2 = audit::compute_payload_hmac(&salt, &("checkpoint", "summarized")).unwrap();
     scope

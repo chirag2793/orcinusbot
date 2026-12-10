@@ -2,23 +2,23 @@ use std::fmt;
 use std::sync::{Arc, Mutex};
 
 use chrono::{Duration, Utc};
-use orcinus_agent::AgentEvent;
-use orcinus_approvals::policy::{PolicyDecision, PolicyEffect, RiskClass};
-use orcinus_core::{OrgId, SubjectId};
-use orcinus_sandbox::cdp::ElementRef;
-use orcinus_sandbox::protocol::{Message, RedactedFillBytes};
-use orcinus_store::{BotRecord, BotState, RunRecord, RunState, SessionRecord, Store};
-use orcinus_store_sqlite::{SqliteKeySource, SqliteStore, SqliteStoreConfig};
-use orcinus_tools::rehydrate::rehydrate_text;
-use orcinus_tools::tokenize::Tokenizer;
-use orcinus_vault::{
-    DekScope, LocalKeySource, LocalKeychainBackend, PlaintextDek, SecretBytes, VaultService,
-    generate_dek, seal_with_dek,
-};
 use tempfile::tempdir;
 use tracing::Subscriber;
 use tracing_subscriber::Layer;
 use tracing_subscriber::layer::{Context, SubscriberExt};
+use uggla_agent::AgentEvent;
+use uggla_approvals::policy::{PolicyDecision, PolicyEffect, RiskClass};
+use uggla_core::{OrgId, SubjectId};
+use uggla_sandbox::cdp::ElementRef;
+use uggla_sandbox::protocol::{Message, RedactedFillBytes};
+use uggla_store::{BotRecord, BotState, RunRecord, RunState, SessionRecord, Store};
+use uggla_store_sqlite::{SqliteKeySource, SqliteStore, SqliteStoreConfig};
+use uggla_tools::rehydrate::rehydrate_text;
+use uggla_tools::tokenize::Tokenizer;
+use uggla_vault::{
+    DekScope, LocalKeySource, LocalKeychainBackend, PlaintextDek, SecretBytes, VaultService,
+    generate_dek, seal_with_dek,
+};
 use uuid::Uuid;
 use zeroize::Zeroizing;
 
@@ -43,7 +43,7 @@ impl<S: Subscriber> Layer<S> for LogCapture {
 #[tokio::test]
 async fn leak_canaries_003_dek_secrets_and_pii_absent_from_debug_errors_logs_and_events() {
     let secret_canary = "CANARY_SECRET_003_SUPER_TOKEN_XYZ";
-    let pii_email_canary = "canary.pii.subject@orcinus-audit.eu";
+    let pii_email_canary = "canary.pii.subject@uggla-audit.eu";
     let pii_iban_canary = "DE89370400440532013000";
     let dek_bytes = [0xA7u8; 32];
     let dek_hex = hex::encode(dek_bytes);

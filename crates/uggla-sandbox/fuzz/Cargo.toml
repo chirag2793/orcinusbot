@@ -1,0 +1,82 @@
+[package]
+name = "uggla-sandbox-fuzz"
+version = "0.0.0"
+edition = "2024"
+publish = false
+
+[package.metadata]
+cargo-fuzz = true
+
+[workspace]
+
+[dependencies]
+chrono = "0.4"
+ciborium = "0.2"
+libfuzzer-sys = "0.4"
+serde_json = "1"
+uggla-core = { path = "../../uggla-core" }
+uggla-guest = { path = "../../uggla-guest" }
+uggla-sandbox = { path = ".." }
+
+[[bin]]
+name = "frame_decoder"
+path = "fuzz_targets/frame_decoder.rs"
+test = false
+doc = false
+bench = false
+
+[[bin]]
+name = "path_confine"
+path = "fuzz_targets/path_confine.rs"
+test = false
+doc = false
+bench = false
+
+[[bin]]
+name = "telemetry_ingest"
+path = "fuzz_targets/telemetry_ingest.rs"
+test = false
+doc = false
+bench = false
+
+[[bin]]
+name = "cdp_msg"
+path = "fuzz_targets/cdp_msg.rs"
+test = false
+doc = false
+bench = false
+
+[[bin]]
+name = "element_ref"
+path = "fuzz_targets/element_ref.rs"
+test = false
+doc = false
+bench = false
+
+[[bin]]
+name = "cdp_ax_tree"
+path = "fuzz_targets/cdp_ax_tree.rs"
+test = false
+doc = false
+bench = false
+
+[[bin]]
+name = "proxy_request_line"
+path = "fuzz_targets/proxy_request_line.rs"
+test = false
+doc = false
+bench = false
+
+[[bin]]
+name = "download_filename"
+path = "fuzz_targets/download_filename.rs"
+test = false
+doc = false
+bench = false
+
+[[bin]]
+name = "host_guest_frame"
+path = "fuzz_targets/host_guest_frame.rs"
+test = false
+doc = false
+bench = false

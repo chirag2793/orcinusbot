@@ -83,10 +83,10 @@ describe("platform capabilities", () => {
       let ipcHandler: ((payload: unknown) => void) | undefined;
 
       const invokeMock = vi.fn((cmd: string) => {
-        if (cmd === "orcinus_biometric_confirm") {
+        if (cmd === "uggla_biometric_confirm") {
           return Promise.resolve(true);
         }
-        if (cmd === "orcinus_register_hotkeys") {
+        if (cmd === "uggla_register_hotkeys") {
           return Promise.resolve(["ptt"]);
         }
         return Promise.resolve(undefined);
@@ -132,7 +132,7 @@ describe("platform capabilities", () => {
 
       const bio = await platform.requestBiometricConfirm("Sign approval");
       expect(bio).toEqual({ confirmed: true, method: "biometric" });
-      expect(invokeMock).toHaveBeenCalledWith("orcinus_biometric_confirm", {
+      expect(invokeMock).toHaveBeenCalledWith("uggla_biometric_confirm", {
         reason: "Sign approval",
       });
 
@@ -145,7 +145,7 @@ describe("platform capabilities", () => {
       expect(hotkeys.supported).toBe(true);
       expect(hotkeys.registeredIds).toEqual(["ptt"]);
       hotkeys.unsubscribe();
-      expect(invokeMock).toHaveBeenCalledWith("orcinus_unregister_hotkeys", { ids: ["ptt"] });
+      expect(invokeMock).toHaveBeenCalledWith("uggla_unregister_hotkeys", { ids: ["ptt"] });
     });
 
     it("fails closed if biometric invoke throws", async () => {
@@ -166,10 +166,10 @@ describe("platform capabilities", () => {
   describe("simulated Tauri mobile embedding", () => {
     it("detects tauri-mobile and wires push notifications and biometrics", async () => {
       const invokeMock = vi.fn((cmd: string) => {
-        if (cmd === "orcinus_register_push") {
+        if (cmd === "uggla_register_push") {
           return Promise.resolve({ granted: true });
         }
-        if (cmd === "orcinus_biometric_confirm") {
+        if (cmd === "uggla_biometric_confirm") {
           return Promise.resolve(false);
         }
         return Promise.resolve(undefined);
@@ -228,9 +228,9 @@ describe("platform capabilities", () => {
 
   describe("deliverVoiceTranscript (voice-no-autosend invariant)", () => {
     it("appends transcript to empty or non-empty drafts and never auto-submits", () => {
-      expect(deliverVoiceTranscript("", "  Hello Orcinus  ")).toEqual({
-        nextDraft: "Hello Orcinus",
-        insertedText: "Hello Orcinus",
+      expect(deliverVoiceTranscript("", "  Hello Uggla  ")).toEqual({
+        nextDraft: "Hello Uggla",
+        insertedText: "Hello Uggla",
         autoSubmit: false,
       });
 

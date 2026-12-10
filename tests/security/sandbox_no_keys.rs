@@ -2,10 +2,10 @@ use std::collections::BTreeMap;
 use std::net::SocketAddr;
 use std::path::PathBuf;
 
-use orcinus_core::SandboxId;
-use orcinus_sandbox::container::ContainerDriver;
-use orcinus_sandbox::driver::{DriverError, SandboxQuota, SandboxSpec};
-use orcinus_sandbox::egress::EgressPolicyConfig;
+use uggla_core::SandboxId;
+use uggla_sandbox::container::ContainerDriver;
+use uggla_sandbox::driver::{DriverError, SandboxQuota, SandboxSpec};
+use uggla_sandbox::egress::EgressPolicyConfig;
 use uuid::Uuid;
 
 #[test]
@@ -30,7 +30,7 @@ fn container_spec_and_exec_reject_all_llm_and_connector_secret_env_vars() {
     let spec = SandboxSpec {
         sandbox_id: SandboxId::new(),
         bot_id: Uuid::new_v4(),
-        image: "orcinusbot/guest:s1".into(),
+        image: "uggla/guest:s1".into(),
         workspace_dir: PathBuf::from("/tmp/ws"),
         channel_dir: PathBuf::from("/tmp/chan"),
         egress_proxy_addr: SocketAddr::from(([127, 0, 0, 1], 8888)),

@@ -1,10 +1,10 @@
 use std::sync::Arc;
 
-use orcinus_core::{ActorId, OrgId, OrgResidency};
-use orcinus_store::{NewAudit, Store, audit};
-use orcinus_store_sqlite::{SqliteKeySource, SqliteStore, SqliteStoreConfig};
-use orcinus_tests::PgTestHarness;
 use tempfile::tempdir;
+use uggla_core::{ActorId, OrgId, OrgResidency};
+use uggla_store::{NewAudit, Store, audit};
+use uggla_store_sqlite::{SqliteKeySource, SqliteStore, SqliteStoreConfig};
+use uggla_tests::PgTestHarness;
 use zeroize::Zeroizing;
 
 async fn assert_concurrent_appends_linear(store: Arc<dyn Store>, org: OrgId, tasks: usize) {

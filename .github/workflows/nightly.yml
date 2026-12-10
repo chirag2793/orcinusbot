@@ -28,7 +28,7 @@ jobs:
       - name: Line coverage gate
         run: |
           cargo llvm-cov nextest --workspace --fail-under-lines 85
-          cargo llvm-cov report --ignore-filename-regex '(bins/|crates/orcinus-(guest|store-pg|store-sqlite)/)' --fail-under-lines 95
+          cargo llvm-cov report --ignore-filename-regex '(bins/|crates/uggla-(guest|store-pg|store-sqlite)/)' --fail-under-lines 95
       - name: Mutation testing gate (core, audit, egress >= 80% caught)
         run: |
           set -e
@@ -45,41 +45,41 @@ jobs:
           sys.exit(0 if pct >= 80.0 else 1)
           ' "$1"
           }
-          cargo mutants -p orcinus-core --test-tool=nextest
-          rc=0; cargo mutants -p orcinus-store -f audit.rs --test-tool=nextest || rc=$?
+          cargo mutants -p uggla-core --test-tool=nextest
+          rc=0; cargo mutants -p uggla-store -f audit.rs --test-tool=nextest || rc=$?
           test "$rc" -eq 0 -o "$rc" -eq 2 || exit "$rc"
-          check_mutants "orcinus-store/audit.rs"
-          rc=0; cargo mutants -p orcinus-sandbox -f egress.rs --test-tool=nextest || rc=$?
+          check_mutants "uggla-store/audit.rs"
+          rc=0; cargo mutants -p uggla-sandbox -f egress.rs --test-tool=nextest || rc=$?
           test "$rc" -eq 0 -o "$rc" -eq 2 -o "$rc" -eq 3 || exit "$rc"
-          check_mutants "orcinus-sandbox/egress.rs"
-          rc=0; cargo mutants -p orcinus-agent -f lease.rs --test-tool=nextest || rc=$?
+          check_mutants "uggla-sandbox/egress.rs"
+          rc=0; cargo mutants -p uggla-agent -f lease.rs --test-tool=nextest || rc=$?
           test "$rc" -eq 0 -o "$rc" -eq 2 -o "$rc" -eq 3 || exit "$rc"
-          check_mutants "orcinus-agent/lease.rs"
-          rc=0; cargo mutants -p orcinus-sandbox -f derived_creds.rs -f stream.rs -f cdp.rs --test-tool=nextest || rc=$?
+          check_mutants "uggla-agent/lease.rs"
+          rc=0; cargo mutants -p uggla-sandbox -f derived_creds.rs -f stream.rs -f cdp.rs --test-tool=nextest || rc=$?
           test "$rc" -eq 0 -o "$rc" -eq 2 || exit "$rc"
-          check_mutants "orcinus-sandbox/002"
-          rc=0; cargo mutants -p orcinus-llm -f residency.rs --test-tool=nextest || rc=$?
+          check_mutants "uggla-sandbox/002"
+          rc=0; cargo mutants -p uggla-llm -f residency.rs --test-tool=nextest || rc=$?
           test "$rc" -eq 0 -o "$rc" -eq 2 || exit "$rc"
-          check_mutants "orcinus-llm/residency.rs"
-          for crate in orcinus-vault orcinus-approvals orcinus-receipts orcinus-memory orcinus-skills orcinus-teach; do
+          check_mutants "uggla-llm/residency.rs"
+          for crate in uggla-vault uggla-approvals uggla-receipts uggla-memory uggla-skills uggla-teach; do
             rc=0; cargo mutants -p "$crate" --test-tool=nextest || rc=$?
             test "$rc" -eq 0 -o "$rc" -eq 2 || exit "$rc"
             check_mutants "$crate"
           done
-          rc=0; cargo mutants -p orcinus-scheduler -f cron.rs -f routine.rs -f triggers/webhook.rs --test-tool=nextest || rc=$?
+          rc=0; cargo mutants -p uggla-scheduler -f cron.rs -f routine.rs -f triggers/webhook.rs --test-tool=nextest || rc=$?
           test "$rc" -eq 0 -o "$rc" -eq 2 || exit "$rc"
-          check_mutants "orcinus-scheduler/006"
-          rc=0; cargo mutants -p orcinus-tools -f tokenize.rs --test-tool=nextest || rc=$?
+          check_mutants "uggla-scheduler/006"
+          rc=0; cargo mutants -p uggla-tools -f tokenize.rs --test-tool=nextest || rc=$?
           test "$rc" -eq 0 -o "$rc" -eq 2 || exit "$rc"
-          check_mutants "orcinus-tools/tokenize.rs"
-          for crate in orcinus-desktop orcinus-stt orcinus-import orcinus-redactor; do
+          check_mutants "uggla-tools/tokenize.rs"
+          for crate in uggla-desktop uggla-stt uggla-import uggla-redactor; do
             rc=0; cargo mutants -p "$crate" --test-tool=nextest || rc=$?
             test "$rc" -eq 0 -o "$rc" -eq 2 || exit "$rc"
             check_mutants "$crate"
           done
-          rc=0; cargo mutants -p orcinus-sandbox -f guest_catalog.rs --test-tool=nextest || rc=$?
+          rc=0; cargo mutants -p uggla-sandbox -f guest_catalog.rs --test-tool=nextest || rc=$?
           test "$rc" -eq 0 -o "$rc" -eq 2 || exit "$rc"
-          check_mutants "orcinus-sandbox/guest_catalog.rs"
+          check_mutants "uggla-sandbox/guest_catalog.rs"
 
   nightly-fuzz:
     name: Extended Fuzz (1h budget)
@@ -91,10 +91,10 @@ jobs:
         run: cargo install --locked cargo-fuzz
       - name: Run nightly fuzz targets (001)
         run: |
-          cargo +nightly fuzz run --fuzz-dir crates/orcinus-sandbox/fuzz --target x86_64-unknown-linux-gnu frame_decoder -- -max_total_time=900
-          cargo +nightly fuzz run --fuzz-dir crates/orcinus-sandbox/fuzz --target x86_64-unknown-linux-gnu path_confine -- -max_total_time=900
-          cargo +nightly fuzz run --fuzz-dir crates/orcinus-sandbox/fuzz --target x86_64-unknown-linux-gnu telemetry_ingest -- -max_total_time=900
-          cargo +nightly fuzz run --fuzz-dir crates/orcinus-core/fuzz --target x86_64-unknown-linux-gnu region_parse -- -max_total_time=900
+          cargo +nightly fuzz run --fuzz-dir crates/uggla-sandbox/fuzz --target x86_64-unknown-linux-gnu frame_decoder -- -max_total_time=900
+          cargo +nightly fuzz run --fuzz-dir crates/uggla-sandbox/fuzz --target x86_64-unknown-linux-gnu path_confine -- -max_total_time=900
+          cargo +nightly fuzz run --fuzz-dir crates/uggla-sandbox/fuzz --target x86_64-unknown-linux-gnu telemetry_ingest -- -max_total_time=900
+          cargo +nightly fuzz run --fuzz-dir crates/uggla-core/fuzz --target x86_64-unknown-linux-gnu region_parse -- -max_total_time=900
 
   soak-and-chaos-002:
     name: 002 Soak (50 concurrent runs, 1h) & Chaos Kill-Worker (10k runs) [@chirag2793]
@@ -106,8 +106,8 @@ jobs:
           toolchain: "1.100.1"
       - name: Run 002 10k chaos kill-worker & 1h 50-concurrent soak
         run: |
-          ORCINUS_CHAOS_RUNS=10000 cargo test --locked -p orcinus-tests --test chaos_worker chaos_worker_kill -- --nocapture
-          ORCINUS_SOAK_SECS=3600 cargo test --locked -p orcinus-tests --test chaos_worker soak_50 -- --nocapture
+          UGGLA_CHAOS_RUNS=10000 cargo test --locked -p uggla-tests --test chaos_worker chaos_worker_kill -- --nocapture
+          UGGLA_SOAK_SECS=3600 cargo test --locked -p uggla-tests --test chaos_worker soak_50 -- --nocapture
 
   fuzz-002:
     name: 002 Parser & Bridge Extended Fuzz (1h budget) [@chirag2793]
@@ -120,11 +120,11 @@ jobs:
           cargo install --locked cargo-fuzz || true
           if command -v cargo-fuzz >/dev/null 2>&1; then
             for t in sse_anthropic sse_openai sse_gemini sse_deepseek; do
-              cargo +nightly fuzz run --fuzz-dir crates/orcinus-llm/fuzz --target x86_64-unknown-linux-gnu "$t" -- -max_total_time=540
+              cargo +nightly fuzz run --fuzz-dir crates/uggla-llm/fuzz --target x86_64-unknown-linux-gnu "$t" -- -max_total_time=540
             done
-            cargo +nightly fuzz run --fuzz-dir crates/orcinus-agent/fuzz --target x86_64-unknown-linux-gnu ws_frame -- -max_total_time=540
+            cargo +nightly fuzz run --fuzz-dir crates/uggla-agent/fuzz --target x86_64-unknown-linux-gnu ws_frame -- -max_total_time=540
             for t in cdp_msg element_ref; do
-              cargo +nightly fuzz run --fuzz-dir crates/orcinus-sandbox/fuzz --target x86_64-unknown-linux-gnu "$t" -- -max_total_time=450
+              cargo +nightly fuzz run --fuzz-dir crates/uggla-sandbox/fuzz --target x86_64-unknown-linux-gnu "$t" -- -max_total_time=450
             done
           fi
 
@@ -136,7 +136,7 @@ jobs:
       - uses: actions/checkout@v4
       - name: Budget-capped weekly live E2E & vision placeholder
         run: |
-          echo "Deferred Track 1 (Owner: @chirag2793, stage: post-R6): weekly budget-capped live provider E2E (enabled once ORCINUS_WEEKLY_LIVE_KEY configured)."
+          echo "Deferred Track 1 (Owner: @chirag2793, stage: post-R6): weekly budget-capped live provider E2E (enabled once UGGLA_WEEKLY_LIVE_KEY configured)."
           echo "Deferred Track 2 (Owner: @chirag2793, stage: post-R6): vision/screenshot accuracy eval (blocked on CHK009 / R6 vision decision)."
 
   fuzz-003:
@@ -149,10 +149,10 @@ jobs:
         run: |
           cargo install --locked cargo-fuzz || true
           if command -v cargo-fuzz >/dev/null 2>&1; then
-            cargo +nightly fuzz run --fuzz-dir crates/orcinus-core/fuzz --target x86_64-unknown-linux-gnu origin_match -- -max_total_time=900
-            cargo +nightly fuzz run --fuzz-dir crates/orcinus-tools/fuzz --target x86_64-unknown-linux-gnu pii_detect -- -max_total_time=900
-            cargo +nightly fuzz run --fuzz-dir crates/orcinus-approvals/fuzz --target x86_64-unknown-linux-gnu policy_rule -- -max_total_time=900
-            cargo +nightly fuzz run --fuzz-dir crates/orcinus-approvals/fuzz --target x86_64-unknown-linux-gnu approval_env -- -max_total_time=900
+            cargo +nightly fuzz run --fuzz-dir crates/uggla-core/fuzz --target x86_64-unknown-linux-gnu origin_match -- -max_total_time=900
+            cargo +nightly fuzz run --fuzz-dir crates/uggla-tools/fuzz --target x86_64-unknown-linux-gnu pii_detect -- -max_total_time=900
+            cargo +nightly fuzz run --fuzz-dir crates/uggla-approvals/fuzz --target x86_64-unknown-linux-gnu policy_rule -- -max_total_time=900
+            cargo +nightly fuzz run --fuzz-dir crates/uggla-approvals/fuzz --target x86_64-unknown-linux-gnu approval_env -- -max_total_time=900
           fi
 
   erasure-and-soak-003:
@@ -165,10 +165,10 @@ jobs:
           toolchain: "1.100.1"
       - name: Run 003 erasure crash matrix, KMS failure injection, reaper soak & tombstone replay
         run: |
-          cargo test --locked -p orcinus-vault --test gdpr_erasure -- --nocapture
-          cargo test --locked -p orcinus-scheduler --test reaper_ttl -- --nocapture
-          cargo test --locked -p orcinus-tests --test security failure_injection_003 -- --nocapture
-          cargo test --locked -p orcinus-tests --test integration gdpr -- --nocapture
+          cargo test --locked -p uggla-vault --test gdpr_erasure -- --nocapture
+          cargo test --locked -p uggla-scheduler --test reaper_ttl -- --nocapture
+          cargo test --locked -p uggla-tests --test security failure_injection_003 -- --nocapture
+          cargo test --locked -p uggla-tests --test integration gdpr -- --nocapture
 
   deferred-003-tracks:
     name: 003 Deferred Tracks (External Crypto Review & GDPR DSAR Counsel Audit) [@chirag2793]
@@ -226,7 +226,7 @@ jobs:
       - name: Extended fuzz & property corpus (XSS sanitizer, WS reducer, route params, CSP, canaries)
         working-directory: apps/web
         env:
-          ORCINUS_FUZZ_ITERATIONS: "10000"
+          UGGLA_FUZZ_ITERATIONS: "10000"
         run: pnpm exec vitest run src/__tests__/fuzz/fuzzTargets.test.ts src/__tests__/props/invariants.prop.test.ts src/components/__tests__/SafeMarkdown.test.tsx src/api/__tests__/eventReducer.test.ts src/security/csp.test.ts src/security/canary.test.ts
       - name: Stryker mutation testing gate (>=70% break on reducers/sanitizers/security)
         working-directory: apps/web
@@ -254,7 +254,7 @@ jobs:
           cargo install --locked cargo-fuzz || true
           if command -v cargo-fuzz >/dev/null 2>&1; then
             for t in manifest_parse oauth_redirect tool_desc mcp_message; do
-              cargo +nightly fuzz run --fuzz-dir crates/orcinus-mcp/fuzz --target x86_64-unknown-linux-gnu "$t" -- -max_total_time=900
+              cargo +nightly fuzz run --fuzz-dir crates/uggla-mcp/fuzz --target x86_64-unknown-linux-gnu "$t" -- -max_total_time=900
             done
           fi
       - name: Run 005 extended corpus mutation harness
@@ -263,8 +263,8 @@ jobs:
           toolchain: "1.100.1"
       - name: Run fuzz_005 extended iterations
         env:
-          ORCINUS_FUZZ_ITERATIONS: "50000"
-        run: cargo test --locked -p orcinus-tests --test security fuzz_005 -- --nocapture
+          UGGLA_FUZZ_ITERATIONS: "50000"
+        run: cargo test --locked -p uggla-tests --test security fuzz_005 -- --nocapture
 
   nightly-005-connectors:
     name: 005 Weekly Live-Sandbox Contract Stub, Schema Drift & Trust-Root Revocation Drill [@chirag2793]
@@ -276,12 +276,12 @@ jobs:
           toolchain: "1.100.1"
       - name: Run 005 connector security, schema-drift, and trust-root revocation drills
         run: |
-          cargo test --locked -p orcinus-mcp -p orcinus-search -p orcinus-mcp-first -p orcinus-mcp-kit -- --nocapture
-          cargo test --locked -p orcinus-tests --test security -- fuzz_005 egress_005 leak_canaries_005 failure_injection_005 --nocapture
-          cargo test --locked -p orcinus-tests --test contract migrations_005 -- --nocapture
+          cargo test --locked -p uggla-mcp -p uggla-search -p uggla-mcp-first -p uggla-mcp-kit -- --nocapture
+          cargo test --locked -p uggla-tests --test security -- fuzz_005 egress_005 leak_canaries_005 failure_injection_005 --nocapture
+          cargo test --locked -p uggla-tests --test contract migrations_005 -- --nocapture
       - name: Weekly live-sandbox connector contract stub
         run: |
-          echo "Weekly live-sandbox contract stub (Owner: @chirag2793): enabled when ORCINUS_WEEKLY_LIVE_CONNECTORS=1 with sandboxed test credentials."
+          echo "Weekly live-sandbox contract stub (Owner: @chirag2793): enabled when UGGLA_WEEKLY_LIVE_CONNECTORS=1 with sandboxed test credentials."
 
   deferred-005-tracks:
     name: 005 Deferred Tracks (OAuth Provider Verification & Public Marketplace Abuse Red-Team) [@chirag2793]
@@ -305,7 +305,7 @@ jobs:
           cargo install --locked cargo-fuzz || true
           if command -v cargo-fuzz >/dev/null 2>&1; then
             for t in webhook_payload cron_expr skill_bundle receipt_json app_event teach_recording; do
-              cargo +nightly fuzz run --fuzz-dir crates/orcinus-scheduler/fuzz --target x86_64-unknown-linux-gnu "$t" -- -max_total_time=600
+              cargo +nightly fuzz run --fuzz-dir crates/uggla-scheduler/fuzz --target x86_64-unknown-linux-gnu "$t" -- -max_total_time=600
             done
           fi
       - name: Run fuzz_006 extended iterations
@@ -314,8 +314,8 @@ jobs:
           toolchain: "1.100.1"
       - name: Run fuzz_006 50k mutations
         env:
-          ORCINUS_FUZZ_ITERATIONS: "50000"
-        run: cargo test --locked -p orcinus-tests --test security fuzz_006 -- --nocapture
+          UGGLA_FUZZ_ITERATIONS: "50000"
+        run: cargo test --locked -p uggla-tests --test security fuzz_006 -- --nocapture
 
   nightly-006-routines:
     name: 006 Stress (10k fires x 8 workers), DST, 7-Day Soak & Failure Injection [@chirag2793]
@@ -327,13 +327,13 @@ jobs:
           toolchain: "1.100.1"
       - name: Run 10k x 8 worker stress on SQLite & Postgres, soak, leak canaries & failure injection
         env:
-          ORCINUS_STRESS_10K: "1"
+          UGGLA_STRESS_10K: "1"
         run: |
-          cargo test --locked -p orcinus-scheduler --test stress_006 -- --nocapture
-          cargo test --locked -p orcinus-tests --test contract -- scheduler_006 migrations_006 --nocapture
-          cargo test --locked -p orcinus-tests --test props -- scheduler_006 routines_006 --nocapture
-          cargo test --locked -p orcinus-tests --test security -- failure_injection_006 leak_canaries_006 --nocapture
-          cargo test --locked -p orcinus-tests --test integration -- soak_006 packaging_006 --nocapture
+          cargo test --locked -p uggla-scheduler --test stress_006 -- --nocapture
+          cargo test --locked -p uggla-tests --test contract -- scheduler_006 migrations_006 --nocapture
+          cargo test --locked -p uggla-tests --test props -- scheduler_006 routines_006 --nocapture
+          cargo test --locked -p uggla-tests --test security -- failure_injection_006 leak_canaries_006 --nocapture
+          cargo test --locked -p uggla-tests --test integration -- soak_006 packaging_006 --nocapture
 
   deferred-006-tracks:
     name: 006 Deferred Tracks (30-Day Routine Trial & External Cosign Verifier Interop) [@chirag2793]
@@ -366,8 +366,8 @@ jobs:
           toolchain: "1.100.1"
       - name: Run fuzz_007 50k mutations
         env:
-          ORCINUS_FUZZ_ITERATIONS: "50000"
-        run: cargo test --locked -p orcinus-tests --test security fuzz_007 -- --nocapture
+          UGGLA_FUZZ_ITERATIONS: "50000"
+        run: cargo test --locked -p uggla-tests --test security fuzz_007 -- --nocapture
 
   nightly-007-desktop:
     name: 007 Desktop Drivers, STT, Importer, Redactor, Rollback & Leak Canaries [@chirag2793]
@@ -379,12 +379,12 @@ jobs:
           toolchain: "1.100.1"
       - name: Run 007 full security, failure injection, migration & policy suites
         run: |
-          cargo test --locked -p orcinus-desktop -p orcinus-stt -p orcinus-import -p orcinus-redactor -- --nocapture
-          cargo test --locked -p orcinus-sandbox --test drivers_007_contract -- --nocapture
-          cargo test --locked -p orcinus-tests --test contract migrations_007 -- --nocapture
-          cargo test --locked -p orcinus-tests --test props desktop_007 -- --nocapture
-          cargo test --locked -p orcinus-tests --test integration desktop_policy_lock_007 -- --nocapture
-          cargo test --locked -p orcinus-tests --test security -- failure_injection_007 leak_canaries_007 --nocapture
+          cargo test --locked -p uggla-desktop -p uggla-stt -p uggla-import -p uggla-redactor -- --nocapture
+          cargo test --locked -p uggla-sandbox --test drivers_007_contract -- --nocapture
+          cargo test --locked -p uggla-tests --test contract migrations_007 -- --nocapture
+          cargo test --locked -p uggla-tests --test props desktop_007 -- --nocapture
+          cargo test --locked -p uggla-tests --test integration desktop_policy_lock_007 -- --nocapture
+          cargo test --locked -p uggla-tests --test security -- failure_injection_007 leak_canaries_007 --nocapture
           ./scripts/vm-matrix.sh --verify-local
 
   deferred-007-tracks:
@@ -413,7 +413,7 @@ jobs:
           cargo install --locked cargo-fuzz || true
           if command -v cargo-fuzz >/dev/null 2>&1; then
             for t in cdp_ax_tree proxy_request_line download_filename host_guest_frame; do
-              cargo +nightly fuzz run --fuzz-dir crates/orcinus-sandbox/fuzz --target x86_64-unknown-linux-gnu "$t" -- -max_total_time=900
+              cargo +nightly fuzz run --fuzz-dir crates/uggla-sandbox/fuzz --target x86_64-unknown-linux-gnu "$t" -- -max_total_time=900
             done
           fi
       - name: Switch to pinned stable for smoke mutations
@@ -421,7 +421,7 @@ jobs:
         with:
           toolchain: "1.100.1"
       - name: Run fuzz_013 deterministic mutations
-        run: cargo test --locked -p orcinus-tests --test security fuzz_013 -- --nocapture
+        run: cargo test --locked -p uggla-tests --test security fuzz_013 -- --nocapture
 
   nightly-013-computer:
     name: 013 Egress Escape, Browser CDP, Failure Injection, Soak & Leak Canaries [@chirag2793]
@@ -433,10 +433,10 @@ jobs:
           toolchain: "1.100.1"
       - name: Run 013 full suites and leak canaries
         run: |
-          cargo test --locked -p orcinus-tests --test contract migrations_013 -- --nocapture
-          cargo test --locked -p orcinus-tests --test props bot_computer_013 -- --nocapture
-          cargo test --locked -p orcinus-tests --test integration bot_computer_013 -- --nocapture
-          cargo test --locked -p orcinus-tests --test security -- egress_escape_013 browser_cdp_013 failure_injection_013 leak_canaries_013 --nocapture
+          cargo test --locked -p uggla-tests --test contract migrations_013 -- --nocapture
+          cargo test --locked -p uggla-tests --test props bot_computer_013 -- --nocapture
+          cargo test --locked -p uggla-tests --test integration bot_computer_013 -- --nocapture
+          cargo test --locked -p uggla-tests --test security -- egress_escape_013 browser_cdp_013 failure_injection_013 leak_canaries_013 --nocapture
 
   live-browser-013:
     name: 013 Real Chromium in the hardened container, live [@chirag2793]
@@ -456,8 +456,8 @@ jobs:
         run: ./scripts/build-guest-image.sh
       - name: Run the live browser tests (real HTTPS through the egress tunnel)
         env:
-          ORCINUS_GUEST_IMAGE: orcinusbot/guest:013
-        run: cargo test --locked -p orcinus-tests --test integration browser_live_013 -- --ignored --nocapture --test-threads=1
+          UGGLA_GUEST_IMAGE: uggla/guest:013
+        run: cargo test --locked -p uggla-tests --test integration browser_live_013 -- --ignored --nocapture --test-threads=1
 
   deferred-013-tracks:
     name: 013 Deferred Tracks (8h Browser Soak, Real-Site Compatibility & 3-Nightly Gate) [@chirag2793]

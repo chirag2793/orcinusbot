@@ -14,7 +14,7 @@ import {
 } from "./decision";
 
 export * from "./decision";
-import { useOrcinusApp } from "../../state/sessionStore";
+import { useUgglaApp } from "../../state/sessionStore";
 
 function getEffectiveState(approval: ApprovalView): string {
   if (approval.state === "pending" && isApprovalExpired(approval)) {
@@ -75,7 +75,7 @@ interface StatusMessage {
 
 export function ApprovalsView(): React.ReactElement {
   const intl = useIntl();
-  const { api, timeZone, pushNotification } = useOrcinusApp();
+  const { api, timeZone, pushNotification } = useUgglaApp();
 
   const [approvals, setApprovals] = React.useState<readonly ApprovalView[]>([]);
   const [selectedId, setSelectedId] = React.useState<string | null>(null);

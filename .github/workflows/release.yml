@@ -78,7 +78,7 @@ jobs:
           cargo build --release --no-default-features --features edition-hosted -p worker
           cargo build --release --no-default-features --features edition-local  -p server-local
           cargo build --release -p sandboxd-host
-          cargo build --release -p orcinus-guest --target x86_64-unknown-linux-musl
+          cargo build --release -p uggla-guest --target x86_64-unknown-linux-musl
           cp target/release/server-hosted dist/
           cp target/release/worker dist/
           cp target/release/server-local dist/
@@ -99,15 +99,15 @@ jobs:
         with:
           subject-path: "dist/*"
       - name: Sign guest OCI image digest (Cosign keyless placeholder)
-        if: env.ORCINUS_GUEST_IMAGE_DIGEST != ''
+        if: env.UGGLA_GUEST_IMAGE_DIGEST != ''
         uses: sigstore/cosign-installer@v3
       - name: Cosign sign guest image
-        if: env.ORCINUS_GUEST_IMAGE_DIGEST != ''
-        run: cosign sign --yes "${{ env.ORCINUS_GUEST_IMAGE_DIGEST }}"
+        if: env.UGGLA_GUEST_IMAGE_DIGEST != ''
+        run: cosign sign --yes "${{ env.UGGLA_GUEST_IMAGE_DIGEST }}"
       - name: Upload release bundle artifact
         uses: actions/upload-artifact@v4
         with:
-          name: orcinusbot-release-bundle
+          name: uggla-release-bundle
           path: dist/
 
   desktop-installers:
@@ -134,14 +134,14 @@ jobs:
           toolchain: "1.100"
       - name: Verify fail-closed codesign & build desktop shell
         env:
-          ORCINUS_UPDATE_CHANNEL: ${{ github.ref_type == 'tag' && 'stable' || 'beta' }}
-          ORCINUS_CODESIGN_MODE: ${{ github.ref_type == 'tag' && 'live' || 'test-cert' }}
+          UGGLA_UPDATE_CHANNEL: ${{ github.ref_type == 'tag' && 'stable' || 'beta' }}
+          UGGLA_CODESIGN_MODE: ${{ github.ref_type == 'tag' && 'live' || 'test-cert' }}
         run: |
-          cargo build --release -p orcinus-desktop
+          cargo build --release -p uggla-desktop
           if [ "${{ runner.os }}" = "Linux" ]; then
-            ./scripts/package-linux-deb.sh target/release/orcinus-desktop 0.7.0 dist/desktop amd64
+            ./scripts/package-linux-deb.sh target/release/uggla-desktop 0.7.0 dist/desktop amd64
           elif [ "${{ runner.os }}" = "Windows" ]; then
-            bash ./scripts/codesign-windows.sh target/release/orcinus-desktop.exe
+            bash ./scripts/codesign-windows.sh target/release/uggla-desktop.exe
           fi
 
   vm-matrix:
@@ -163,7 +163,7 @@ jobs:
     steps:
       - uses: actions/download-artifact@v4
         with:
-          name: orcinusbot-release-bundle
+          name: uggla-release-bundle
           path: dist
       - name: Create GitHub Release
         uses: softprops/action-gh-release@v2

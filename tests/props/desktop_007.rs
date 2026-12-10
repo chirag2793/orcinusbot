@@ -1,9 +1,9 @@
 use std::collections::BTreeSet;
 
-use orcinus_redactor::classes::SensitiveClass;
-use orcinus_redactor::redact::PrivacyRedactor;
-use orcinus_sandbox::guest_catalog::{GuestCatalog, GuestImageVerifier};
 use proptest::prelude::*;
+use uggla_redactor::classes::SensitiveClass;
+use uggla_redactor::redact::PrivacyRedactor;
+use uggla_sandbox::guest_catalog::{GuestCatalog, GuestImageVerifier};
 
 proptest! {
     #![proptest_config(ProptestConfig::with_cases(64))]
@@ -37,8 +37,8 @@ proptest! {
     #[test]
     fn guest_catalog_refuses_path_traversal_slugs(bad in "\\.\\./[a-z]{1,8}") {
         let key = ed25519_dalek::SigningKey::from_bytes(&[0x13u8; 32]);
-        let verifier = GuestImageVerifier::new(key.verifying_key(), "/tmp/orcinus-prop-cache");
-        let cat = orcinus_sandbox::guest_catalog::sign_guest_catalog(
+        let verifier = GuestImageVerifier::new(key.verifying_key(), "/tmp/uggla-prop-cache");
+        let cat = uggla_sandbox::guest_catalog::sign_guest_catalog(
             GuestCatalog {
                 version: 1,
                 images: vec![],

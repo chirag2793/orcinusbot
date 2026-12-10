@@ -9,7 +9,7 @@ Follow-up TODOs: none
 Sources: README.md (Architecture & v0.1.0 Build Plan, rev. 4 Dec 2026), enterprise_sw_ai_security.md
 -->
 
-# OrcinusBot Constitution
+# Uggla Constitution
 
 ## Core Principles
 

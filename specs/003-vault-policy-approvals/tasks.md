@@ -7,7 +7,7 @@ Tests first (Constitution X). Depends on 001 (store, audit, infra) and 002 (runs
 
 ## Phase A — Crypto core
 - [x] T001 Tests: envelope round-trip, wrong-key, nonce uniqueness, zeroize probe, `Debug` redaction
-- [x] T002 [P] `orcinus-vault` envelope + `DekEnvelope`; `SecretsBackend` trait; keychain+Argon2id backend
+- [x] T002 [P] `uggla-vault` envelope + `DekEnvelope`; `SecretsBackend` trait; keychain+Argon2id backend
 - [x] T003 [P] KMS backend (`aws-sdk-kms`) with localstack tests; KMS-outage ⇒ fail closed
 - **Gate A**: crypto tests + canary scan clean.
 
@@ -20,7 +20,7 @@ Tests first (Constitution X). Depends on 001 (store, audit, infra) and 002 (runs
 ## Phase C — Policy & approvals (US2)
 - [x] T007 Tests: property (deny wins, error⇒deny, unknown tool⇒deny), dry-run no-effect test
 - [x] T008 Policy engine + rule store; default risk-class table
-- [x] T009 Taint propagation in `orcinus-tools` (structural labels on tool output, run taint flag)
+- [x] T009 Taint propagation in `uggla-tools` (structural labels on tool output, run taint flag)
 - [x] T010 Approvals queue, signed decisions, expiry sweeper, request-hash binding
 - [x] T011 Run suspend/resume without holding a worker (integration with 002 checkpoints); ≤ 2 s resume
 - **Gate C**: SC-002, SC-007.

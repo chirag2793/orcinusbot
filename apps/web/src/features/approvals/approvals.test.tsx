@@ -3,15 +3,15 @@ import { render, screen, waitFor, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import axe from "axe-core";
 import { afterEach, describe, expect, it, vi } from "vitest";
-import { ApiError, type OrcinusApiClient } from "../../api/client";
+import { ApiError, type UgglaApiClient } from "../../api/client";
 import type { ApprovalView, UiSession } from "../../api/types";
-import type { OrcinusWsClient } from "../../api/wsClient";
+import type { UgglaWsClient } from "../../api/wsClient";
 import {
   resetPlatformAdapterForTest,
   setPlatformAdapterForTest,
   type PlatformCapabilities,
 } from "../../platform";
-import { OrcinusAppProvider, useOrcinusApp } from "../../state/sessionStore";
+import { UgglaAppProvider, useUgglaApp } from "../../state/sessionStore";
 import { ApprovalsView, buildSignedApprovalPayload } from "./ApprovalsView";
 
 const TEST_SESSION: UiSession = {
@@ -47,7 +47,7 @@ function makeApproval(overrides: Partial<ApprovalView> = {}): ApprovalView {
   };
 }
 
-function createMockApi(overrides: Partial<OrcinusApiClient> = {}): OrcinusApiClient {
+function createMockApi(overrides: Partial<UgglaApiClient> = {}): UgglaApiClient {
   return {
     listApprovals: vi.fn().mockResolvedValue([makeApproval()]),
     getApproval: vi.fn().mockResolvedValue(makeApproval()),
@@ -71,11 +71,11 @@ function createMockApi(overrides: Partial<OrcinusApiClient> = {}): OrcinusApiCli
       },
     }),
     ...overrides,
-  } as unknown as OrcinusApiClient;
+  } as unknown as UgglaApiClient;
 }
 
 function NotificationProbe(): React.ReactElement {
-  const { notifications } = useOrcinusApp();
+  const { notifications } = useUgglaApp();
   return (
     <aside aria-label="In-app notifications probe">
       <ul data-testid="notifications-list">
@@ -90,15 +90,15 @@ function NotificationProbe(): React.ReactElement {
   );
 }
 
-function renderApprovalsView(api: OrcinusApiClient): ReturnType<typeof render> {
+function renderApprovalsView(api: UgglaApiClient): ReturnType<typeof render> {
   const ws = {
     getConnectionState: () => "disconnected" as const,
     onStateChange: () => () => {},
     disconnect: () => {},
-  } as unknown as OrcinusWsClient;
+  } as unknown as UgglaWsClient;
 
   return render(
-    <OrcinusAppProvider
+    <UgglaAppProvider
       apiClient={api}
       wsClient={ws}
       initialSession={TEST_SESSION}
@@ -120,7 +120,7 @@ function renderApprovalsView(api: OrcinusApiClient): ReturnType<typeof render> {
         <ApprovalsView />
         <NotificationProbe />
       </main>
-    </OrcinusAppProvider>,
+    </UgglaAppProvider>,
   );
 }
 
@@ -135,7 +135,7 @@ describe("ApprovalsView (T013)", () => {
       id: "apr-low",
       summary: "Fetch issue list <script>alert(1)</script> sk-secret12345678",
       risk_class: "low",
-      origin: "https://API.GitHub.COM/repos/orcinus",
+      origin: "https://API.GitHub.COM/repos/uggla",
       tainted: false,
       request_hash_hex: "1111222233334444",
     });

@@ -2,11 +2,11 @@ use std::collections::BTreeMap;
 use std::fs;
 use std::process::Stdio;
 
-use orcinus_core::SandboxId;
-use orcinus_guest::{GuestConfig, run_guest};
-use orcinus_sandbox::host_channel::HostChannelListener;
-use orcinus_sandbox::protocol::ProtocolErrorCode;
 use tempfile::tempdir;
+use uggla_core::SandboxId;
+use uggla_guest::{GuestConfig, run_guest};
+use uggla_sandbox::host_channel::HostChannelListener;
+use uggla_sandbox::protocol::ProtocolErrorCode;
 
 #[tokio::test]
 async fn outbound_unix_channel_exec_file_confine_and_mid_exec_kill() {
@@ -109,13 +109,13 @@ async fn guest_process_has_zero_listening_tcp_udp_sockets_and_no_secrets() {
         .await
         .unwrap();
 
-    let bin = orcinus_tests::ensure_sandboxd_bin();
+    let bin = uggla_tests::ensure_sandboxd_bin();
     let mut child = tokio::process::Command::new(&bin)
         .env_clear()
-        .env("ORCINUS_CHAN_SOCK", &sock_path)
-        .env("ORCINUS_SANDBOX_ID", sandbox_id.to_string())
-        .env("ORCINUS_START_TOKEN_HEX", hex::encode(start_token))
-        .env("ORCINUS_WORKSPACE", &workspace)
+        .env("UGGLA_CHAN_SOCK", &sock_path)
+        .env("UGGLA_SANDBOX_ID", sandbox_id.to_string())
+        .env("UGGLA_START_TOKEN_HEX", hex::encode(start_token))
+        .env("UGGLA_WORKSPACE", &workspace)
         .env("PATH", "/usr/bin:/bin")
         .stdout(Stdio::null())
         .stderr(Stdio::null())

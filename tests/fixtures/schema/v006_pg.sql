@@ -199,6 +199,6 @@ GRANT SELECT, INSERT, UPDATE, DELETE ON
   routines, routine_fires, webhook_deliveries, memories,
   skills, bot_skill_allow, event_subscriptions, event_deliveries,
   proposals, teach_recordings
-  TO orcinus_app;
+  TO uggla_app;
 
-GRANT SELECT, INSERT ON skill_versions, receipts TO orcinus_app;
+GRANT SELECT, INSERT ON skill_versions, receipts TO uggla_app;

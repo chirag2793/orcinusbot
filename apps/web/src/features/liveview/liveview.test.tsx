@@ -3,10 +3,10 @@ import { act, fireEvent, render, screen, waitFor } from "@testing-library/react"
 import userEvent from "@testing-library/user-event";
 import axe from "axe-core";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
-import { ApiError, createApiClient, type OrcinusApiClient } from "../../api/client";
+import { ApiError, createApiClient, type UgglaApiClient } from "../../api/client";
 import type { ControlLeaseRecord, UiSession } from "../../api/types";
-import { OrcinusWsClient, type WebSocketLike } from "../../api/wsClient";
-import { OrcinusAppProvider } from "../../state/sessionStore";
+import { UgglaWsClient, type WebSocketLike } from "../../api/wsClient";
+import { UgglaAppProvider } from "../../state/sessionStore";
 import { LiveViewPanel, type LiveViewAdapter } from "./LiveViewPanel";
 
 class MockWebSocket implements WebSocketLike {
@@ -54,16 +54,16 @@ const TEST_SESSION: UiSession = {
 };
 
 function createHarness(): {
-  api: OrcinusApiClient;
-  ws: OrcinusWsClient;
+  api: UgglaApiClient;
+  ws: UgglaWsClient;
   wsSockets: MockWebSocket[];
   streamSockets: MockWebSocket[];
 } {
   const wsSockets: MockWebSocket[] = [];
   const streamSockets: MockWebSocket[] = [];
 
-  const ws = new OrcinusWsClient({
-    url: "wss://orcinus.local/v1/ws",
+  const ws = new UgglaWsClient({
+    url: "wss://uggla.local/v1/ws",
     baseDelayMs: 50,
     maxDelayMs: 200,
     jitterFactor: 0,
@@ -94,7 +94,7 @@ describe("LiveViewPanel", () => {
   it("renders with zero required props, defaults to View-only mode, and passes axe accessibility checks", async () => {
     const harness = createHarness();
     const { container } = render(
-      <OrcinusAppProvider
+      <UgglaAppProvider
         apiClient={harness.api}
         wsClient={harness.ws}
         initialSession={TEST_SESSION}
@@ -103,7 +103,7 @@ describe("LiveViewPanel", () => {
         <main id="main-content">
           <LiveViewPanel />
         </main>
-      </OrcinusAppProvider>,
+      </UgglaAppProvider>,
     );
 
     const banner = await screen.findByRole("status");
@@ -144,7 +144,7 @@ describe("LiveViewPanel", () => {
       | null = null;
 
     render(
-      <OrcinusAppProvider
+      <UgglaAppProvider
         apiClient={harness.api}
         wsClient={harness.ws}
         initialSession={TEST_SESSION}
@@ -177,13 +177,13 @@ describe("LiveViewPanel", () => {
             };
           }}
         />
-      </OrcinusAppProvider>,
+      </UgglaAppProvider>,
     );
 
     // Deliver PNG frame and terminal output
     act(() => {
       capturedCallbacks?.onPngFrame(new Uint8Array([137, 80, 78, 71]));
-      capturedCallbacks?.onTerminalOutput("term-1", "orcinus@sandbox:~$ ");
+      capturedCallbacks?.onTerminalOutput("term-1", "uggla@sandbox:~$ ");
     });
 
     const canvas = screen.getByTestId("liveview-surface");
@@ -195,7 +195,7 @@ describe("LiveViewPanel", () => {
 
     // Switch to Terminal tab -> terminal input must be disabled in view-only mode
     await user.click(screen.getByRole("tab", { name: /terminal/i }));
-    expect(screen.getByText(/orcinus@sandbox:~\$/)).toBeInTheDocument();
+    expect(screen.getByText(/uggla@sandbox:~\$/)).toBeInTheDocument();
     const termInput = screen.getByLabelText(/terminal command/i);
     expect(termInput).toBeDisabled();
     expect(sentTerminal).toHaveLength(0);
@@ -244,7 +244,7 @@ describe("LiveViewPanel", () => {
     );
 
     render(
-      <OrcinusAppProvider
+      <UgglaAppProvider
         apiClient={harness.api}
         wsClient={harness.ws}
         initialSession={TEST_SESSION}
@@ -269,7 +269,7 @@ describe("LiveViewPanel", () => {
             attachExternalSurface: () => () => {},
           })}
         />
-      </OrcinusAppProvider>,
+      </UgglaAppProvider>,
     );
 
     await user.click(screen.getByRole("button", { name: /take control/i }));
@@ -304,7 +304,7 @@ describe("LiveViewPanel", () => {
     vi.spyOn(harness.api, "acquireLease").mockResolvedValue(expiringLease);
 
     render(
-      <OrcinusAppProvider
+      <UgglaAppProvider
         apiClient={harness.api}
         wsClient={harness.ws}
         initialSession={TEST_SESSION}
@@ -318,7 +318,7 @@ describe("LiveViewPanel", () => {
             return s;
           }}
         />
-      </OrcinusAppProvider>,
+      </UgglaAppProvider>,
     );
 
     await waitFor(() => {
@@ -414,7 +414,7 @@ describe("LiveViewPanel", () => {
     const onHelpResolved = vi.fn();
 
     render(
-      <OrcinusAppProvider
+      <UgglaAppProvider
         apiClient={harness.api}
         wsClient={harness.ws}
         initialSession={TEST_SESSION}
@@ -446,7 +446,7 @@ describe("LiveViewPanel", () => {
             };
           }}
         />
-      </OrcinusAppProvider>,
+      </UgglaAppProvider>,
     );
 
     act(() => {

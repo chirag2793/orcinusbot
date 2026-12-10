@@ -1,6 +1,6 @@
 import * as React from "react";
 import type { ApprovalView } from "../../api/types";
-import { useOrcinusApp } from "../../state/sessionStore";
+import { useUgglaApp } from "../../state/sessionStore";
 import { isApprovalExpired } from "./decision";
 
 export const APPROVER_ROLES: readonly string[] = ["owner", "admin", "operator"];
@@ -10,7 +10,7 @@ export function usePendingApprovals(
   intervalMs: number,
   refreshKey = "",
 ): { readonly pending: readonly ApprovalView[]; readonly refresh: () => Promise<void> } {
-  const { api, session, hasRole } = useOrcinusApp();
+  const { api, session, hasRole } = useUgglaApp();
   const enabled = Boolean(session?.authenticated) && hasRole(APPROVER_ROLES);
   const [pending, setPending] = React.useState<readonly ApprovalView[]>([]);
 

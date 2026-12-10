@@ -38,8 +38,8 @@ variable "restore_role_arns" {
 locals {
   lock_mode = contains(["staging", "prod"], var.environment) ? "COMPLIANCE" : "GOVERNANCE"
   buckets = {
-    siem_logs               = "orcinus-${var.environment}-${var.account_id}-siem-logs"
-    shredded_key_tombstones = "orcinus-${var.environment}-${var.account_id}-shredded-key-tombstones"
+    siem_logs               = "uggla-${var.environment}-${var.account_id}-siem-logs"
+    shredded_key_tombstones = "uggla-${var.environment}-${var.account_id}-shredded-key-tombstones"
   }
 }
 

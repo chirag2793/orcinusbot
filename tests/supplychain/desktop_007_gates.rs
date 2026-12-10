@@ -57,10 +57,10 @@ fn desktop_007_supplychain_pins_no_gpl_no_unsafe_and_checked_in_fuzz_targets() {
     // Zero unsafe blocks in 007 crates & desktop shell
     for rel in [
         "apps/desktop/src-tauri/src",
-        "crates/orcinus-stt/src",
-        "crates/orcinus-import/src",
-        "crates/orcinus-redactor/src",
-        "crates/orcinus-sandbox/src/drivers",
+        "crates/uggla-stt/src",
+        "crates/uggla-import/src",
+        "crates/uggla-redactor/src",
+        "crates/uggla-sandbox/src/drivers",
     ] {
         let mut files = Vec::new();
         collect_rs_files(&root.join(rel), &mut files);
@@ -77,10 +77,10 @@ fn desktop_007_supplychain_pins_no_gpl_no_unsafe_and_checked_in_fuzz_targets() {
 
     // Zero edition-hosted/edition-local cfgs under crates/
     for rel in [
-        "crates/orcinus-stt/src",
-        "crates/orcinus-import/src",
-        "crates/orcinus-redactor/src",
-        "crates/orcinus-sandbox/src/drivers",
+        "crates/uggla-stt/src",
+        "crates/uggla-import/src",
+        "crates/uggla-redactor/src",
+        "crates/uggla-sandbox/src/drivers",
     ] {
         let mut files = Vec::new();
         collect_rs_files(&root.join(rel), &mut files);

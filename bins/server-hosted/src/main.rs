@@ -9,9 +9,9 @@ use std::sync::Arc;
 #[cfg(test)]
 use axum::Router;
 #[cfg(test)]
-use orcinus_agent::build_default_server_router;
-use orcinus_core::Edition;
-use orcinus_store::Store;
+use uggla_agent::build_default_server_router;
+use uggla_core::Edition;
+use uggla_store::Store;
 
 #[cfg(test)]
 #[derive(Clone)]
@@ -27,16 +27,16 @@ fn build_router(state: AppState) -> Router {
 
 #[cfg(feature = "edition-hosted")]
 async fn run() -> Result<(), Box<dyn std::error::Error>> {
-    use orcinus_store_pg::{PgStore, PgStoreConfig};
+    use uggla_store_pg::{PgStore, PgStoreConfig};
 
-    let app_url = std::env::var("ORCINUS_PG_URL")
-        .map_err(|_| "ORCINUS_PG_URL must be set for server-hosted")?;
-    let provisioning_url = std::env::var("ORCINUS_PG_PROVISIONING_URL").ok();
-    let ca_pem = match std::env::var("ORCINUS_PG_CA_FILE") {
+    let app_url =
+        std::env::var("UGGLA_PG_URL").map_err(|_| "UGGLA_PG_URL must be set for server-hosted")?;
+    let provisioning_url = std::env::var("UGGLA_PG_PROVISIONING_URL").ok();
+    let ca_pem = match std::env::var("UGGLA_PG_CA_FILE") {
         Ok(path) => Some(std::fs::read(path)?),
         Err(_) => None,
     };
-    let kek = parse_kek_env("ORCINUS_AUDIT_KEK_HEX")?;
+    let kek = parse_kek_env("UGGLA_AUDIT_KEK_HEX")?;
 
     let store = Arc::new(
         PgStore::connect(PgStoreConfig {
@@ -50,17 +50,17 @@ async fn run() -> Result<(), Box<dyn std::error::Error>> {
     );
     store.migrate().await?;
 
-    let addr: SocketAddr = std::env::var("ORCINUS_BIND_ADDR")
+    let addr: SocketAddr = std::env::var("UGGLA_BIND_ADDR")
         .unwrap_or_else(|_| "127.0.0.1:8080".to_string())
         .parse()?;
-    orcinus_agent::runtime::install_crypto_provider();
-    let app = orcinus_agent::build_runtime_router(
+    uggla_agent::runtime::install_crypto_provider();
+    let app = uggla_agent::build_runtime_router(
         store,
         Edition::Hosted,
-        orcinus_agent::runtime::hosted_keys_from_env()?,
+        uggla_agent::runtime::hosted_keys_from_env()?,
     )
     .await?;
-    tracing::info!(%addr, sandbox = orcinus_sandbox::CORE_CRATE, "server-hosted listening");
+    tracing::info!(%addr, sandbox = uggla_sandbox::CORE_CRATE, "server-hosted listening");
     let listener = tokio::net::TcpListener::bind(addr).await?;
     axum::serve(listener, app).await?;
     Ok(())
@@ -106,9 +106,9 @@ mod tests {
     use super::*;
     use core::future::Future;
     use core::pin::Pin;
-    use orcinus_core::{OrgId, OrgResidency};
-    use orcinus_store::{OrgScope, OrganizationRecord, StoreError};
     use tokio::io::{AsyncReadExt, AsyncWriteExt};
+    use uggla_core::{OrgId, OrgResidency};
+    use uggla_store::{OrgScope, OrganizationRecord, StoreError};
 
     struct MockStore {
         healthy: bool,
@@ -211,6 +211,6 @@ mod tests {
     #[cfg(feature = "edition-hosted")]
     #[test]
     fn parse_kek_env_validates_hex_length() {
-        assert!(parse_kek_env("ORCINUS_NONEXISTENT_KEK_VAR").is_err());
+        assert!(parse_kek_env("UGGLA_NONEXISTENT_KEK_VAR").is_err());
     }
 }

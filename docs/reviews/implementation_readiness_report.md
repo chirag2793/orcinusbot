@@ -11,7 +11,7 @@
 
 ### 1. [Blocker] Directory-Level Paths Instead of Exact Repository-Relative File Paths
 * **Affected Scope:** Target Files & Components (lines 188–221, Items 3, 4, 5, 7, 8, 9, 10, 11).
-* **Finding & Guidance:** Bare directories (`crates/orcinus-privacy/`, `crates/orcinus-guardrails/`, `crates/orcinus-store/src/schema/`, `crates/orcinus-sandbox/`, `crates/orcinus-guest/`, `bins/server-hosted/`, `infra/`, `apps/mobile/`, `tests/security/`, etc.) omit exact file paths, `Cargo.toml` manifests (including root workspace `Cargo.toml`), and `src/lib.rs` / `src/main.rs` entrypoints. Replace every directory reference with exact repository-relative file paths.
+* **Finding & Guidance:** Bare directories (`crates/uggla-privacy/`, `crates/uggla-guardrails/`, `crates/uggla-store/src/schema/`, `crates/uggla-sandbox/`, `crates/uggla-guest/`, `bins/server-hosted/`, `infra/`, `apps/mobile/`, `tests/security/`, etc.) omit exact file paths, `Cargo.toml` manifests (including root workspace `Cargo.toml`), and `src/lib.rs` / `src/main.rs` entrypoints. Replace every directory reference with exact repository-relative file paths.
 
 ### 2. [Blocker] Missing Sequential Buildable/Testable Phasing & Checkpoints
 * **Affected Scope:** Detailed Implementation Plan (lines 176–231).
@@ -21,11 +21,11 @@
 * **Affected Scope:** Item 2 (lines 185–187) and Item 8 (lines 210–212).
 * **Finding & Guidance:** `ServiceChannel` lacks trait signatures, async/error types, and leaves SPIFFE/SPIRE vs. KMS short-lived certs and `rustls` vs. `tonic` undecided. `EnterprisePolicyLock` lacks struct fields, serialization schema, and precedence semantics.
 
-### 4. [Blocker] Unspecified Crate APIs & Crypto/Erasure Parameters in `orcinus-privacy`
+### 4. [Blocker] Unspecified Crate APIs & Crypto/Erasure Parameters in `uggla-privacy`
 * **Affected Scope:** Item 3 (lines 188–194).
 * **Finding & Guidance:** `dek.rs` omits DEK envelope format, AEAD cipher, and rotation triggers; `erasure.rs` omits deletion order and idempotent retry handling; `zdr_registry.rs` leaves admin waiver existence/schema open; `reaper.rs` omits default TTL values per resource kind and scheduling interval.
 
-### 5. [Blocker] Unspecified AI Guardrail Mechanisms in `orcinus-guardrails`
+### 5. [Blocker] Unspecified AI Guardrail Mechanisms in `uggla-guardrails`
 * **Affected Scope:** Item 4 (lines 195–200).
 * **Finding & Guidance:** `sanitizer.rs` omits PII/secret detection method and placeholder format; `classifier.rs` omits scoring engine (regex/ONNX/LLM-as-judge), thresholds, and hook signatures; `rate_limit.rs` omits concrete limits, window algorithm, and storage backend.
 
@@ -56,7 +56,7 @@
 
 ## Part 2: Codebase Details Audit (`egm-codebase-details`)
 
-**Workspace Status:** Verified `/home/chirag/Projects/orcinusbot` is **greenfield** (`Cargo.toml`, `.github/workflows/ci.yml`, and `crates/orcinus-core/src/lib.rs` do not exist; only documentation files are present).
+**Workspace Status:** Verified `/home/chirag/Projects/uggla` is **greenfield** (`Cargo.toml`, `.github/workflows/ci.yml`, and `crates/uggla-core/src/lib.rs` do not exist; only documentation files are present).
 
 1. **[Blocker] False `Modify` / `Refactor` Claims Against a Greenfield Workspace (Items 2, 5, 6, 7, 8, 10):** All code items except `README.md` must be marked `Create` (including root `Cargo.toml` and workspace scaffolding), because no crates, binaries, apps, or schemas exist on disk yet.
 2. **[Blocker] Zero-Decision Rule Violations (Items 2–10):** Unspecified traits, schemas, cloud vendor, IaC tool, WORM SIEM protocol, TLS stack, and AI guardrail mechanisms.

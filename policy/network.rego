@@ -1,4 +1,4 @@
-package orcinus.network
+package uggla.network
 
 import rego.v1
 

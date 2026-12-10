@@ -17,12 +17,12 @@ Read by `scripts/check-traceability.sh` (001 T069 pattern). Every FR/SC must lis
 | FR-009 | Inline approvals use the inbox signing path and expiry rules; "Always" only in the inbox. | T038, T042 | `apps/web/src/__tests__/redesign.test.tsx`, `apps/web/src/features/approvals/approvals.test.tsx` |
 | FR-010 | Navigation closed below 48rem; always visible with no menu button above. | T038, T040 | `apps/web/src/__tests__/redesign.test.tsx`, `apps/web/e2e/quality.spec.ts` |
 | FR-011 | Token text/background pairs meet 4.5:1 in every theme. | T038, T039 | `apps/web/src/__tests__/redesign.test.tsx` |
-| FR-012 | Background tasks under the same governance; no nesting; three at once. | T057–T059 | `crates/orcinus-agent/tests/tasks_api.rs`, `tests/contract/tasks_004.rs` |
-| FR-013 | Tasks from untrusted content stay untrusted. | T057, T059 | `crates/orcinus-agent/tests/tasks_api.rs` |
-| FR-014 | Activity readable after reload, in order. | T059, T061 | `crates/orcinus-agent/tests/tasks_api.rs`, `apps/web/src/features/chat/chat.test.tsx` |
+| FR-012 | Background tasks under the same governance; no nesting; three at once. | T057–T059 | `crates/uggla-agent/tests/tasks_api.rs`, `tests/contract/tasks_004.rs` |
+| FR-013 | Tasks from untrusted content stay untrusted. | T057, T059 | `crates/uggla-agent/tests/tasks_api.rs` |
+| FR-014 | Activity readable after reload, in order. | T059, T061 | `crates/uggla-agent/tests/tasks_api.rs`, `apps/web/src/features/chat/chat.test.tsx` |
 | FR-015 | Step labels from structured data. | T060 | `apps/web/src/features/tasks/tasks.test.tsx` |
-| FR-016 | Activity never shows restored private values. | T059, T062 | `crates/orcinus-agent/tests/tasks_api.rs` |
-| FR-017 | Outcome posted exactly once. | T057, T059 | `crates/orcinus-agent/tests/tasks_api.rs`, `tests/contract/tasks_004.rs` |
+| FR-016 | Activity never shows restored private values. | T059, T062 | `crates/uggla-agent/tests/tasks_api.rs` |
+| FR-017 | Outcome posted exactly once. | T057, T059 | `crates/uggla-agent/tests/tasks_api.rs`, `tests/contract/tasks_004.rs` |
 
 ## Success criteria
 

@@ -45,7 +45,7 @@ Stand up the greenfield Rust workspace and its trust foundations: a two-edition 
 | IX. Supply chain | Provenance, SBOM, cargo-deny/audit, Trivy, signed commits, semgrep | Pass |
 | X. Solid, traceable testing | [test-strategy.md](test-strategy.md); tasks T052–T071 (property, fuzz, mutation, failure injection, traceability) | Pass |
 
-**Complexity Tracking**: no unjustified violations. One recorded exception: a sixth-class crate split (`orcinus-store` contract vs two impls) is required by FR-016, not extra complexity.
+**Complexity Tracking**: no unjustified violations. One recorded exception: a sixth-class crate split (`uggla-store` contract vs two impls) is required by FR-016, not extra complexity.
 
 ## Project Structure
 
@@ -75,13 +75,13 @@ clippy.toml / rustfmt.toml
 scripts/{check-no-edition-cfg.sh,build-editions.sh}
 
 crates/
-├── orcinus-core/                # ids, Edition, errors, config, policy.rs, zdr.rs, residency.rs
-├── orcinus-store/               # repository traits, audit chain logic, migrations list, contract tests (feature "contract")
+├── uggla-core/                # ids, Edition, errors, config, policy.rs, zdr.rs, residency.rs
+├── uggla-store/               # repository traits, audit chain logic, migrations list, contract tests (feature "contract")
 │   └── src/schema/{pg/001_privacy_audit.sql, sqlite/001_privacy_audit.sql}
-├── orcinus-store-pg/            # sqlx Postgres impl, TLS 1.3, RLS session scoping
-├── orcinus-store-sqlite/        # sqlx SQLite impl, SQLCipher keying, keychain/Argon2id
-├── orcinus-sandbox/             # SandboxDriver trait, protocol types, ContainerDriver (bollard), egress proxy, telemetry scrubber
-└── orcinus-guest/               # sandboxd (static binary): channel client, exec/files/screenshot/health handlers
+├── uggla-store-pg/            # sqlx Postgres impl, TLS 1.3, RLS session scoping
+├── uggla-store-sqlite/        # sqlx SQLite impl, SQLCipher keying, keychain/Argon2id
+├── uggla-sandbox/             # SandboxDriver trait, protocol types, ContainerDriver (bollard), egress proxy, telemetry scrubber
+└── uggla-guest/               # sandboxd (static binary): channel client, exec/files/screenshot/health handlers
 
 bins/
 ├── server-hosted/               # wires pg store; edition-hosted (skeleton + health)
@@ -104,16 +104,16 @@ infra/terraform/
     └── iam_jit/    # Identity Center permission sets, session ≤ 1h, CloudTrail → WORM
 ```
 
-**Structure Decision**: Library-first workspace under `crates/` with thin binaries in `bins/`, matching README's layout restricted to S0–S1 crates. Crates for later stages (vault, llm, tools, approvals, scheduler, mcp, agent, etc.) are created empty-but-compiling only when their stage starts, except that `orcinus-core` reserves their shared types. Terraform lives under `infra/terraform` as in the design.
+**Structure Decision**: Library-first workspace under `crates/` with thin binaries in `bins/`, matching README's layout restricted to S0–S1 crates. Crates for later stages (vault, llm, tools, approvals, scheduler, mcp, agent, etc.) are created empty-but-compiling only when their stage starts, except that `uggla-core` reserves their shared types. Terraform lives under `infra/terraform` as in the design.
 
 ## Architecture Notes
 
 ### Edition wiring
-`orcinus-core::Edition` enum is data, not a cfg switch. Each binary constructs `Arc<dyn Store>`, `Arc<dyn SecretsBackend>` (S2), `Arc<dyn SandboxDriver>` and passes them to shared builders. Cargo features `edition-hosted`/`edition-local` on binaries gate dependencies only; a `compile_error!` in `bins/*` fires when both are enabled. `scripts/check-no-edition-cfg.sh` greps domain crates for `cfg(feature = "edition-` and fails CI.
+`uggla-core::Edition` enum is data, not a cfg switch. Each binary constructs `Arc<dyn Store>`, `Arc<dyn SecretsBackend>` (S2), `Arc<dyn SandboxDriver>` and passes them to shared builders. Cargo features `edition-hosted`/`edition-local` on binaries gate dependencies only; a `compile_error!` in `bins/*` fires when both are enabled. `scripts/check-no-edition-cfg.sh` greps domain crates for `cfg(feature = "edition-` and fails CI.
 
 ### Store layer
-- `orcinus-store` defines async traits: `OrgRepo`, `SubjectKeyRepo`, `ProviderPolicyRepo`, `RetentionRepo`, `AuditRepo`, plus `Store` (transaction scope + `health`). Contract suite is a generic function `run_all<S: Store>(factory)` so both impls call the same tests.
-- **Postgres**: pool built with `PgConnectOptions::ssl_mode(VerifyFull)` and rustls config pinned to TLS 1.3 only; every transaction begins with `SELECT set_config('app.org_id', $1, true)` (transaction-local). Application connects as `orcinus_app` (NOLOGIN owner `orcinus_owner` owns tables); tables use `ENABLE` + `FORCE ROW LEVEL SECURITY`; policy `org_id = nullif(current_setting('app.org_id', true), '')::uuid` so absent context yields zero rows and failing inserts.
+- `uggla-store` defines async traits: `OrgRepo`, `SubjectKeyRepo`, `ProviderPolicyRepo`, `RetentionRepo`, `AuditRepo`, plus `Store` (transaction scope + `health`). Contract suite is a generic function `run_all<S: Store>(factory)` so both impls call the same tests.
+- **Postgres**: pool built with `PgConnectOptions::ssl_mode(VerifyFull)` and rustls config pinned to TLS 1.3 only; every transaction begins with `SELECT set_config('app.org_id', $1, true)` (transaction-local). Application connects as `uggla_app` (NOLOGIN owner `uggla_owner` owns tables); tables use `ENABLE` + `FORCE ROW LEVEL SECURITY`; policy `org_id = nullif(current_setting('app.org_id', true), '')::uuid` so absent context yields zero rows and failing inserts.
 - **SQLite/SQLCipher**: key = 32 bytes from OS keychain, else Argon2id(passphrase, salt stored in a sidecar header file, m=65536 KiB, t=3, p=4). Supplied to SQLCipher as raw key (`PRAGMA key = "x'…'"`) so `kdf_iter` is moot for the raw-key path; `cipher_page_size=4096` and `kdf_iter=256000` are still set for the passphrase-direct fallback path (see research R3). Verify with `SELECT count(*) FROM sqlite_master` immediately after keying; failure → `StoreError::WrongKey`. Single constant org id. WAL mode.
 - **Migrations**: embedded, ordered, checksummed table `schema_migrations`; refuse if DB version > binary's max (FR-024).
 
@@ -127,7 +127,7 @@ Guest dials host: vsock `(CID 2, port 5252)` on VM drivers; for the container dr
 `decide_provider(org: &OrgResidency, meta: Option<&ProviderZdrMetadata>, waiver: Option<&Waiver>, now) -> Decision` is a pure function; every non-matching branch returns `Block(reason)`. `EnterprisePolicyLock` flags only add restrictions (`true` = forcibly disabled; `Default` = no org-level override). Independently, the local-PC and Chrome-extension surfaces are off until a user opts in locally; see [contracts/policy-traits.md](contracts/policy-traits.md).
 
 ### AWS `eu-central-1`
-- Separate accounts via AWS Organizations (`orcinus-dev`, `-staging`, `-prod`); each env directory has its own S3+DynamoDB(lock) backend in its own account, provider `assume_role` into that account only. Region fixed to `eu-central-1`; SCP denies other regions.
+- Separate accounts via AWS Organizations (`uggla-dev`, `-staging`, `-prod`); each env directory has its own S3+DynamoDB(lock) backend in its own account, provider `assume_role` into that account only. Region fixed to `eu-central-1`; SCP denies other regions.
 - `vpc`: 3 AZs; subnet/SG tiers `edge`, `app`, `data`, `sandbox`; data tier has no route to internet; VPC endpoints for S3, KMS, STS, Logs. SG rules reference SGs, not CIDRs.
 - `kms`: CMKs with rotation enabled and key policies scoped per service/role; no cross-env principals.
 - `rds`: Postgres 16 Multi-AZ (prod), `storage_encrypted`, `backup_retention_period = 35`, PITR, `deletion_protection`, parameter group `rds.force_ssl=1`, `ssl_min_protocol_version=TLSv1.3`, IAM auth enabled, private subnets only.
@@ -141,7 +141,7 @@ Guest dials host: vsock `(CID 2, port 5252)` on VM drivers; for the container dr
 | S0-a | Workspace, toolchain, lints, `deny.toml`, edition build script, CI (build both editions, clippy, semgrep, cargo-audit/deny, Trivy, gitleaks) | `cargo check --workspace` + CI green |
 | S0-b | Release workflow: attest-build-provenance, SBOMs, signed-commit check | Dry-run release produces attestation + SBOM; seeded CVE blocks |
 | S0-c | Terraform modules + 3 envs | `terraform validate`, `tflint`, `checkov` clean; plan on dev |
-| S1-a | `orcinus-core` types + decision matrix tests | SC-010 |
+| S1-a | `uggla-core` types + decision matrix tests | SC-010 |
 | S1-b | Schema, store contract suite, pg + sqlite impls, audit chain | SC-004–SC-007 |
 | S1-c | Sandbox trait, protocol, container driver, `sandboxd`, egress proxy, scrubber | SC-009, SC-008 scaffold |
 

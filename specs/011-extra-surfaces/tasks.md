@@ -10,7 +10,7 @@ Tests first. Depends on 007 (drivers, policy-lock client), 008 (fleet, admission
 
 ## Phase B — Local-PC mode (US3)
 - [ ] T004 Tests: path-escape corpus (symlink, junction, `..`, case/Unicode, TOCTOU race) per OS
-- [ ] T005 `orcinus-localpc` handle-relative confined fs ops (R4); root grants UI/API
+- [ ] T005 `uggla-localpc` handle-relative confined fs ops (R4); root grants UI/API
 - [ ] T006 Per-action approvals (no always-allow for delete/overwrite); kill-switch revoke ≤ 1 s
 - **Gate B**: SC-002, SC-003.
 

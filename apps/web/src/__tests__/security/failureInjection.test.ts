@@ -3,13 +3,13 @@ import { QueryClient } from "@tanstack/react-query";
 import { act, fireEvent, render, screen, waitFor } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { afterEach, describe, expect, it, vi } from "vitest";
-import { ApiError, createApiClient, type OrcinusApiClient } from "../../api/client";
+import { ApiError, createApiClient, type UgglaApiClient } from "../../api/client";
 import type { ApprovalView, ControlLeaseRecord, PolicyLockState, UiSession } from "../../api/types";
-import { OrcinusWsClient, type WebSocketLike } from "../../api/wsClient";
+import { UgglaWsClient, type WebSocketLike } from "../../api/wsClient";
 import { ApprovalsView } from "../../features/approvals/ApprovalsView";
 import { LiveViewPanel, type LiveViewAdapter } from "../../features/liveview/LiveViewPanel";
 import { VaultView } from "../../features/vault/VaultView";
-import { OrcinusAppProvider } from "../../state/sessionStore";
+import { UgglaAppProvider } from "../../state/sessionStore";
 
 class MockWebSocket implements WebSocketLike {
   readyState = 0;
@@ -105,7 +105,7 @@ describe("Security failure-injection suite (T030)", () => {
     vi.restoreAllMocks();
   });
 
-  describe("OrcinusApiClient fail-closed guarantees", () => {
+  describe("UgglaApiClient fail-closed guarantees", () => {
     it("fails closed with typed ApiError on network rejections", async () => {
       const apiRejectError = createApiClient({
         fetchImpl: () => Promise.reject(new TypeError("Failed to fetch")),
@@ -201,7 +201,7 @@ describe("Security failure-injection suite (T030)", () => {
     });
   });
 
-  describe("OrcinusWsClient mid-stream disconnect and malformed frame resilience", () => {
+  describe("UgglaWsClient mid-stream disconnect and malformed frame resilience", () => {
     it("transitions to reconnecting on mid-stream drop, replays subscribe with last_seq, and drops malformed frames", () => {
       vi.useFakeTimers();
       const sockets: MockWebSocket[] = [];
@@ -209,8 +209,8 @@ describe("Security failure-injection suite (T030)", () => {
       const receivedSeqs: number[] = [];
       const states: string[] = [];
 
-      const ws = new OrcinusWsClient({
-        url: "wss://orcinus.local/v1/ws",
+      const ws = new UgglaWsClient({
+        url: "wss://uggla.local/v1/ws",
         baseDelayMs: 100,
         maxDelayMs: 400,
         jitterFactor: 0,
@@ -314,17 +314,17 @@ describe("Security failure-injection suite (T030)", () => {
             new ApiError(503, "Approval store unavailable", "VaultError::BackendUnavailable"),
           ),
         decideApproval: vi.fn(),
-      } as unknown as OrcinusApiClient;
+      } as unknown as UgglaApiClient;
 
       const wsStub = {
         connectionState: "disconnected" as const,
         onStateChange: () => () => {},
         onFrame: () => () => {},
         disconnect: () => {},
-      } as unknown as OrcinusWsClient;
+      } as unknown as UgglaWsClient;
 
       const first = render(
-        React.createElement(OrcinusAppProvider, {
+        React.createElement(UgglaAppProvider, {
           apiClient: api503,
           wsClient: wsStub,
           initialSession: TEST_SESSION,
@@ -374,11 +374,11 @@ describe("Security failure-injection suite (T030)", () => {
       const apiSkew = {
         listApprovals,
         decideApproval,
-      } as unknown as OrcinusApiClient;
+      } as unknown as UgglaApiClient;
 
       const user = userEvent.setup();
       render(
-        React.createElement(OrcinusAppProvider, {
+        React.createElement(UgglaAppProvider, {
           apiClient: apiSkew,
           wsClient: wsStub,
           initialSession: TEST_SESSION,
@@ -421,11 +421,11 @@ describe("Security failure-injection suite (T030)", () => {
         onStateChange: () => () => {},
         onFrame: () => () => {},
         disconnect: () => {},
-      } as unknown as OrcinusWsClient;
+      } as unknown as UgglaWsClient;
 
       const user = userEvent.setup();
       render(
-        React.createElement(OrcinusAppProvider, {
+        React.createElement(UgglaAppProvider, {
           apiClient: api,
           wsClient: wsStub,
           initialSession: TEST_SESSION,
@@ -493,7 +493,7 @@ describe("Security failure-injection suite (T030)", () => {
         onStateChange: () => () => {},
         onFrame: () => () => {},
         disconnect: () => {},
-      } as unknown as OrcinusWsClient;
+      } as unknown as UgglaWsClient;
 
       let adapterCallbacks:
         | Parameters<
@@ -502,7 +502,7 @@ describe("Security failure-injection suite (T030)", () => {
         | null = null;
 
       render(
-        React.createElement(OrcinusAppProvider, {
+        React.createElement(UgglaAppProvider, {
           apiClient: api,
           wsClient: wsStub,
           initialSession: TEST_SESSION,

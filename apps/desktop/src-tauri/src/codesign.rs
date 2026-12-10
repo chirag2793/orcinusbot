@@ -1,6 +1,6 @@
-use orcinus_store::UpdateChannel;
 use serde::{Deserialize, Serialize};
 use thiserror::Error;
+use uggla_store::UpdateChannel;
 
 #[derive(Debug, Error)]
 pub enum CodesignError {

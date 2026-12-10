@@ -1,0 +1,42 @@
+[package]
+name = "uggla-llm-fuzz"
+version = "0.0.0"
+edition = "2024"
+publish = false
+
+[package.metadata]
+cargo-fuzz = true
+
+[workspace]
+
+[dependencies]
+libfuzzer-sys = "0.4"
+uggla-llm = { path = ".." }
+
+[[bin]]
+name = "sse_anthropic"
+path = "fuzz_targets/sse_anthropic.rs"
+test = false
+doc = false
+bench = false
+
+[[bin]]
+name = "sse_openai"
+path = "fuzz_targets/sse_openai.rs"
+test = false
+doc = false
+bench = false
+
+[[bin]]
+name = "sse_gemini"
+path = "fuzz_targets/sse_gemini.rs"
+test = false
+doc = false
+bench = false
+
+[[bin]]
+name = "sse_deepseek"
+path = "fuzz_targets/sse_deepseek.rs"
+test = false
+doc = false
+bench = false

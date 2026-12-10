@@ -3,22 +3,22 @@ use std::sync::{Arc, Mutex};
 
 use async_trait::async_trait;
 use chrono::Utc;
-use orcinus_agent::scheduler_hooks::{
-    AdmissionDecision, HostUsage, IdleAction, IdleCheckInput, ResourceCaps, admit_workload,
-    evaluate_idle_policy,
-};
-use orcinus_core::SandboxId;
-use orcinus_sandbox::egress::{
-    DnsResolver, EgressDecision, EgressError, EgressLogEntry, EgressPolicyConfig, EgressProxy,
-    is_denied_ip,
-};
-use orcinus_sandbox::host_channel::HostChannelListener;
-use orcinus_sandbox::protocol::{
-    Frame, Message, PROTO_VERSION, compute_hello_mac, read_frame, write_frame,
-};
 use tempfile::tempdir;
 use tokio::io::{AsyncReadExt, AsyncWriteExt};
 use tokio::net::{TcpListener, TcpStream, UnixStream};
+use uggla_agent::scheduler_hooks::{
+    AdmissionDecision, HostUsage, IdleAction, IdleCheckInput, ResourceCaps, admit_workload,
+    evaluate_idle_policy,
+};
+use uggla_core::SandboxId;
+use uggla_sandbox::egress::{
+    DnsResolver, EgressDecision, EgressError, EgressLogEntry, EgressPolicyConfig, EgressProxy,
+    is_denied_ip,
+};
+use uggla_sandbox::host_channel::HostChannelListener;
+use uggla_sandbox::protocol::{
+    Frame, Message, PROTO_VERSION, compute_hello_mac, read_frame, write_frame,
+};
 
 struct RebindToMetadataResolver {
     calls: std::sync::atomic::AtomicUsize,
@@ -159,7 +159,7 @@ async fn egress_blocks_rebinding_redirects_blocklist_and_logs_all_destinations()
     block_proxy.shutdown().await;
 
     // HTTP redirect validator rejects redirect targeting metadata / loopback
-    let redirect_check = orcinus_sandbox::egress::validate_redirect_url(
+    let redirect_check = uggla_sandbox::egress::validate_redirect_url(
         "http://169.254.169.254/latest/meta-data/",
         &policy,
         &PublicResolver,

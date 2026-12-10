@@ -24,7 +24,7 @@ import {
   Switch,
 } from "../../components/ui";
 import { formatExplicitTimestamp } from "../../i18n";
-import { useOrcinusApp } from "../../state/sessionStore";
+import { useUgglaApp } from "../../state/sessionStore";
 
 const PROVIDER_OPTIONS: readonly SelectOption[] = [
   { value: "anthropic", label: "anthropic" },
@@ -153,7 +153,7 @@ export function aggregateUsage(records: readonly UsageRecord[]): ModelUsage[] {
 const RECENT_REQUESTS_SHOWN = 20;
 
 export function UsageView(): React.ReactElement {
-  const { api, timeZone } = useOrcinusApp();
+  const { api, timeZone } = useUgglaApp();
   const intl = useIntl();
   const queryClient = useQueryClient();
 

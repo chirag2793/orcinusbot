@@ -10,8 +10,8 @@ describe("scanForCanary", () => {
 
   it("passes cleanly when no sink contains the canary", () => {
     document.body.innerHTML = "<main><p>Safe UI content</p></main>";
-    window.localStorage.setItem("orcinus.theme", "dark");
-    window.sessionStorage.setItem("orcinus.draft.bot-1", "Hello bot");
+    window.localStorage.setItem("uggla.theme", "dark");
+    window.sessionStorage.setItem("uggla.draft.bot-1", "Hello bot");
 
     const result = scanForCanary("CANARY_SECRET_9911", {
       networkResponses: [JSON.stringify({ handle: "vault:prod-db", value: undefined })],
@@ -39,7 +39,7 @@ describe("scanForCanary", () => {
 
   it("detects canary injected into localStorage and sessionStorage", () => {
     const canary = "CANARY_STORAGE_LEAK_42";
-    window.localStorage.setItem("orcinus.draft.b1", `prefix ${canary}`);
+    window.localStorage.setItem("uggla.draft.b1", `prefix ${canary}`);
     window.sessionStorage.setItem("debug", canary);
 
     const result = scanForCanary(canary, {
@@ -48,7 +48,7 @@ describe("scanForCanary", () => {
 
     expect(result.clean).toBe(false);
     expect(result.findings).toEqual([
-      { sink: "localStorage", location: "localStorage[orcinus.draft.b1]" },
+      { sink: "localStorage", location: "localStorage[uggla.draft.b1]" },
       { sink: "sessionStorage", location: "sessionStorage[debug]" },
     ]);
   });
@@ -82,11 +82,11 @@ describe("assertStorageClean", () => {
   });
 
   it("passes when only allowed preference and draft keys exist with clean values", () => {
-    window.localStorage.setItem("orcinus.theme", "high-contrast");
-    window.localStorage.setItem("orcinus.locale", "en");
-    window.localStorage.setItem("orcinus.density", "compact");
-    window.localStorage.setItem("orcinus.timezone", "America/New_York");
-    window.sessionStorage.setItem("orcinus.draft.chat-1", "Summarize weekly logs");
+    window.localStorage.setItem("uggla.theme", "high-contrast");
+    window.localStorage.setItem("uggla.locale", "en");
+    window.localStorage.setItem("uggla.density", "compact");
+    window.localStorage.setItem("uggla.timezone", "America/New_York");
+    window.sessionStorage.setItem("uggla.draft.chat-1", "Summarize weekly logs");
 
     expect(() => {
       assertStorageClean();
@@ -103,24 +103,24 @@ describe("assertStorageClean", () => {
   });
 
   it("throws on empty draft prefix key without draft id", () => {
-    window.sessionStorage.setItem("orcinus.draft.", "stray");
+    window.sessionStorage.setItem("uggla.draft.", "stray");
 
     expect(() => {
       assertStorageClean();
-    }).toThrow(/sessionStorage\[orcinus\.draft\.\]: disallowed-key/);
+    }).toThrow(/sessionStorage\[uggla\.draft\.\]: disallowed-key/);
   });
 
   it("throws when secret/token patterns appear even inside an allowed draft key", () => {
     const fakeJwt =
       "eyJhbGciOiJIUzI1NiIsInR5cCI6IkpXVCJ9.eyJzdWIiOiIxMjM0NTY3ODkwIn0.signatureVal123";
-    window.sessionStorage.setItem("orcinus.draft.bot-2", `Use Bearer ${fakeJwt}`);
+    window.sessionStorage.setItem("uggla.draft.bot-2", `Use Bearer ${fakeJwt}`);
 
     const check = checkStorageClean();
     expect(check.clean).toBe(false);
     expect(check.violations).toEqual([
       {
         storage: "sessionStorage",
-        key: "orcinus.draft.bot-2",
+        key: "uggla.draft.bot-2",
         reason: "secret-pattern-in-value",
       },
     ]);
@@ -130,7 +130,7 @@ describe("assertStorageClean", () => {
   });
 
   it("throws when JSON-encoded token fields appear in storage values", () => {
-    window.localStorage.setItem("orcinus.theme", '{"access_token":"xyz123"}');
+    window.localStorage.setItem("uggla.theme", '{"access_token":"xyz123"}');
 
     expect(() => {
       assertStorageClean();
@@ -140,9 +140,8 @@ describe("assertStorageClean", () => {
   it("handles custom StorageLike implementations with null keys or null values and omitted sinks", () => {
     const customStorage = {
       length: 3,
-      key: (index: number) =>
-        index === 0 ? null : index === 1 ? "orcinus.locale" : "orcinus.density",
-      getItem: (key: string) => (key === "orcinus.locale" ? null : "compact"),
+      key: (index: number) => (index === 0 ? null : index === 1 ? "uggla.locale" : "uggla.density"),
+      getItem: (key: string) => (key === "uggla.locale" ? null : "compact"),
     };
 
     const cleanResult = checkStorageClean({

@@ -1,0 +1,23 @@
+# Tasks: 017 Long-running work
+
+- [x] T001 Schema 017 (SQLite and Postgres, with RLS), repositories, and the shared store contract.
+- [x] T002 Undo journal on disk; waiting handoffs started by the recovery loop after a restart.
+- [x] T003 Retry with backoff for temporary model errors.
+- [x] T004 Stall detection and restart from checkpoint.
+- [x] T005 Browser notifications, with a Settings switch.
+- [x] T006 Stop jobs whose approvals ran out of time.
+- [x] T007 Forecast, cost so far, and the 80% budget warning.
+- [x] T008 Pause and resume.
+- [x] T009 Results listed per job.
+- [x] T010 Rolling summary, editable.
+- [x] T011 Conversation notes and the `update_notes` tool.
+- [x] T012 Branch, hand-over, export.
+- [x] T013 Search and timeline.
+- [x] T014 Computer state kept between sessions: documented as covered by 013 (sealed profiles, persistent workspaces).
+- [x] T015 OpenAPI, generated client types, web UI and tests.
+- [ ] T016 Run the Postgres store contract for 017 on a developer machine (CI covers it).
+- [ ] T017 Reserve summary cost against the budget before the call.
+- [ ] T018 Free a paused task's slot so other tasks can start.
+- [ ] T019 Restart a stalled job from another server process (today: only the process that runs it).
+- [ ] T020 Full-text index for search, beyond the latest 200 conversations per bot.
+- [ ] T021 Push notifications through a service worker, so they arrive with the tab closed.

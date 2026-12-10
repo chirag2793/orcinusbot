@@ -3,7 +3,7 @@
 test-fast:
 	./scripts/check-no-edition-cfg.sh
 	./scripts/check-traceability.sh
-	cargo test -p orcinus-core -p orcinus-store -p orcinus-sandbox -p orcinus-guest
+	cargo test -p uggla-core -p uggla-store -p uggla-sandbox -p uggla-guest
 	cargo test --test contract sqlite
 	cargo test --test supplychain
 

@@ -3,7 +3,7 @@ import { fireEvent, render, screen, waitFor } from "@testing-library/react";
 import { createApiClient } from "../../api/client";
 import type { PageSummary, PageView } from "../../api/types";
 import { AppIntlProvider } from "../../i18n";
-import { OrcinusAppProvider } from "../../state/sessionStore";
+import { UgglaAppProvider } from "../../state/sessionStore";
 import { PagesView } from "./PagesView";
 
 function summary(over: Partial<PageSummary> = {}): PageSummary {
@@ -24,9 +24,9 @@ function summary(over: Partial<PageSummary> = {}): PageSummary {
 function mount(api: ReturnType<typeof createApiClient>): void {
   render(
     <AppIntlProvider>
-      <OrcinusAppProvider apiClient={api} initialSession={null} initialPolicyLock={null}>
+      <UgglaAppProvider apiClient={api} initialSession={null} initialPolicyLock={null}>
         <PagesView />
-      </OrcinusAppProvider>
+      </UgglaAppProvider>
     </AppIntlProvider>,
   );
 }

@@ -65,8 +65,8 @@ declare global {
   }
 }
 
-export const VOICE_TRANSCRIPT_DOM_EVENT = "orcinus:voice-transcript";
-export const VOICE_TRANSCRIPT_TAURI_EVENT = "orcinus:voice-transcript";
+export const VOICE_TRANSCRIPT_DOM_EVENT = "uggla:voice-transcript";
+export const VOICE_TRANSCRIPT_TAURI_EVENT = "uggla:voice-transcript";
 
 export interface VoiceTranscriptDelivery {
   readonly nextDraft: string;
@@ -300,7 +300,7 @@ function createTauriCapabilities(
       }
       try {
         const args = reason !== undefined ? { reason } : {};
-        const confirmed = await internals.invoke("orcinus_biometric_confirm", args);
+        const confirmed = await internals.invoke("uggla_biometric_confirm", args);
         return confirmed === true
           ? { confirmed: true, method: "biometric" }
           : {
@@ -333,7 +333,7 @@ function createTauriCapabilities(
         };
       }
       try {
-        const res = await internals.invoke<{ granted?: boolean }>("orcinus_register_push");
+        const res = await internals.invoke<{ granted?: boolean }>("uggla_register_push");
         return {
           supported: true,
           granted: res.granted === true,
@@ -365,7 +365,7 @@ function createTauriCapabilities(
         };
       }
       try {
-        const registeredIds = await internals.invoke<string[]>("orcinus_register_hotkeys", {
+        const registeredIds = await internals.invoke<string[]>("uggla_register_hotkeys", {
           bindings,
         });
         const safeIds = Array.isArray(registeredIds) ? registeredIds : [];
@@ -374,7 +374,7 @@ function createTauriCapabilities(
           registeredIds: safeIds,
           unsubscribe: () => {
             if (internals.invoke !== undefined && safeIds.length > 0) {
-              void internals.invoke("orcinus_unregister_hotkeys", { ids: safeIds }).catch(() => {
+              void internals.invoke("uggla_unregister_hotkeys", { ids: safeIds }).catch(() => {
                 // Ignore cleanup failure after window teardown
               });
             }

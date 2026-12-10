@@ -14,10 +14,10 @@ II Pass (wiki never instruction; quarantine). VII Pass (org vs subject DEK split
 
 ## Project Structure
 ```text
-crates/orcinus-wiki/        # page.rs, revision.rs, ingest.rs, query.rs, lint.rs, retro.rs, proposal.rs, quarantine.rs
-crates/orcinus-skills/      # + store/{listing,publish,install,update_proposal}.rs, sign.rs
-crates/orcinus-workflow/    # graph.rs (types), validate.rs, compile.rs, risk.rs, version.rs
-crates/orcinus-review/      # reviewer.rs (escalate-only), compose.rs
+crates/uggla-wiki/        # page.rs, revision.rs, ingest.rs, query.rs, lint.rs, retro.rs, proposal.rs, quarantine.rs
+crates/uggla-skills/      # + store/{listing,publish,install,update_proposal}.rs, sign.rs
+crates/uggla-workflow/    # graph.rs (types), validate.rs, compile.rs, risk.rs, version.rs
+crates/uggla-review/      # reviewer.rs (escalate-only), compose.rs
 apps/web/src/workflow/      # canvas (spec 004 integration)
 ```
 
@@ -34,10 +34,10 @@ apps/web/src/workflow/      # canvas (spec 004 integration)
 REST `/v1/wiki/pages|proposals|sources`, `/v1/skills/listings|install|proposals`, `/v1/workflows` (+`/validate`, `/compile`); workflow JSON schema v1; listing signature format = 005 manifest scheme.
 
 ## 5. Quickstart
-`cargo test -p orcinus-wiki -p orcinus-workflow`; ingest a planted-instruction document via CLI and observe quarantine; build a sample workflow JSON and run `orcinus workflow compile`.
+`cargo test -p uggla-wiki -p uggla-workflow`; ingest a planted-instruction document via CLI and observe quarantine; build a sample workflow JSON and run `uggla workflow compile`.
 
 ## 6. Test Strategy (delta)
 Planted-instruction corpus; property tests (reviewer monotonicity, graph validator vs oracle); differential compile equivalence; graph fuzzing (random graphs never produce a bypassed approval); signature tamper/downgrade; erasure tests for wiki areas; usability test for builder.
 
 ## Complexity Tracking
-`orcinus-review` is a separate crate to make the "escalate-only" invariant independently testable.
+`uggla-review` is a separate crate to make the "escalate-only" invariant independently testable.

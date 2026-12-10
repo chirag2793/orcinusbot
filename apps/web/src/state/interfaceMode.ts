@@ -7,7 +7,7 @@ import * as React from "react";
  */
 export type InterfaceMode = "simple" | "advanced";
 
-const STORAGE_KEY = "orcinus.interface-mode";
+const STORAGE_KEY = "uggla.interface-mode";
 const listeners = new Set<() => void>();
 let memory: InterfaceMode = "simple";
 

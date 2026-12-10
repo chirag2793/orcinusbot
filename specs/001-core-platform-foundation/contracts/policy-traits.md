@@ -1,4 +1,4 @@
-# Contract: Policy & Residency Types (`orcinus-core`)
+# Contract: Policy & Residency Types (`uggla-core`)
 
 ```rust
 pub enum Region { EuCentral1, OtherEu(String), NonEu(String), Unknown }

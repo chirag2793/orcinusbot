@@ -1,12 +1,12 @@
-# Contributing to OrcinusBot
+# Contributing to Uggla
 
-OrcinusBot is under active development and currently has a single maintainer. Contributions are welcome, but please open an issue to discuss anything larger than a small fix before writing code, so the work fits the specs and the constitution.
+Uggla is under active development and currently has a single maintainer. Contributions are welcome, but please open an issue to discuss anything larger than a small fix before writing code, so the work fits the specs and the constitution.
 
 ## Licence
 
-OrcinusBot is licensed under the [Apache License 2.0](LICENSE). By submitting a contribution you agree that it is licensed under the same terms (Apache-2.0, section 5), and that you have the right to submit it. Do not contribute code you cannot license this way, and do not copy code from GPL, AGPL or other copyleft projects.
+Uggla is licensed under the [Apache License 2.0](LICENSE). By submitting a contribution you agree that it is licensed under the same terms (Apache-2.0, section 5), and that you have the right to submit it. Do not contribute code you cannot license this way, and do not copy code from GPL, AGPL or other copyleft projects.
 
-The name "OrcinusBot" and the logo are not covered by the licence. Forks must not present themselves as the official project.
+The name "Uggla" and the logo are not covered by the licence. Forks must not present themselves as the official project.
 
 ## Security issues
 

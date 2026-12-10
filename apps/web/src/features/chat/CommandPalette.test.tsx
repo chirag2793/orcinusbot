@@ -1,7 +1,7 @@
 import { act, fireEvent, render, screen, waitFor } from "@testing-library/react";
 import { describe, expect, it } from "vitest";
 import { AppIntlProvider } from "../../i18n";
-import { OrcinusAppProvider } from "../../state/sessionStore";
+import { UgglaAppProvider } from "../../state/sessionStore";
 import { CommandPalette } from "./CommandPalette";
 import { WorkspaceProvider } from "./workspace";
 
@@ -13,11 +13,11 @@ describe("CommandPalette", () => {
     const root = createRootRoute({
       component: () => (
         <AppIntlProvider>
-          <OrcinusAppProvider initialSession={null} initialPolicyLock={null}>
+          <UgglaAppProvider initialSession={null} initialPolicyLock={null}>
             <WorkspaceProvider>
               <CommandPalette />
             </WorkspaceProvider>
-          </OrcinusAppProvider>
+          </UgglaAppProvider>
         </AppIntlProvider>
       ),
     });

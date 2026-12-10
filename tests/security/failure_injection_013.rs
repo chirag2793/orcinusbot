@@ -4,22 +4,22 @@ use std::time::Duration;
 
 use async_trait::async_trait;
 use chrono::Utc;
-use orcinus_agent::lease::ControlLeaseService;
-use orcinus_core::{ActorId, OrgId, OrgResidency, SandboxId, SubjectId};
-use orcinus_guest::browser::files::{MAX_BOT_FILE_BYTES, sanitize_file_name, validate_file_size};
-use orcinus_guest::{GuestConfig, serve_channel};
-use orcinus_sandbox::cdp::{CdpActionKind, ElementRef};
-use orcinus_sandbox::container::ContainerDriver;
-use orcinus_sandbox::driver::{DriverError, SandboxQuota, SandboxSpec};
-use orcinus_sandbox::egress::EgressPolicyConfig;
-use orcinus_sandbox::host_channel::HostChannelListener;
-use orcinus_sandbox::stream::{
-    LeaseAuthorizer, StreamClientMessage, StreamError, StreamGateway, StreamMode,
-};
-use orcinus_store::{BotRecord, BotState, SandboxRecord, Store};
-use orcinus_store_sqlite::{SqliteKeySource, SqliteStore, SqliteStoreConfig};
 use tempfile::tempdir;
 use tokio::sync::Mutex;
+use uggla_agent::lease::ControlLeaseService;
+use uggla_core::{ActorId, OrgId, OrgResidency, SandboxId, SubjectId};
+use uggla_guest::browser::files::{MAX_BOT_FILE_BYTES, sanitize_file_name, validate_file_size};
+use uggla_guest::{GuestConfig, serve_channel};
+use uggla_sandbox::cdp::{CdpActionKind, ElementRef};
+use uggla_sandbox::container::ContainerDriver;
+use uggla_sandbox::driver::{DriverError, SandboxQuota, SandboxSpec};
+use uggla_sandbox::egress::EgressPolicyConfig;
+use uggla_sandbox::host_channel::HostChannelListener;
+use uggla_sandbox::stream::{
+    LeaseAuthorizer, StreamClientMessage, StreamError, StreamGateway, StreamMode,
+};
+use uggla_store::{BotRecord, BotState, SandboxRecord, Store};
+use uggla_store_sqlite::{SqliteKeySource, SqliteStore, SqliteStoreConfig};
 use uuid::Uuid;
 use zeroize::Zeroizing;
 
@@ -55,7 +55,7 @@ async fn guest_kill_mid_action_returns_disconnected_without_panic() {
             SandboxSpec {
                 sandbox_id: sbx,
                 bot_id,
-                image: "orcinusbot/guest:s1".into(),
+                image: "uggla/guest:s1".into(),
                 workspace_dir: ws,
                 channel_dir: ch,
                 egress_proxy_addr: ([127, 0, 0, 1], 0).into(),

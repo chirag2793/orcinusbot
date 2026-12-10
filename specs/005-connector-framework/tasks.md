@@ -5,8 +5,8 @@ Tests first. Depends on 003 (vault, policy, approvals) and 001 egress proxy.
 ## Phase A — Foundations
 - [ ] T001 Verify `rmcp` licence/maintenance; record in research; pin version (blocks T004)
 - [ ] T002 Tests: manifest schema + signature verify (valid, tampered, wrong root, downgrade, replay)
-- [ ] T003 [P] Manifest parser/canonicaliser/verifier (`orcinus-mcp/manifest`), fuzz target
-- [ ] T004 `Connector` trait + rmcp adapter; mock MCP server in `orcinus-mcp-kit`
+- [ ] T003 [P] Manifest parser/canonicaliser/verifier (`uggla-mcp/manifest`), fuzz target
+- [ ] T004 `Connector` trait + rmcp adapter; mock MCP server in `uggla-mcp-kit`
 - [ ] T005 [P] Risk classification (R4) incl. annotation mismatch tests; tool-description sanitiser + injection corpus
 - **Gate A**: manifest/fuzz/sig tests green.
 

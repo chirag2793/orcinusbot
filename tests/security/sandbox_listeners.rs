@@ -2,9 +2,9 @@ use std::collections::BTreeMap;
 use std::fs;
 use std::process::Stdio;
 
-use orcinus_core::SandboxId;
-use orcinus_sandbox::host_channel::HostChannelListener;
 use tempfile::tempdir;
+use uggla_core::SandboxId;
+use uggla_sandbox::host_channel::HostChannelListener;
 
 #[tokio::test]
 async fn host_channel_uses_private_unix_socket_and_sandboxd_exposes_zero_listeners() {
@@ -32,13 +32,13 @@ async fn host_channel_uses_private_unix_socket_and_sandboxd_exposes_zero_listene
         );
     }
 
-    let bin = orcinus_tests::ensure_sandboxd_bin();
+    let bin = uggla_tests::ensure_sandboxd_bin();
     let mut child = tokio::process::Command::new(&bin)
         .env_clear()
-        .env("ORCINUS_CHAN_SOCK", &sock_path)
-        .env("ORCINUS_SANDBOX_ID", sandbox_id.to_string())
-        .env("ORCINUS_START_TOKEN_HEX", hex::encode(start_token))
-        .env("ORCINUS_WORKSPACE", &workspace)
+        .env("UGGLA_CHAN_SOCK", &sock_path)
+        .env("UGGLA_SANDBOX_ID", sandbox_id.to_string())
+        .env("UGGLA_START_TOKEN_HEX", hex::encode(start_token))
+        .env("UGGLA_WORKSPACE", &workspace)
         .env("PATH", "/usr/bin:/bin")
         .stdout(Stdio::null())
         .stderr(Stdio::null())

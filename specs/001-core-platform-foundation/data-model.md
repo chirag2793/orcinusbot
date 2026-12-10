@@ -16,10 +16,10 @@ Relationships: every table except `organizations` references `organizations(id)`
 
 State rules: `audit` rows are immutable; `provider_zdr_policies.zdr_status` ∈ {`platform_managed_zdr`, `byo_key_unverified`}; a waiver exists only if both `waiver_signed_by` and `waiver_signed_at` are set.
 
-## Postgres DDL — `crates/orcinus-store/src/schema/pg/001_privacy_audit.sql`
+## Postgres DDL — `crates/uggla-store/src/schema/pg/001_privacy_audit.sql`
 
 ```sql
--- Roles are created by infra bootstrap: orcinus_owner (owns objects), orcinus_app (runtime, NOBYPASSRLS).
+-- Roles are created by infra bootstrap: uggla_owner (owns objects), uggla_app (runtime, NOBYPASSRLS).
 CREATE TABLE schema_migrations (
   version     INT PRIMARY KEY,
   checksum    BYTEA NOT NULL,
@@ -106,14 +106,14 @@ CREATE POLICY tenant_isolation ON organizations
   USING (id = nullif(current_setting('app.org_id', true), '')::uuid)
   WITH CHECK (id = nullif(current_setting('app.org_id', true), '')::uuid);
 
-GRANT SELECT, INSERT ON audit, org_audit_keys TO orcinus_app;
-GRANT SELECT, INSERT, UPDATE, DELETE ON subject_keys, provider_zdr_policies, retention_policies TO orcinus_app;
-GRANT SELECT ON organizations TO orcinus_app;
+GRANT SELECT, INSERT ON audit, org_audit_keys TO uggla_app;
+GRANT SELECT, INSERT, UPDATE, DELETE ON subject_keys, provider_zdr_policies, retention_policies TO uggla_app;
+GRANT SELECT ON organizations TO uggla_app;
 ```
 
-Notes: org creation and `schema_migrations` run under a separate provisioning role (not `orcinus_app`). The `audit` trigger also blocks the reaper from deleting rows, which is intended since rows hold no PII.
+Notes: org creation and `schema_migrations` run under a separate provisioning role (not `uggla_app`). The `audit` trigger also blocks the reaper from deleting rows, which is intended since rows hold no PII.
 
-## SQLite DDL — `crates/orcinus-store/src/schema/sqlite/001_privacy_audit.sql`
+## SQLite DDL — `crates/uggla-store/src/schema/sqlite/001_privacy_audit.sql`
 
 Same tables with these type mappings: `UUID`→`BLOB(16)` (CHECK length 16), `TIMESTAMPTZ`→`TEXT` RFC 3339 UTC, `BYTEA`→`BLOB`, `BIGINT`→`INTEGER`. No RLS (single constant org; every repository call binds the constant org id). Triggers:
 

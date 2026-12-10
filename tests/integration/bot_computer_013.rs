@@ -8,33 +8,6 @@ use axum::response::Html;
 use axum::routing::get;
 use chrono::Utc;
 use futures_util::{SinkExt, StreamExt};
-use orcinus_agent::agent_loop::ToolExecutor;
-use orcinus_agent::api::GovernanceHandles;
-use orcinus_agent::sandbox::{SandboxManager, SandboxTools, VaultFillContext};
-use orcinus_agent::{
-    ApiState, AuthPrincipal, StaticTokenVerifier, WsHub, build_governed_api_router,
-};
-use orcinus_core::{
-    OrgId, OrgResidency, ProviderZdrMetadata, Region, SandboxId, SubjectId, ZdrStatus,
-};
-use orcinus_guest::browser::files::{MAX_BOT_FILE_BYTES, sanitize_file_name, validate_file_size};
-use orcinus_guest::{GuestConfig, serve_channel};
-use orcinus_llm::{
-    Delta, FakeProvider, FakeResponse, FinishReason, PriceTable, ProviderKind, TokenUsage,
-};
-use orcinus_sandbox::cdp::ElementRef;
-use orcinus_sandbox::container::ContainerDriver;
-use orcinus_sandbox::driver::{SandboxQuota, SandboxSpec};
-use orcinus_sandbox::egress::EgressPolicyConfig;
-use orcinus_sandbox::host_channel::HostChannelListener;
-use orcinus_sandbox::stream::{StreamClientMessage, StreamServerMessage};
-use orcinus_store::{
-    BotEgressRuleRecord, BotFileDirection, BotRecord, BotState, ControlLeaseRecord,
-    EgressRuleEffect, HelpRequestRecord, HelpRequestState, PolicyRuleRecord, RunRecord, RunState,
-    SandboxRecord, SessionRecord, Store,
-};
-use orcinus_store_sqlite::{SqliteKeySource, SqliteStore, SqliteStoreConfig};
-use orcinus_vault::{DekScope, SecretBytes};
 use reqwest::Client;
 use serde_json::{Value, json};
 use tempfile::tempdir;
@@ -42,6 +15,31 @@ use tokio::net::TcpListener;
 use tokio::sync::Mutex;
 use tokio_tungstenite::tungstenite::Message as WsMsg;
 use tokio_tungstenite::tungstenite::client::IntoClientRequest;
+use uggla_agent::agent_loop::ToolExecutor;
+use uggla_agent::api::GovernanceHandles;
+use uggla_agent::sandbox::{SandboxManager, SandboxTools, VaultFillContext};
+use uggla_agent::{ApiState, AuthPrincipal, StaticTokenVerifier, WsHub, build_governed_api_router};
+use uggla_core::{
+    OrgId, OrgResidency, ProviderZdrMetadata, Region, SandboxId, SubjectId, ZdrStatus,
+};
+use uggla_guest::browser::files::{MAX_BOT_FILE_BYTES, sanitize_file_name, validate_file_size};
+use uggla_guest::{GuestConfig, serve_channel};
+use uggla_llm::{
+    Delta, FakeProvider, FakeResponse, FinishReason, PriceTable, ProviderKind, TokenUsage,
+};
+use uggla_sandbox::cdp::ElementRef;
+use uggla_sandbox::container::ContainerDriver;
+use uggla_sandbox::driver::{SandboxQuota, SandboxSpec};
+use uggla_sandbox::egress::EgressPolicyConfig;
+use uggla_sandbox::host_channel::HostChannelListener;
+use uggla_sandbox::stream::{StreamClientMessage, StreamServerMessage};
+use uggla_store::{
+    BotEgressRuleRecord, BotFileDirection, BotRecord, BotState, ControlLeaseRecord,
+    EgressRuleEffect, HelpRequestRecord, HelpRequestState, PolicyRuleRecord, RunRecord, RunState,
+    SandboxRecord, SessionRecord, Store,
+};
+use uggla_store_sqlite::{SqliteKeySource, SqliteStore, SqliteStoreConfig};
+use uggla_vault::{DekScope, SecretBytes};
 use uuid::Uuid;
 use zeroize::Zeroizing;
 
@@ -157,7 +155,7 @@ async fn attach_guest_to_manager(
             SandboxSpec {
                 sandbox_id: sbx_id,
                 bot_id,
-                image: "orcinusbot/guest:s1".into(),
+                image: "uggla/guest:s1".into(),
                 workspace_dir: ws,
                 channel_dir: ch,
                 egress_proxy_addr: ([127, 0, 0, 1], 0).into(),
@@ -219,7 +217,7 @@ async fn live_stream_gateway_and_zero_frame_persistence_013() {
     let app = build_governed_api_router(
         ApiState {
             store: store.clone(),
-            edition: orcinus_core::Edition::Local,
+            edition: uggla_core::Edition::Local,
             provider,
             tools,
             default_provider_kind: ProviderKind::Fake,
@@ -482,7 +480,7 @@ async fn ask_human_durable_pause_and_resume_013() {
     let app = build_governed_api_router(
         ApiState {
             store: store.clone(),
-            edition: orcinus_core::Edition::Local,
+            edition: uggla_core::Edition::Local,
             provider,
             tools,
             default_provider_kind: ProviderKind::Fake,
@@ -619,7 +617,7 @@ async fn per_bot_encrypted_profile_files_and_egress_lifecycle_013() {
     let app = build_governed_api_router(
         ApiState {
             store: store.clone(),
-            edition: orcinus_core::Edition::Local,
+            edition: uggla_core::Edition::Local,
             provider: Arc::new(FakeProvider::new(zdr_eu())),
             tools: Arc::new(SandboxTools::new(Arc::clone(&manager), bot_id)),
             default_provider_kind: ProviderKind::Fake,
@@ -895,7 +893,7 @@ async fn vault_fill_origin_bound_and_zero_leak_013() {
 
     let open_res = tools
         .execute(
-            &orcinus_llm::ToolCall {
+            &uggla_llm::ToolCall {
                 id: "1".into(),
                 name: "browser_open".into(),
                 arguments_json: json!({"url": format!("http://{site_addr}/login")}).to_string(),
@@ -908,7 +906,7 @@ async fn vault_fill_origin_bound_and_zero_leak_013() {
 
     let snap_res = tools
         .execute(
-            &orcinus_llm::ToolCall {
+            &uggla_llm::ToolCall {
                 id: "2".into(),
                 name: "browser_snapshot".into(),
                 arguments_json: json!({"page_id": ""}).to_string(),
@@ -922,7 +920,7 @@ async fn vault_fill_origin_bound_and_zero_leak_013() {
 
     let fill_res = tools
         .execute(
-            &orcinus_llm::ToolCall {
+            &uggla_llm::ToolCall {
                 id: "3".into(),
                 name: "browser_type".into(),
                 arguments_json: json!({
@@ -944,7 +942,7 @@ async fn vault_fill_origin_bound_and_zero_leak_013() {
         .await;
     let denied = tools
         .execute(
-            &orcinus_llm::ToolCall {
+            &uggla_llm::ToolCall {
                 id: "4".into(),
                 name: "browser_type".into(),
                 arguments_json: json!({
@@ -1005,7 +1003,7 @@ async fn scripted_20_task_site_benchmark_013() {
     for task_idx in 1..=20 {
         let open = tools
             .execute(
-                &orcinus_llm::ToolCall {
+                &uggla_llm::ToolCall {
                     id: format!("o-{task_idx}"),
                     name: "browser_open".into(),
                     arguments_json: json!({
@@ -1019,7 +1017,7 @@ async fn scripted_20_task_site_benchmark_013() {
             .unwrap();
         let snap = tools
             .execute(
-                &orcinus_llm::ToolCall {
+                &uggla_llm::ToolCall {
                     id: format!("s-{task_idx}"),
                     name: "browser_snapshot".into(),
                     arguments_json: json!({"page_id": ""}).to_string(),
@@ -1032,7 +1030,7 @@ async fn scripted_20_task_site_benchmark_013() {
             let input_ref = textbox_ref(&snap.summary);
             let typed = tools
                 .execute(
-                    &orcinus_llm::ToolCall {
+                    &uggla_llm::ToolCall {
                         id: format!("t-{task_idx}"),
                         name: "browser_type".into(),
                         arguments_json: json!({

@@ -1,0 +1,33 @@
+[package]
+name = "uggla-approvals-fuzz"
+version = "0.0.0"
+edition = "2024"
+publish = false
+
+[package.metadata]
+cargo-fuzz = true
+
+[workspace]
+
+[dependencies]
+chrono = "0.4"
+libfuzzer-sys = "0.4"
+uggla-approvals = { path = ".." }
+uggla-core = { path = "../../uggla-core" }
+uggla-store = { path = "../../uggla-store" }
+serde_json = "1"
+uuid = "1"
+
+[[bin]]
+name = "policy_rule"
+path = "fuzz_targets/policy_rule.rs"
+test = false
+doc = false
+bench = false
+
+[[bin]]
+name = "approval_env"
+path = "fuzz_targets/approval_env.rs"
+test = false
+doc = false
+bench = false

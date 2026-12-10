@@ -1,10 +1,10 @@
 use chrono::{DateTime, Utc};
 use ed25519_dalek::{Signature, Signer, SigningKey, Verifier, VerifyingKey};
-use orcinus_core::OrgId;
-use orcinus_core::policy::{EnterprisePolicyLock, Surface, may_use_surface};
-use orcinus_store::{DesktopRepo, PolicyLockStateRecord, StoreError};
 use serde::{Deserialize, Serialize};
 use thiserror::Error;
+use uggla_core::OrgId;
+use uggla_core::policy::{EnterprisePolicyLock, Surface, may_use_surface};
+use uggla_store::{DesktopRepo, PolicyLockStateRecord, StoreError};
 
 #[derive(Debug, Error)]
 pub enum PolicyLockError {
@@ -40,8 +40,8 @@ fn canonical_policy_bytes(
         "v": 1,
         "org_id": org_id.as_uuid(),
         "lock": lock,
-        "issued_at": orcinus_store::audit::format_timestamp_rfc3339(issued_at),
-        "valid_until": orcinus_store::audit::format_timestamp_rfc3339(valid_until),
+        "issued_at": uggla_store::audit::format_timestamp_rfc3339(issued_at),
+        "valid_until": uggla_store::audit::format_timestamp_rfc3339(valid_until),
     });
     serde_json::to_vec(&payload).expect("canonical JSON serialization is infallible")
 }

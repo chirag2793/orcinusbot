@@ -1,7 +1,7 @@
 [connector]
 id = "meet"
 name = "Google Meet"
-publisher = "OrcinusBot"
+publisher = "Uggla"
 version = "0.1.0"
 category = "first_party"
 visibility = "first_party"

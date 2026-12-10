@@ -1,6 +1,6 @@
 # Release Signing & Provenance
 
-This document describes how OrcinusBot release artifacts, container/guest images, and installers are signed and verified (Constitution Principle IX, Stage S0-b).
+This document describes how Uggla release artifacts, container/guest images, and installers are signed and verified (Constitution Principle IX, Stage S0-b).
 
 ## Current S0–S1 Provenance Mechanism
 

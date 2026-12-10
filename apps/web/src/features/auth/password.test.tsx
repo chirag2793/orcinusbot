@@ -3,8 +3,8 @@ import userEvent from "@testing-library/user-event";
 import { beforeEach, describe, expect, it, vi } from "vitest";
 import { createApiClient, type FetchLike } from "../../api/client";
 import type { UiSession } from "../../api/types";
-import { OrcinusWsClient, type WebSocketFactory, type WebSocketLike } from "../../api/wsClient";
-import { OrcinusAppProvider, useOrcinusApp } from "../../state/sessionStore";
+import { UgglaWsClient, type WebSocketFactory, type WebSocketLike } from "../../api/wsClient";
+import { UgglaAppProvider, useUgglaApp } from "../../state/sessionStore";
 import { AuthView } from "./AuthView";
 import { ChangePasswordView } from "./ChangePasswordView";
 
@@ -31,7 +31,7 @@ const FIRST_LOGIN: UiSession = {
   password_change_required: true,
 };
 
-function stubWs(): OrcinusWsClient {
+function stubWs(): UgglaWsClient {
   const socket: WebSocketLike = {
     readyState: 3,
     send: vi.fn(),
@@ -42,7 +42,7 @@ function stubWs(): OrcinusWsClient {
     onmessage: null,
   };
   const factory: WebSocketFactory = () => socket;
-  return new OrcinusWsClient({ url: "ws://localhost/ws", webSocketFactory: factory });
+  return new UgglaWsClient({ url: "ws://localhost/ws", webSocketFactory: factory });
 }
 
 function json(body: unknown, status = 200): Response {
@@ -59,7 +59,7 @@ function url(input: RequestInfo | URL): string {
 }
 
 function Who(): React.ReactElement {
-  const { session } = useOrcinusApp();
+  const { session } = useUgglaApp();
   return <p data-testid="who">{session?.password_change_required === true ? "pending" : "done"}</p>;
 }
 
@@ -77,14 +77,14 @@ describe("password sign-in", () => {
       return Promise.resolve(json({ error: "nope" }, 404));
     });
     render(
-      <OrcinusAppProvider
+      <UgglaAppProvider
         apiClient={createApiClient({ fetchImpl: fetchMock })}
         wsClient={stubWs()}
         initialSession={SIGNED_OUT}
       >
         <AuthView />
         <Who />
-      </OrcinusAppProvider>,
+      </UgglaAppProvider>,
     );
 
     expect(screen.queryByLabelText(/install token/i)).not.toBeInTheDocument();
@@ -102,13 +102,13 @@ describe("password sign-in", () => {
   it("falls back to the install token on request", async () => {
     const user = userEvent.setup();
     render(
-      <OrcinusAppProvider
+      <UgglaAppProvider
         apiClient={createApiClient({ fetchImpl: vi.fn<FetchLike>() })}
         wsClient={stubWs()}
         initialSession={SIGNED_OUT}
       >
         <AuthView />
-      </OrcinusAppProvider>,
+      </UgglaAppProvider>,
     );
     await user.click(screen.getByRole("button", { name: /install token instead/i }));
     expect(screen.getByLabelText(/install token/i)).toBeInTheDocument();
@@ -123,14 +123,14 @@ describe("password sign-in", () => {
       return Promise.resolve(json({ error: "nope" }, 404));
     });
     render(
-      <OrcinusAppProvider
+      <UgglaAppProvider
         apiClient={createApiClient({ fetchImpl: fetchMock })}
         wsClient={stubWs()}
         initialSession={FIRST_LOGIN}
       >
         <ChangePasswordView />
         <Who />
-      </OrcinusAppProvider>,
+      </UgglaAppProvider>,
     );
 
     await user.type(screen.getByLabelText(/current password/i), "admin");
@@ -156,13 +156,13 @@ describe("password sign-in", () => {
       Promise.resolve(json({ error: "Use at least 10 characters." }, 422)),
     );
     render(
-      <OrcinusAppProvider
+      <UgglaAppProvider
         apiClient={createApiClient({ fetchImpl: fetchMock })}
         wsClient={stubWs()}
         initialSession={FIRST_LOGIN}
       >
         <ChangePasswordView />
-      </OrcinusAppProvider>,
+      </UgglaAppProvider>,
     );
     await user.type(screen.getByLabelText(/current password/i), "admin");
     await user.type(screen.getByLabelText(/^new password/i), "short");

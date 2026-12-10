@@ -1,17 +1,17 @@
 import * as React from "react";
 import { RouterProvider, createBrowserHistory, type RouterHistory } from "@tanstack/react-router";
-import type { OrcinusApiClient } from "./api/client";
+import type { UgglaApiClient } from "./api/client";
 import type { PolicyLockState, UiSession } from "./api/types";
-import type { OrcinusWsClient } from "./api/wsClient";
+import type { UgglaWsClient } from "./api/wsClient";
 import { createAppRouter } from "./routes/router";
-import { OrcinusAppProvider } from "./state/sessionStore";
+import { UgglaAppProvider } from "./state/sessionStore";
 
 export { AppShell, createAppRouter } from "./routes/router";
 
 export interface AppProps {
   readonly history?: RouterHistory;
-  readonly apiClient?: OrcinusApiClient;
-  readonly wsClient?: OrcinusWsClient;
+  readonly apiClient?: UgglaApiClient;
+  readonly wsClient?: UgglaWsClient;
   readonly initialSession?: UiSession | null;
   readonly initialPolicyLock?: PolicyLockState | null;
   readonly loginEnabled?: boolean;
@@ -32,7 +32,7 @@ export function App({
   });
 
   return (
-    <OrcinusAppProvider
+    <UgglaAppProvider
       {...(apiClient !== undefined ? { apiClient } : {})}
       {...(wsClient !== undefined ? { wsClient } : {})}
       {...(initialSession !== undefined ? { initialSession } : {})}
@@ -40,7 +40,7 @@ export function App({
       {...(loginEnabled !== undefined ? { loginEnabled } : {})}
     >
       <RouterProvider router={router} />
-    </OrcinusAppProvider>
+    </UgglaAppProvider>
   );
 }
 

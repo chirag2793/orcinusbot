@@ -1,12 +1,12 @@
 import * as React from "react";
 import { FormattedMessage } from "react-intl";
 import { Banner } from "../../components/ui";
-import { useOrcinusApp } from "../../state/sessionStore";
+import { useUgglaApp } from "../../state/sessionStore";
 
 /** Shown in the chat until a model provider and key have been chosen, which a fresh install has
  * not, so the first message does not fail for a reason the person cannot see. */
 export function ModelKeyNudge(): React.ReactElement | null {
-  const { api, session } = useOrcinusApp();
+  const { api, session } = useUgglaApp();
   const [missing, setMissing] = React.useState(false);
   const signedIn = session?.authenticated === true;
 

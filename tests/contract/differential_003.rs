@@ -1,19 +1,19 @@
 use std::sync::Arc;
 
 use chrono::Utc;
-use orcinus_core::{ActorId, OrgId, OrgResidency, SubjectId};
-use orcinus_llm::budget::{BudgetService, OnCapAction, ReserveOutcome};
-use orcinus_scheduler::reaper::{NoopObjectPurger, ReaperConfig, ReaperService};
-use orcinus_store::{
+use tempfile::tempdir;
+use uggla_core::{ActorId, OrgId, OrgResidency, SubjectId};
+use uggla_llm::budget::{BudgetService, OnCapAction, ReserveOutcome};
+use uggla_scheduler::reaper::{NoopObjectPurger, ReaperConfig, ReaperService};
+use uggla_store::{
     BotRecord, BotState, BudgetRecord, ChainStatus, MessageRole, RunRecord, RunState,
     SessionRecord, Store,
 };
-use orcinus_store_sqlite::{SqliteKeySource, SqliteStore, SqliteStoreConfig};
-use orcinus_tests::PgTestHarness;
-use orcinus_vault::erasure::ErasureService;
-use orcinus_vault::tombstone::{InMemoryTombstoneStore, TombstoneReplayer};
-use orcinus_vault::{DekScope, LocalKeySource, LocalKeychainBackend, SecretBytes, VaultService};
-use tempfile::tempdir;
+use uggla_store_sqlite::{SqliteKeySource, SqliteStore, SqliteStoreConfig};
+use uggla_tests::PgTestHarness;
+use uggla_vault::erasure::ErasureService;
+use uggla_vault::tombstone::{InMemoryTombstoneStore, TombstoneReplayer};
+use uggla_vault::{DekScope, LocalKeySource, LocalKeychainBackend, SecretBytes, VaultService};
 use uuid::Uuid;
 use zeroize::Zeroizing;
 

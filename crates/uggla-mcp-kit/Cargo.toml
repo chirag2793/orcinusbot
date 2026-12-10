@@ -1,0 +1,35 @@
+[package]
+name = "uggla-mcp-kit"
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+license.workspace = true
+
+[lints]
+workspace = true
+
+[dependencies]
+async-trait.workspace = true
+axum.workspace = true
+chrono.workspace = true
+ed25519-dalek.workspace = true
+uggla-approvals.workspace = true
+uggla-core.workspace = true
+uggla-llm.workspace = true
+uggla-mcp.workspace = true
+uggla-mcp-first.workspace = true
+uggla-sandbox.workspace = true
+uggla-search.workspace = true
+uggla-store.workspace = true
+uggla-store-sqlite.workspace = true
+uggla-vault.workspace = true
+reqwest.workspace = true
+rmcp.workspace = true
+secrecy.workspace = true
+serde.workspace = true
+serde_json.workspace = true
+tempfile.workspace = true
+tokio.workspace = true
+url.workspace = true
+uuid.workspace = true
+zeroize.workspace = true

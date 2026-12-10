@@ -9,21 +9,21 @@ use axum::http::StatusCode;
 use axum::response::IntoResponse;
 use axum::routing::{get, put};
 use chrono::Utc;
-use orcinus_agent::{
+use tokio::net::TcpListener;
+use tokio::sync::Mutex;
+use uggla_agent::{
     ApiState, AuthPrincipal, GovernanceHandles, StaticTokenVerifier, ToolExecutor, ToolOutput,
     WsHub, build_governed_api_router,
 };
-use orcinus_core::{Edition, OrgId, OrgResidency, SubjectId};
-use orcinus_llm::{FakeProvider, PriceTable, ProviderKind, ToolCall, ToolDefinition};
-use orcinus_scheduler::reaper::{ObjectPurger, ReaperConfig, ReaperError, ReaperService};
-use orcinus_store::{
+use uggla_core::{Edition, OrgId, OrgResidency, SubjectId};
+use uggla_llm::{FakeProvider, PriceTable, ProviderKind, ToolCall, ToolDefinition};
+use uggla_scheduler::reaper::{ObjectPurger, ReaperConfig, ReaperError, ReaperService};
+use uggla_store::{
     BotRecord, BotState, ChainStatus, DekEnvelopeRecord, MessageRole, SessionRecord, Store,
 };
-use orcinus_tests::PgTestHarness;
-use orcinus_vault::tombstone::{S3TombstoneConfig, S3TombstoneStore, TombstoneReplayer};
-use orcinus_vault::{DekScope, LocalKeySource, LocalKeychainBackend, SecretBytes, VaultService};
-use tokio::net::TcpListener;
-use tokio::sync::Mutex;
+use uggla_tests::PgTestHarness;
+use uggla_vault::tombstone::{S3TombstoneConfig, S3TombstoneStore, TombstoneReplayer};
+use uggla_vault::{DekScope, LocalKeySource, LocalKeychainBackend, SecretBytes, VaultService};
 use uuid::Uuid;
 use zeroize::Zeroizing;
 
@@ -40,7 +40,7 @@ impl ToolExecutor for NoopTools {
         &self,
         _c: &ToolCall,
         _k: &str,
-    ) -> Result<ToolOutput, orcinus_agent::AgentError> {
+    ) -> Result<ToolOutput, uggla_agent::AgentError> {
         unreachable!()
     }
 }
@@ -195,7 +195,7 @@ async fn gdpr_erasure_rest_sync_shred_reaper_and_pitr_tombstone_replay_pg() {
 
     let s3_store = Arc::new(
         S3TombstoneStore::from_config(S3TombstoneConfig {
-            bucket: "orcinus-staging-shredded-key-tombstones".into(),
+            bucket: "uggla-staging-shredded-key-tombstones".into(),
             region: "eu-central-1".into(),
             endpoint_url: Some(s3_endpoint),
             force_path_style: true,
@@ -240,7 +240,7 @@ async fn gdpr_erasure_rest_sync_shred_reaper_and_pitr_tombstone_replay_pg() {
         axum::serve(listener, app).await.unwrap();
     });
 
-    let client = orcinus_llm::adapters::tls13_http_client().unwrap();
+    let client = uggla_llm::adapters::tls13_http_client().unwrap();
     let t0 = Instant::now();
     let resp = client
         .post(format!("http://{addr}/v1/erasure"))

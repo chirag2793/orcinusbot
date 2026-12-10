@@ -1,5 +1,7 @@
 /* ------------------------------------------------------------------------------------------
- * Polish layer: warm neutral surfaces, ink-black primary, and motion.
+ * Polish layer: the Uggla palette (feather-cream surfaces, night-navy ink, teal focus), and
+ * motion. Moon amber belongs to the owl's eyes only; in the interface it would read as a
+ * warning, so it is never an accent.
  * Every animation sits behind prefers-reduced-motion: no-preference, and the global
  * reduced-motion rule above stops anything that slips through.
  * ------------------------------------------------------------------------------------------ */
@@ -10,30 +12,32 @@
     "Inter Variable", "Inter", system-ui, -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto,
     "Helvetica Neue", Arial, sans-serif;
 
-  --bg-canvas: #fbfaf8;
-  --bg-subtle: #f3f2ee;
-  --bg-muted: #e8e6e0;
-  --text-primary: #1c1b19;
-  --text-secondary: #3d3a35;
-  --text-muted: #5f5a52;
-  --border-subtle: #e4e1da;
+  --bg-canvas: #f9f7f2;
+  --bg-subtle: #f1eee6;
+  --bg-muted: #e6e2d8;
+  --text-primary: #0f1c2c;
+  --text-secondary: #2c394a;
+  --text-muted: #556172;
+  --border-subtle: #e2ddd2;
 
-  --accent-primary: #1c1b19;
-  --accent-primary-hover: #000000;
+  --accent-primary: #0b2239;
+  --accent-primary-hover: #061525;
   --accent-primary-text: #ffffff;
-  --accent-subtle: #efede8;
-  --accent-subtle-text: #1c1b19;
+  --accent-subtle: #e7ecf2;
+  --accent-subtle-text: #0b2239;
 
-  --nav-bg: #f6f5f1;
-  --nav-text: #1c1b19;
-  --nav-text-muted: #5f5a52;
-  --nav-active-bg: #eae8e2;
-  --nav-active-text: #1c1b19;
-  --nav-accent: #1c1b19;
+  --focus-ring-color: #0e7c86;
 
-  --shadow-sm: 0 1px 2px 0 rgb(28 27 25 / 0.06);
-  --shadow-md: 0 6px 20px -6px rgb(28 27 25 / 0.14);
-  --shadow-lg: 0 24px 48px -12px rgb(28 27 25 / 0.22);
+  --nav-bg: #f4f1ea;
+  --nav-text: #0f1c2c;
+  --nav-text-muted: #556172;
+  --nav-active-bg: #e6e2d8;
+  --nav-active-text: #0b2239;
+  --nav-accent: #0b2239;
+
+  --shadow-sm: 0 1px 2px 0 rgb(11 34 57 / 0.06);
+  --shadow-md: 0 6px 20px -6px rgb(11 34 57 / 0.14);
+  --shadow-lg: 0 24px 48px -12px rgb(11 34 57 / 0.22);
 }
 
 :root {
@@ -104,7 +108,7 @@ body {
 
 /* Dialogs: softer veil, rounder sheet. */
 .ui-dialog-overlay {
-  background-color: rgb(28 27 25 / 0.32);
+  background-color: rgb(11 34 57 / 0.32);
   -webkit-backdrop-filter: blur(6px);
   backdrop-filter: blur(6px);
 }
@@ -347,51 +351,51 @@ body {
   }
 }
 
-/* Dark theme: warm charcoal to match the light one, with a soft ivory accent. */
+/* Dark theme: the owl's night sky, with feather cream for ink and a teal focus ring. */
 [data-theme="dark"] {
   --font-sans:
     "Inter Variable", "Inter", system-ui, -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto,
     "Helvetica Neue", Arial, sans-serif;
 
-  --bg-canvas: #131210;
-  --bg-surface: #1a1917;
-  --bg-elevated: #211f1c;
-  --bg-subtle: #211f1c;
-  --bg-muted: #2d2a26;
+  --bg-canvas: #0a1521;
+  --bg-surface: #0e1b2a;
+  --bg-elevated: #132335;
+  --bg-subtle: #132335;
+  --bg-muted: #1b2e44;
 
-  --text-primary: #f3f1ec;
-  --text-secondary: #ddd9d0;
-  --text-muted: #b3ada1;
-  --text-inverse: #131210;
+  --text-primary: #f4f1ea;
+  --text-secondary: #dad6cc;
+  --text-muted: #a7b0bc;
+  --text-inverse: #0a1521;
 
-  --border-subtle: #2d2a26;
-  --border-default: #4a463f;
-  --border-strong: #a39d90;
+  --border-subtle: #1b2e44;
+  --border-default: #2f4560;
+  --border-strong: #9aa6b4;
 
-  --accent-primary: #f3f1ec;
+  --accent-primary: #f4f1ea;
   --accent-primary-hover: #ffffff;
-  --accent-primary-text: #131210;
-  --accent-subtle: #2a2723;
-  --accent-subtle-text: #f3f1ec;
+  --accent-primary-text: #0b2239;
+  --accent-subtle: #1a2c41;
+  --accent-subtle-text: #f4f1ea;
 
-  --status-neutral-bg: #211f1c;
-  --status-info-bg: #1f2a2e;
-  --status-info-border: #7fb7c8;
-  --status-info-text: #d6ecf3;
+  --status-neutral-bg: #132335;
+  --status-info-bg: #11283a;
+  --status-info-border: #5cc3cc;
+  --status-info-text: #d6f0f2;
 
-  --focus-ring-color: #f3f1ec;
+  --focus-ring-color: #2cc9d1;
   --focus-ring: 0 0 0 2px var(--bg-surface), 0 0 0 4px var(--focus-ring-color);
 
   --shadow-sm: 0 1px 2px 0 rgb(0 0 0 / 0.4);
   --shadow-md: 0 8px 24px -8px rgb(0 0 0 / 0.55);
   --shadow-lg: 0 24px 48px -12px rgb(0 0 0 / 0.65);
 
-  --nav-bg: #0f0e0c;
-  --nav-text: #f3f1ec;
-  --nav-text-muted: #a39d90;
-  --nav-active-bg: #26231f;
+  --nav-bg: #07111b;
+  --nav-text: #f4f1ea;
+  --nav-text-muted: #9aa6b4;
+  --nav-active-bg: #172a3e;
   --nav-active-text: #ffffff;
-  --nav-accent: #f3f1ec;
+  --nav-accent: #f4f1ea;
 }
 
 [data-theme="dark"] {
@@ -417,9 +421,9 @@ body {
   --status-control-border: #86a8dc;
   --status-control-text: #dde8f8;
 
-  --policy-lock-bg: #211f1c;
-  --policy-lock-border: #a39d90;
-  --policy-lock-text: #ddd9d0;
+  --policy-lock-bg: #132335;
+  --policy-lock-border: #9aa6b4;
+  --policy-lock-text: #dad6cc;
 }
 
 [data-theme="dark"] .ui-dialog-overlay {
@@ -1267,12 +1271,13 @@ body {
 /* The logo follows the app theme, not the system one. */
 :root {
   --brand-ink: #0b2239;
-  --brand-teal: #0e9aa7;
+  --brand-amber: #f5b63d;
+  --brand-pupil: #0b2239;
 }
 
 [data-theme="dark"] {
   --brand-ink: #f4f1ea;
-  --brand-teal: #2cc9d1;
+  --brand-amber: #ffc857;
 }
 
 .brand-mark__ink {
@@ -1280,6 +1285,164 @@ body {
   stroke: var(--brand-ink);
 }
 
-.brand-mark__teal {
-  fill: var(--brand-teal);
+.brand-mark__amber {
+  fill: var(--brand-amber);
+}
+
+.brand-mark__beak {
+  fill: var(--brand-amber);
+  stroke: var(--brand-amber);
+}
+
+.brand-mark__pupil {
+  fill: var(--brand-pupil);
+}
+
+/* Owl eyes close around their own centre, like lids, and leave a thin amber line. */
+.owl-eye {
+  transform-box: fill-box;
+  transform-origin: center;
+}
+
+@media (prefers-reduced-motion: no-preference) {
+  /* The mark in the sidebar and on sign-in: a blink, then a double blink, every 9 s. */
+  .brand-mark .owl-eye {
+    animation: ug-brand-blink 9s ease-in-out 600ms infinite;
+  }
+
+  .brand-mark {
+    transition: transform var(--dur-2) var(--ease-spring);
+  }
+
+  /* A curious head tilt when you point at it. */
+  a:hover > .brand-mark,
+  button:hover > .brand-mark,
+  .login__brand:hover > .brand-mark {
+    transform: rotate(-8deg);
+  }
+}
+
+@keyframes ug-owl-blink {
+  /* 6 s cycle: 60 ms closing, 25 ms closed, 95 ms opening. */
+  0%,
+  100% {
+    transform: scaleY(1);
+  }
+  1% {
+    transform: scaleY(0.05);
+  }
+  1.42% {
+    transform: scaleY(0.05);
+  }
+  3% {
+    transform: scaleY(1);
+  }
+}
+
+@keyframes ug-brand-blink {
+  /* 9 s cycle: a blink, then a double blink, each 60 ms closing, 25 ms closed, 95 ms opening. */
+  0%,
+  100% {
+    transform: scaleY(1);
+  }
+  0.67%,
+  0.94% {
+    transform: scaleY(0.05);
+  }
+  2%,
+  48% {
+    transform: scaleY(1);
+  }
+  48.67%,
+  48.94% {
+    transform: scaleY(0.05);
+  }
+  50%,
+  51.5% {
+    transform: scaleY(1);
+  }
+  52.17%,
+  52.44% {
+    transform: scaleY(0.05);
+  }
+  53.5% {
+    transform: scaleY(1);
+  }
+}
+
+/* --- Constellation ring (chat welcome and sign-in) ----------------------------------------- */
+
+.constellation {
+  position: relative;
+  display: grid;
+  flex: none;
+  place-items: center;
+}
+
+.constellation__canvas {
+  position: absolute;
+  inset: 0;
+  pointer-events: none;
+}
+
+.constellation__centre {
+  position: relative;
+  z-index: 1;
+  display: grid;
+  place-items: center;
+}
+
+.chat-hero__ring {
+  margin-bottom: calc(var(--space-4) * -1);
+}
+
+.chat-hero__starters {
+  display: flex;
+  flex-wrap: wrap;
+  justify-content: center;
+  gap: var(--space-2);
+  max-width: 44rem;
+  margin-top: var(--space-4);
+}
+
+.chat-hero__starter {
+  padding: var(--space-2) var(--space-3);
+  border: 1px solid var(--border-subtle);
+  border-radius: 0.75rem;
+  background-color: var(--bg-surface);
+  color: var(--text-primary);
+  font: inherit;
+  font-size: var(--text-sm);
+  text-align: start;
+  cursor: pointer;
+  transition:
+    border-color var(--dur-2) var(--ease-out),
+    transform var(--dur-2) var(--ease-out);
+}
+
+.chat-hero__starter:hover {
+  border-color: var(--accent-primary);
+}
+
+.chat-hero__starter:focus-visible {
+  outline: 2px solid var(--accent-primary);
+  outline-offset: 2px;
+}
+
+@media (prefers-reduced-motion: no-preference) {
+  .chat-hero__starter:hover {
+    transform: translateY(-2px);
+  }
+
+  .chat-hero__starter {
+    animation: orc-rise-in 600ms var(--ease-out) both;
+  }
+
+  .chat-hero__starter:nth-child(2) {
+    animation-delay: 90ms;
+  }
+
+  .chat-hero__starter:nth-child(3) {
+    animation-delay: 180ms;
+  }
 }

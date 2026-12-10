@@ -35,7 +35,7 @@ resource "aws_vpc" "main" {
   enable_dns_hostnames = true
 
   tags = {
-    Name        = "orcinus-${var.environment}-vpc"
+    Name        = "uggla-${var.environment}-vpc"
     Environment = var.environment
   }
 }
@@ -49,7 +49,7 @@ resource "aws_subnet" "edge" {
   map_public_ip_on_launch = false
 
   tags = {
-    Name = "orcinus-${var.environment}-edge-${count.index}"
+    Name = "uggla-${var.environment}-edge-${count.index}"
     Tier = "edge"
   }
 }
@@ -61,7 +61,7 @@ resource "aws_subnet" "app" {
   availability_zone = local.azs[count.index]
 
   tags = {
-    Name = "orcinus-${var.environment}-app-${count.index}"
+    Name = "uggla-${var.environment}-app-${count.index}"
     Tier = "app"
   }
 }
@@ -73,7 +73,7 @@ resource "aws_subnet" "data" {
   availability_zone = local.azs[count.index]
 
   tags = {
-    Name = "orcinus-${var.environment}-data-${count.index}"
+    Name = "uggla-${var.environment}-data-${count.index}"
     Tier = "data"
   }
 }
@@ -85,14 +85,14 @@ resource "aws_subnet" "sandbox" {
   availability_zone = local.azs[count.index]
 
   tags = {
-    Name = "orcinus-${var.environment}-sandbox-${count.index}"
+    Name = "uggla-${var.environment}-sandbox-${count.index}"
     Tier = "sandbox"
   }
 }
 
 resource "aws_internet_gateway" "igw" {
   vpc_id = aws_vpc.main.id
-  tags   = { Name = "orcinus-${var.environment}-igw" }
+  tags   = { Name = "uggla-${var.environment}-igw" }
 }
 
 resource "aws_route_table" "edge" {
@@ -101,7 +101,7 @@ resource "aws_route_table" "edge" {
     cidr_block = "0.0.0.0/0"
     gateway_id = aws_internet_gateway.igw.id
   }
-  tags = { Name = "orcinus-${var.environment}-edge-rt" }
+  tags = { Name = "uggla-${var.environment}-edge-rt" }
 }
 
 resource "aws_route_table_association" "edge" {
@@ -113,7 +113,7 @@ resource "aws_route_table_association" "edge" {
 # Data tier has strictly no route to internet (local VPC + S3 gateway endpoint only)
 resource "aws_route_table" "data" {
   vpc_id = aws_vpc.main.id
-  tags   = { Name = "orcinus-${var.environment}-data-rt" }
+  tags   = { Name = "uggla-${var.environment}-data-rt" }
 }
 
 resource "aws_route_table_association" "data" {
@@ -124,7 +124,7 @@ resource "aws_route_table_association" "data" {
 
 resource "aws_route_table" "app" {
   vpc_id = aws_vpc.main.id
-  tags   = { Name = "orcinus-${var.environment}-app-rt" }
+  tags   = { Name = "uggla-${var.environment}-app-rt" }
 }
 
 resource "aws_route_table_association" "app" {
@@ -135,7 +135,7 @@ resource "aws_route_table_association" "app" {
 
 resource "aws_route_table" "sandbox" {
   vpc_id = aws_vpc.main.id
-  tags   = { Name = "orcinus-${var.environment}-sandbox-rt" }
+  tags   = { Name = "uggla-${var.environment}-sandbox-rt" }
 }
 
 resource "aws_route_table_association" "sandbox" {
@@ -151,7 +151,7 @@ resource "aws_default_security_group" "default" {
 
 resource "aws_security_group" "edge" {
   #checkov:skip=CKV2_AWS_5:Attached to edge ALB/NLB resources in S2+ compute stack
-  name        = "orcinus-${var.environment}-edge-sg"
+  name        = "uggla-${var.environment}-edge-sg"
   description = "Public edge tier"
   vpc_id      = aws_vpc.main.id
 
@@ -166,7 +166,7 @@ resource "aws_security_group" "edge" {
 
 resource "aws_security_group" "app" {
   #checkov:skip=CKV2_AWS_5:Attached to control-plane ECS/EKS compute in S2+ stack
-  name        = "orcinus-${var.environment}-app-sg"
+  name        = "uggla-${var.environment}-app-sg"
   description = "Control plane application tier"
   vpc_id      = aws_vpc.main.id
 
@@ -181,7 +181,7 @@ resource "aws_security_group" "app" {
 
 resource "aws_security_group" "data" {
   #checkov:skip=CKV2_AWS_5:Attached to RDS Postgres instance via vpc_security_group_ids
-  name        = "orcinus-${var.environment}-data-sg"
+  name        = "uggla-${var.environment}-data-sg"
   description = "Data tier (RDS Postgres)"
   vpc_id      = aws_vpc.main.id
 
@@ -196,13 +196,13 @@ resource "aws_security_group" "data" {
 
 resource "aws_security_group" "sandbox" {
   #checkov:skip=CKV2_AWS_5:Attached to sandbox pool runners in S2+ stack
-  name        = "orcinus-${var.environment}-sandbox-sg"
+  name        = "uggla-${var.environment}-sandbox-sg"
   description = "Sandbox pool tier (no direct ingress from internet or data tier)"
   vpc_id      = aws_vpc.main.id
 }
 
 resource "aws_security_group" "vpce" {
-  name        = "orcinus-${var.environment}-vpce-sg"
+  name        = "uggla-${var.environment}-vpce-sg"
   description = "VPC interface endpoints"
   vpc_id      = aws_vpc.main.id
 
@@ -269,13 +269,13 @@ resource "aws_vpc_endpoint" "interface" {
 
 # VPC Flow Logs
 resource "aws_cloudwatch_log_group" "flow_logs" {
-  name              = "/orcinus/${var.environment}/vpc-flow-logs"
+  name              = "/uggla/${var.environment}/vpc-flow-logs"
   retention_in_days = 400
   kms_key_id        = var.logs_kms_key_arn
 }
 
 resource "aws_iam_role" "flow_logs" {
-  name = "orcinus-${var.environment}-vpc-flow-logs"
+  name = "uggla-${var.environment}-vpc-flow-logs"
   assume_role_policy = jsonencode({
     Version = "2012-10-17"
     Statement = [{

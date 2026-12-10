@@ -12,13 +12,13 @@ provider "aws" {
   region = var.region
 
   assume_role {
-    role_arn     = "arn:aws:iam::${var.account_id}:role/OrcinusTerraformDeploy"
+    role_arn     = "arn:aws:iam::${var.account_id}:role/UgglaTerraformDeploy"
     session_name = "terraform-prod"
   }
 
   default_tags {
     tags = {
-      Project     = "OrcinusBot"
+      Project     = "Uggla"
       Environment = "prod"
       ManagedBy   = "Terraform"
     }

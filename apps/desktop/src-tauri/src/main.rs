@@ -1,9 +1,10 @@
+#[cfg(unix)]
 use std::path::PathBuf;
 
-use orcinus_desktop::ipc::{IpcTransportConfig, bind_ipc_listener};
-use orcinus_desktop::tray::{TrayController, TrayStatus};
 use rand::RngCore;
 use tracing::info;
+use uggla_desktop::ipc::{IpcTransportConfig, bind_ipc_listener};
+use uggla_desktop::tray::{TrayController, TrayStatus};
 
 #[tokio::main]
 async fn main() {
@@ -15,13 +16,12 @@ async fn main() {
     let mut tray = TrayController::default();
     tray.set_status(TrayStatus::Running);
 
-    let runtime_dir = std::env::var_os("XDG_RUNTIME_DIR")
-        .map(PathBuf::from)
-        .unwrap_or_else(std::env::temp_dir);
-    let sock_path = runtime_dir.join("orcinus-desktop.sock");
-
     #[cfg(unix)]
     {
+        let runtime_dir = std::env::var_os("XDG_RUNTIME_DIR")
+            .map(PathBuf::from)
+            .unwrap_or_else(std::env::temp_dir);
+        let sock_path = runtime_dir.join("uggla-desktop.sock");
         let cfg = IpcTransportConfig::UnixSocket {
             path: sock_path.clone(),
         };
@@ -37,7 +37,7 @@ async fn main() {
 
     #[cfg(not(unix))]
     {
-        let _ = bind_ipc_listener(
+        let handle = bind_ipc_listener(
             &IpcTransportConfig::LoopbackTokenized {
                 addr: ([127, 0, 0, 1], 0).into(),
             },
@@ -46,5 +46,10 @@ async fn main() {
         .await
         .expect("bind desktop IPC");
         info!(tooltip = tray.tooltip(), "desktop shell ready");
+        // Keep serving until asked to stop, as on Unix; dropping the handle would end at once.
+        tokio::signal::ctrl_c()
+            .await
+            .expect("listen for shutdown signal");
+        handle.abort();
     }
 }

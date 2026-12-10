@@ -16,7 +16,7 @@ import {
   Textarea,
 } from "../../components/ui";
 import { formatExplicitTimestamp } from "../../i18n";
-import { useOrcinusApp } from "../../state/sessionStore";
+import { useUgglaApp } from "../../state/sessionStore";
 import { AvatarPicker } from "./AvatarPicker";
 import { BotAvatar } from "./BotAvatar";
 import { getBotModel, useWorkspace } from "./workspace";
@@ -58,7 +58,7 @@ function BotForm({ mode }: { readonly mode: "create" | "configure" }): React.Rea
   const [prompt, setPrompt] = React.useState(typeof rawPrompt === "string" ? rawPrompt : "");
   const [busy, setBusy] = React.useState(false);
   const [look, setLook] = React.useState<BotLook>(() =>
-    editing ? lookOf(editing.name, editing.config) : { shape: "fin", color: "tide" },
+    editing ? lookOf(editing.name, editing.config) : { shape: "snowy", color: "tide" },
   );
 
   const submit = async (event: React.SyntheticEvent): Promise<void> => {
@@ -196,7 +196,7 @@ const withoutPrefix = (title: string): string => {
 
 function ThreadsTab({ onOpen }: { readonly onOpen: () => void }): React.ReactElement {
   const intl = useIntl();
-  const { timeZone } = useOrcinusApp();
+  const { timeZone } = useUgglaApp();
   const { sessions, selectedBot, selectSession } = useWorkspace();
   const threads = sessions.filter(
     (s) =>
@@ -236,7 +236,7 @@ function ThreadsTab({ onOpen }: { readonly onOpen: () => void }): React.ReactEle
 }
 
 function PagesTab(): React.ReactElement {
-  const { api } = useOrcinusApp();
+  const { api } = useUgglaApp();
   const { selectedBot } = useWorkspace();
   const pages = useQuery({ queryKey: ["pages", "list"], queryFn: () => api.listPages() });
   const mine = (pages.data ?? []).filter((p) => p.bot_id === selectedBot?.id);

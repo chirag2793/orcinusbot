@@ -1,8 +1,8 @@
-use orcinus_core::OrgId;
-use orcinus_store::migrations::{MAX_SCHEMA_VERSION, migration_checksum, migrations};
-use orcinus_store::{Store, StoreError, audit};
-use orcinus_store_sqlite::{SqliteKeySource, SqliteStore, SqliteStoreConfig};
 use tempfile::tempdir;
+use uggla_core::OrgId;
+use uggla_store::migrations::{MAX_SCHEMA_VERSION, migration_checksum, migrations};
+use uggla_store::{Store, StoreError, audit};
+use uggla_store_sqlite::{SqliteKeySource, SqliteStore, SqliteStoreConfig};
 use zeroize::Zeroizing;
 
 #[test]
@@ -99,6 +99,6 @@ async fn sqlite_migrations_are_forward_only_and_create_all_required_tables() {
 
     // Local single-org convenience binds constant LOCAL_ORG_ID.
     let local_scope = store.local_scope().await.unwrap();
-    assert_eq!(local_scope.org_id(), orcinus_core::LOCAL_ORG_ID);
+    assert_eq!(local_scope.org_id(), uggla_core::LOCAL_ORG_ID);
     assert_ne!(local_scope.org_id(), OrgId::new());
 }

@@ -137,7 +137,7 @@ data "aws_iam_policy_document" "cmk_policy" {
 
 resource "aws_kms_key" "cmk" {
   for_each                = local.key_names
-  description             = "OrcinusBot ${var.environment} ${each.key} CMK"
+  description             = "Uggla ${var.environment} ${each.key} CMK"
   deletion_window_in_days = var.environment == "prod" ? 30 : 7
   enable_key_rotation     = true
   policy                  = data.aws_iam_policy_document.cmk_policy[each.key].json
@@ -150,7 +150,7 @@ resource "aws_kms_key" "cmk" {
 
 resource "aws_kms_alias" "cmk" {
   for_each      = local.key_names
-  name          = "alias/orcinus-${var.environment}-${each.key}"
+  name          = "alias/uggla-${var.environment}-${each.key}"
   target_key_id = aws_kms_key.cmk[each.key].key_id
 }
 

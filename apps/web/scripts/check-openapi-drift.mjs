@@ -7,9 +7,9 @@ const __dirname = path.dirname(fileURLToPath(import.meta.url));
 const webRoot = path.resolve(__dirname, "..");
 const repoRoot = path.resolve(webRoot, "../..");
 
-const openApiPath = path.join(webRoot, "openapi", "orcinus-api.openapi.json");
+const openApiPath = path.join(webRoot, "openapi", "uggla-api.openapi.json");
 const generatedPath = path.join(webRoot, "src", "api", "generated", "schema.ts");
-const rustApiPath = path.join(repoRoot, "crates", "orcinus-agent", "src", "api.rs");
+const rustApiPath = path.join(repoRoot, "crates", "uggla-agent", "src", "api.rs");
 
 function fail(message) {
   console.error(`ERROR: ${message}`);
@@ -88,11 +88,11 @@ async function main() {
 
   if (actualGenerated !== expectedGenerated) {
     fail(
-      "Generated schema drift detected between openapi/orcinus-api.openapi.json and src/api/generated/schema.ts. Run 'pnpm run codegen:api'.",
+      "Generated schema drift detected between openapi/uggla-api.openapi.json and src/api/generated/schema.ts. Run 'pnpm run codegen:api'.",
     );
   }
 
-  // 3. Check Rust backend routes in crates/orcinus-agent/src/api.rs are all covered
+  // 3. Check Rust backend routes in crates/uggla-agent/src/api.rs are all covered
   if (!fs.existsSync(rustApiPath)) {
     fail(`Missing Rust API source at ${rustApiPath}`);
     return;
@@ -109,15 +109,13 @@ async function main() {
   for (const [routePath, methods] of rustRoutes.entries()) {
     const pathItem = specPaths[routePath];
     if (!pathItem) {
-      fail(
-        `Backend route '${routePath}' from api.rs is missing in openapi/orcinus-api.openapi.json`,
-      );
+      fail(`Backend route '${routePath}' from api.rs is missing in openapi/uggla-api.openapi.json`);
       continue;
     }
     for (const method of methods) {
       if (!pathItem[method]) {
         fail(
-          `Backend route '${method.toUpperCase()} ${routePath}' from api.rs is missing in openapi/orcinus-api.openapi.json`,
+          `Backend route '${method.toUpperCase()} ${routePath}' from api.rs is missing in openapi/uggla-api.openapi.json`,
         );
       }
     }

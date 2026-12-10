@@ -2,12 +2,12 @@ import * as React from "react";
 import { FormattedMessage, useIntl } from "react-intl";
 import type { ModelsView } from "../../api/types";
 import { Badge, Banner, Button, Card, Skeleton } from "../../components/ui";
-import { useOrcinusApp } from "../../state/sessionStore";
+import { useUgglaApp } from "../../state/sessionStore";
 
 /** The provider this server talks to and the models it reported. */
 export function ModelsSection(): React.ReactElement {
   const intl = useIntl();
-  const { api } = useOrcinusApp();
+  const { api } = useUgglaApp();
   const [view, setView] = React.useState<ModelsView | null>(null);
   const [failed, setFailed] = React.useState(false);
   const [busy, setBusy] = React.useState(false);

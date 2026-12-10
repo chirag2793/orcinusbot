@@ -4,10 +4,10 @@ use std::path::Path;
 
 use chrono::{DateTime, Utc};
 use ed25519_dalek::{Signature, Signer, SigningKey, Verifier, VerifyingKey};
-use orcinus_store::{DesktopRepo, StoreError, UpdateChannel, UpdateStateRecord};
 use serde::{Deserialize, Serialize};
 use sha2::{Digest, Sha256};
 use thiserror::Error;
+use uggla_store::{DesktopRepo, StoreError, UpdateChannel, UpdateStateRecord};
 
 #[derive(Debug, Error)]
 pub enum UpdaterError {
@@ -107,7 +107,7 @@ fn canonical_manifest_bytes(m: &UpdateManifest) -> Vec<u8> {
         "v": 1,
         "version": m.version,
         "channel": m.channel.as_db_str(),
-        "pub_date": orcinus_store::audit::format_timestamp_rfc3339(m.pub_date),
+        "pub_date": uggla_store::audit::format_timestamp_rfc3339(m.pub_date),
         "url": m.url,
         "sha256": hex::encode(m.sha256),
     }))

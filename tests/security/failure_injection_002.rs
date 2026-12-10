@@ -3,22 +3,22 @@ use std::time::Duration;
 
 use async_trait::async_trait;
 use chrono::{Duration as ChronoDuration, Utc};
-use orcinus_agent::{
+use serde_json::json;
+use tokio_util::sync::CancellationToken;
+use uggla_agent::{
     AgentError, ControlLeaseService, RunConfig, ToolExecutor, ToolOutput, execute_or_resume_run,
 };
-use orcinus_core::{
+use uggla_core::{
     ActorId, OrgResidency, ProviderZdrMetadata, Region, SandboxId, SubjectId, ZdrStatus,
 };
-use orcinus_llm::{
+use uggla_llm::{
     Delta, FakeProvider, FakeResponse, FinishReason, LlmError, PriceTable, ProviderCallContext,
     ToolCall, ToolDefinition,
 };
-use orcinus_store::{
+use uggla_store::{
     BotRecord, BotState, MessageRole, RunRecord, RunState, SandboxRecord, SessionRecord, Store,
 };
-use orcinus_store_sqlite::{SqliteKeySource, SqliteStore, SqliteStoreConfig};
-use serde_json::json;
-use tokio_util::sync::CancellationToken;
+use uggla_store_sqlite::{SqliteKeySource, SqliteStore, SqliteStoreConfig};
 use uuid::Uuid;
 use zeroize::Zeroizing;
 
@@ -71,7 +71,7 @@ async fn failure_injection_provider_drop_malformed_tool_sandbox_death_and_lease_
         .unwrap(),
     );
     store.migrate().await.unwrap();
-    let org_id = orcinus_core::LOCAL_ORG_ID;
+    let org_id = uggla_core::LOCAL_ORG_ID;
     store.ensure_org(org_id, OrgResidency::Eu).await.unwrap();
     let scope = store.scope(org_id).await.unwrap();
     let subject = SubjectId::new();
@@ -360,11 +360,11 @@ async fn failure_injection_provider_drop_malformed_tool_sandbox_death_and_lease_
     );
 
     // 6. T074 Clock backward skew clamps safely without underflow or panics
-    let mut idle_ctrl = orcinus_agent::LayeredIdleController::new(now, 60, 300, 900, 3600);
+    let mut idle_ctrl = uggla_agent::LayeredIdleController::new(now, 60, 300, 900, 3600);
     idle_ctrl.record_activity(now);
     assert_eq!(
         idle_ctrl.poll(now - ChronoDuration::seconds(120)),
-        orcinus_agent::IdleAction::Active
+        uggla_agent::IdleAction::Active
     );
 
     // 7. T074 DB connection loss returns explicit Err instead of silent data loss

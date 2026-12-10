@@ -5,7 +5,7 @@ Tests first. Depends on 006 (receipts), 008 (snapshot encryption, Firecracker), 
 ## Phase A — Rewind & replay (US1)
 - [ ] T001 Tests: byte-identical restore (files+profile) on container driver; not-undone report correctness
 - [ ] T002 Migration 010 + contract/RLS tests
-- [ ] T003 `orcinus-snapshot` overlay checkpoints, driver capability flags, retention
+- [ ] T003 `uggla-snapshot` overlay checkpoints, driver capability flags, retention
 - [ ] T004 Rewind API/UI hooks; audit entries; run-state reconciliation after rewind
 - [ ] T005 Firecracker memory snapshots (008) as optional capability
 - **Gate A**: SC-001.

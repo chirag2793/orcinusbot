@@ -65,41 +65,39 @@ describe("CSP & Security Headers", () => {
 
 describe("validateUrlHasNoTokens", () => {
   it("accepts clean application URLs", () => {
-    expect(validateUrlHasNoTokens("https://app.orcinus.dev/chat/bot-1?view=timeline")).toBe(true);
+    expect(validateUrlHasNoTokens("https://app.uggla.dev/chat/bot-1?view=timeline")).toBe(true);
     expect(validateUrlHasNoTokens("/approvals/req-123?tab=details#summary")).toBe(true);
     expect(validateUrlHasNoTokens("https://localhost:5173/routines?limit=25")).toBe(true);
   });
 
   it("rejects URLs containing tokens or secrets in query strings", () => {
-    expect(validateUrlHasNoTokens("https://app.orcinus.dev/auth?token=secret123")).toBe(false);
+    expect(validateUrlHasNoTokens("https://app.uggla.dev/auth?token=secret123")).toBe(false);
     expect(validateUrlHasNoTokens("/chat?bot=1&TOKEN=abc")).toBe(false);
-    expect(validateUrlHasNoTokens("https://app.orcinus.dev/?api_key=sk-123")).toBe(false);
-    expect(validateUrlHasNoTokens("https://app.orcinus.dev/?refresh_token=xyz")).toBe(false);
+    expect(validateUrlHasNoTokens("https://app.uggla.dev/?api_key=sk-123")).toBe(false);
+    expect(validateUrlHasNoTokens("https://app.uggla.dev/?refresh_token=xyz")).toBe(false);
   });
 
   it("rejects URLs containing tokens in hash fragments", () => {
-    expect(validateUrlHasNoTokens("https://app.orcinus.dev/#access_token=abc")).toBe(false);
-    expect(validateUrlHasNoTokens("https://app.orcinus.dev/#/callback?id_token=jwt.here")).toBe(
+    expect(validateUrlHasNoTokens("https://app.uggla.dev/#access_token=abc")).toBe(false);
+    expect(validateUrlHasNoTokens("https://app.uggla.dev/#/callback?id_token=jwt.here")).toBe(
       false,
     );
     expect(validateUrlHasNoTokens("/#token=leaked&state=ok")).toBe(false);
   });
 
   it("rejects URLs with embedded credentials or malformed inputs", () => {
-    expect(validateUrlHasNoTokens("https://user:pass@app.orcinus.dev/")).toBe(false);
-    expect(validateUrlHasNoTokens("https://user@app.orcinus.dev/")).toBe(false);
+    expect(validateUrlHasNoTokens("https://user:pass@app.uggla.dev/")).toBe(false);
+    expect(validateUrlHasNoTokens("https://user@app.uggla.dev/")).toBe(false);
     expect(validateUrlHasNoTokens("")).toBe(false);
     expect(validateUrlHasNoTokens("   ")).toBe(false);
     expect(validateUrlHasNoTokens("http://[::1")).toBe(false);
   });
 
   it("handles fragments with query strings and empty CSP segments in parseCspDirectives", () => {
-    expect(validateUrlHasNoTokens("https://app.orcinus.dev/#section")).toBe(true);
-    expect(validateUrlHasNoTokens("https://app.orcinus.dev/#/view?tab=logs")).toBe(true);
-    expect(validateUrlHasNoTokens("https://app.orcinus.dev/#/view?apiKey=x&token=leak")).toBe(
-      false,
-    );
-    expect(validateUrlHasNoTokens("https://app.orcinus.dev/#foo=1&bearer=secret")).toBe(false);
+    expect(validateUrlHasNoTokens("https://app.uggla.dev/#section")).toBe(true);
+    expect(validateUrlHasNoTokens("https://app.uggla.dev/#/view?tab=logs")).toBe(true);
+    expect(validateUrlHasNoTokens("https://app.uggla.dev/#/view?apiKey=x&token=leak")).toBe(false);
+    expect(validateUrlHasNoTokens("https://app.uggla.dev/#foo=1&bearer=secret")).toBe(false);
 
     const parsed = parseCspDirectives("default-src 'self'; ;   ; upgrade-insecure-requests;");
     expect(parsed).toEqual({

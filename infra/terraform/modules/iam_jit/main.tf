@@ -43,7 +43,7 @@ variable "app_kek_kms_key_arn" {
 # Zero standing IAM users: all operator access uses AWS IAM Identity Center JIT permission sets (<= 1h).
 resource "aws_ssoadmin_permission_set" "operator_jit" {
   count            = var.sso_instance_arn != "" ? 1 : 0
-  name             = "OrcinusOperatorJIT-${var.environment}"
+  name             = "UgglaOperatorJIT-${var.environment}"
   description      = "Time-bound operator access (max 1 hour) for ${var.environment}"
   instance_arn     = var.sso_instance_arn
   session_duration = "PT1H"
@@ -57,13 +57,13 @@ resource "aws_ssoadmin_managed_policy_attachment" "operator_readonly" {
 }
 
 resource "aws_cloudwatch_log_group" "cloudtrail" {
-  name              = "/orcinus/${var.environment}/cloudtrail"
+  name              = "/uggla/${var.environment}/cloudtrail"
   retention_in_days = 400
   kms_key_id        = var.logs_kms_key_arn
 }
 
 resource "aws_iam_role" "cloudtrail_logs" {
-  name = "orcinus-${var.environment}-cloudtrail-cw"
+  name = "uggla-${var.environment}-cloudtrail-cw"
   assume_role_policy = jsonencode({
     Version = "2012-10-17"
     Statement = [{
@@ -89,7 +89,7 @@ resource "aws_iam_role_policy" "cloudtrail_logs" {
 
 resource "aws_cloudtrail" "audit" {
   #checkov:skip=CKV_AWS_252:CloudTrail writes to WORM S3 + CloudWatch Logs; SNS alerts wired in S3
-  name                          = "orcinus-${var.environment}-trail"
+  name                          = "uggla-${var.environment}-trail"
   s3_bucket_name                = var.siem_logs_bucket_id
   include_global_service_events = true
   is_multi_region_trail         = true
@@ -107,7 +107,7 @@ output "trail_arn" {
 # Put-only IAM policy for runtime erasure path (cannot Get/List/Delete tombstones)
 resource "aws_iam_policy" "erasure_tombstone_put_only" {
   count = var.tombstones_bucket_arn != "" ? 1 : 0
-  name  = "orcinus-${var.environment}-erasure-tombstone-put"
+  name  = "uggla-${var.environment}-erasure-tombstone-put"
   policy = jsonencode({
     Version = "2012-10-17"
     Statement = concat(
@@ -128,7 +128,7 @@ resource "aws_iam_policy" "erasure_tombstone_put_only" {
 # Read-only IAM policy for DR restore drill tombstone replay
 resource "aws_iam_policy" "restore_tombstone_readonly" {
   count = var.tombstones_bucket_arn != "" ? 1 : 0
-  name  = "orcinus-${var.environment}-restore-tombstone-read"
+  name  = "uggla-${var.environment}-restore-tombstone-read"
   policy = jsonencode({
     Version = "2012-10-17"
     Statement = [{

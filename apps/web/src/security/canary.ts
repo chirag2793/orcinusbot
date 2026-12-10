@@ -40,13 +40,13 @@ export interface StorageCleanOptions {
 }
 
 const ALLOWED_EXACT_STORAGE_KEYS = new Set<string>([
-  "orcinus.theme",
-  "orcinus.locale",
-  "orcinus.density",
-  "orcinus.timezone",
+  "uggla.theme",
+  "uggla.locale",
+  "uggla.density",
+  "uggla.timezone",
 ]);
 
-const ALLOWED_DRAFT_KEY_PREFIX = "orcinus.draft.";
+const ALLOWED_DRAFT_KEY_PREFIX = "uggla.draft.";
 
 const SECRET_VALUE_PATTERNS: ReadonlyArray<RegExp> = [
   // JWT
@@ -54,7 +54,7 @@ const SECRET_VALUE_PATTERNS: ReadonlyArray<RegExp> = [
   // Bearer header/token
   /\bBearer\s+[A-Za-z0-9._~+/=-]{8,}\b/i,
   // Common provider / API token prefixes
-  /\b(?:sk-[A-Za-z0-9_-]{12,}|ghp_[A-Za-z0-9]{20,}|gho_[A-Za-z0-9]{20,}|xox[bp]-[A-Za-z0-9-]{12,}|AKIA[0-9A-Z]{16}|orcinus_pat_[A-Za-z0-9_-]{8,})\b/,
+  /\b(?:sk-[A-Za-z0-9_-]{12,}|ghp_[A-Za-z0-9]{20,}|gho_[A-Za-z0-9]{20,}|xox[bp]-[A-Za-z0-9-]{12,}|AKIA[0-9A-Z]{16}|uggla_pat_[A-Za-z0-9_-]{8,})\b/,
   // PEM private key header
   /-----BEGIN [A-Z ]*PRIVATE KEY-----/,
   // JSON or key=value secret fields
@@ -171,7 +171,7 @@ export function scanForCanary(canary: string, sinks: CanarySinks = {}): CanarySc
 }
 
 /**
- * Returns true if the storage key is an explicitly permitted Orcinus UI preference
+ * Returns true if the storage key is an explicitly permitted Uggla UI preference
  * or draft key.
  */
 export function isAllowedStorageKey(key: string): boolean {

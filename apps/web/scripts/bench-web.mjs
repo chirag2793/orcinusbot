@@ -20,7 +20,7 @@ const MARKDOWN_ROUNDS = 3;
 
 function setupDomGlobals() {
   const dom = new JSDOM("<!doctype html><html><body></body></html>", {
-    url: "https://orcinus.local/",
+    url: "https://uggla.local/",
   });
   Object.defineProperty(globalThis, "window", { value: dom.window, configurable: true });
   Object.defineProperty(globalThis, "document", { value: dom.window.document, configurable: true });

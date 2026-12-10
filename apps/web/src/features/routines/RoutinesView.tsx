@@ -9,7 +9,7 @@ import type {
 import { SafeMarkdown } from "../../components/SafeMarkdown";
 import { Badge, Banner, Button, Card, Switch, type BadgeVariant } from "../../components/ui";
 import { formatExplicitTimestamp } from "../../i18n";
-import { useOrcinusApp } from "../../state/sessionStore";
+import { useUgglaApp } from "../../state/sessionStore";
 
 const SHA256_K = new Uint32Array([
   0x428a2f98, 0x71374491, 0xb5c0fbcf, 0xe9b5dba5, 0x3956c25b, 0x59f111f1, 0x923f82a4, 0xab1c5ed5,
@@ -323,7 +323,7 @@ function triggerJsonDownload(receipt: RoutineReceiptView, targetRunId: string): 
 
 export function RoutinesView(): React.ReactElement {
   const intl = useIntl();
-  const { api, timeZone, pushNotification } = useOrcinusApp();
+  const { api, timeZone, pushNotification } = useUgglaApp();
 
   const [routines, setRoutines] = React.useState<readonly RoutineView[]>([]);
   const [selectedRoutineId, setSelectedRoutineId] = React.useState<string | null>(null);

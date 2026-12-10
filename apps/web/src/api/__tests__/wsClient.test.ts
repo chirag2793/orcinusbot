@@ -1,6 +1,6 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import {
-  OrcinusWsClient,
+  UgglaWsClient,
   parseWsServerFrame,
   type WebSocketLike,
   type WsConnectionState,
@@ -47,7 +47,7 @@ class MockWebSocket implements WebSocketLike {
 const SESSION_1 = "11111111-1111-1111-1111-111111111111";
 const RUN_1 = "aaaaaaaa-aaaa-aaaa-aaaa-aaaaaaaaaaaa";
 
-describe("OrcinusWsClient", () => {
+describe("UgglaWsClient", () => {
   beforeEach(() => {
     vi.useFakeTimers();
   });
@@ -61,8 +61,8 @@ describe("OrcinusWsClient", () => {
     const states: WsConnectionState[] = [];
     const frames: WsServerFrame[] = [];
 
-    const client = new OrcinusWsClient({
-      url: "wss://app.orcinus.local/v1/ws",
+    const client = new UgglaWsClient({
+      url: "wss://app.uggla.local/v1/ws",
       baseDelayMs: 100,
       maxDelayMs: 1000,
       jitterFactor: 0,
@@ -81,7 +81,7 @@ describe("OrcinusWsClient", () => {
 
     expect(client.connectionState).toBe("connecting");
     expect(sockets).toHaveLength(1);
-    expect(sockets[0]?.url).toBe("wss://app.orcinus.local/v1/ws");
+    expect(sockets[0]?.url).toBe("wss://app.uggla.local/v1/ws");
 
     sockets[0]?.simulateOpen();
     expect(client.connectionState).toBe("connected");
@@ -124,8 +124,8 @@ describe("OrcinusWsClient", () => {
 
   it("applies exponential backoff with jitter and resets attempt count after open", () => {
     const sockets: MockWebSocket[] = [];
-    const client = new OrcinusWsClient({
-      url: "wss://app.orcinus.local/v1/ws",
+    const client = new UgglaWsClient({
+      url: "wss://app.uggla.local/v1/ws",
       baseDelayMs: 100,
       maxDelayMs: 1000,
       jitterFactor: 0.2,
@@ -166,8 +166,8 @@ describe("OrcinusWsClient", () => {
     const frames: WsServerFrame[] = [];
     const malformed: unknown[] = [];
 
-    const client = new OrcinusWsClient({
-      url: "wss://app.orcinus.local/v1/ws",
+    const client = new UgglaWsClient({
+      url: "wss://app.uggla.local/v1/ws",
       webSocketFactory: (url) => {
         const ws = new MockWebSocket(url);
         sockets.push(ws);
@@ -225,8 +225,8 @@ describe("OrcinusWsClient", () => {
 
   it("stops reconnecting and closes cleanly on explicit disconnect", () => {
     const sockets: MockWebSocket[] = [];
-    const client = new OrcinusWsClient({
-      url: "wss://app.orcinus.local/v1/ws",
+    const client = new UgglaWsClient({
+      url: "wss://app.uggla.local/v1/ws",
       baseDelayMs: 50,
       webSocketFactory: (url) => {
         const ws = new MockWebSocket(url);

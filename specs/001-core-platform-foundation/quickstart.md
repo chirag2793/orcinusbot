@@ -12,7 +12,7 @@ cargo check --workspace
 scripts/check-no-edition-cfg.sh
 
 # Store contract suite (needs Docker for Postgres testcontainer)
-cargo test -p orcinus-store-pg -p orcinus-store-sqlite
+cargo test -p uggla-store-pg -p uggla-store-sqlite
 cargo test --test contract
 
 # Security tests (egress, listeners, wrong-key, RLS)

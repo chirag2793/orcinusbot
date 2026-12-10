@@ -1,10 +1,10 @@
-use orcinus_agent::sandbox::{classify_browser_tool_risk, sanitize_bot_filename};
-use orcinus_approvals::policy::RiskClass;
-use orcinus_guest::browser::files::sanitize_file_name;
-use orcinus_sandbox::cdp::{AxNode, AxSnapshot, ElementRef, validate_element_ref};
-use orcinus_sandbox::egress::domain_permitted;
 use proptest::prelude::*;
 use serde_json::json;
+use uggla_agent::sandbox::{classify_browser_tool_risk, sanitize_bot_filename};
+use uggla_approvals::policy::RiskClass;
+use uggla_guest::browser::files::sanitize_file_name;
+use uggla_sandbox::cdp::{AxNode, AxSnapshot, ElementRef, validate_element_ref};
+use uggla_sandbox::egress::domain_permitted;
 
 proptest! {
     #![proptest_config(ProptestConfig::with_cases(64))]

@@ -141,6 +141,40 @@
   overflow-wrap: anywhere;
 }
 
+/* 017: a running job that has gone quiet. */
+.tasks__stalled {
+  color: var(--status-warning-text);
+}
+
+/* 017: what a job produced, gathered in one place. */
+.job-results {
+  margin-top: var(--space-3);
+  padding: var(--space-3);
+  border: 1px solid var(--border-subtle);
+  border-radius: var(--radius-md, 8px);
+  background: var(--bg-subtle);
+}
+
+.job-results h3 {
+  margin: 0 0 var(--space-2);
+  font-size: var(--text-sm);
+}
+
+.job-results ul {
+  display: grid;
+  gap: var(--space-1);
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+
+.job-results li {
+  display: flex;
+  align-items: center;
+  gap: var(--space-2);
+  overflow-wrap: anywhere;
+}
+
 .turn--note {
   align-self: center;
   color: var(--text-muted);
@@ -163,5 +197,92 @@
 }
 
 .task-dialog__working {
+  color: var(--text-muted);
+}
+
+/* 017: a long conversation's summary, notes, timeline and actions. */
+.conversation-panel {
+  width: min(42rem, 94vw);
+}
+
+.conversation-panel__body {
+  display: grid;
+  gap: var(--space-4);
+  max-height: 70vh;
+  overflow-y: auto;
+  padding-right: var(--space-1);
+}
+
+.conversation-panel__body section {
+  display: grid;
+  gap: var(--space-2);
+}
+
+.conversation-panel__body h3 {
+  margin: 0;
+  font-size: var(--text-sm);
+}
+
+.conversation-panel__hint,
+.conversation-panel__forecast {
+  margin: 0;
+  color: var(--text-muted);
+  font-size: var(--text-sm);
+}
+
+.conversation-panel__saved {
+  margin: 0;
+  color: var(--status-success-text, var(--text-muted));
+  font-size: var(--text-sm);
+}
+
+.conversation-panel__row {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: flex-end;
+  gap: var(--space-2);
+}
+
+.conversation-timeline,
+.conversation-hits {
+  display: grid;
+  gap: var(--space-1);
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+
+.conversation-timeline li {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: var(--space-2);
+  font-size: var(--text-sm);
+}
+
+.conversation-timeline__when {
+  min-width: 9.5rem;
+  color: var(--text-muted);
+}
+
+.conversation-hits__item {
+  display: grid;
+  gap: 2px;
+  width: 100%;
+  padding: var(--space-2);
+  border: 1px solid var(--border-subtle);
+  border-radius: var(--radius-md, 8px);
+  background: var(--bg-subtle);
+  color: inherit;
+  text-align: left;
+  cursor: pointer;
+}
+
+.conversation-hits__item:focus-visible {
+  outline: 2px solid var(--focus-ring, currentColor);
+  outline-offset: 2px;
+}
+
+.conversation-hits__item small {
   color: var(--text-muted);
 }

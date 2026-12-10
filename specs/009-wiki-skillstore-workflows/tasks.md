@@ -19,7 +19,7 @@ Tests first. Depends on 005 (signing scheme, connectors' risk classes), 006 (rou
 
 ## Phase C — Workflow builder (US3)
 - [ ] T010 Tests: validator vs oracle (property), graph fuzzing (approval bypass impossible), size limits
-- [ ] T011 `orcinus-workflow` types, validator, risk annotation from connectors
+- [ ] T011 `uggla-workflow` types, validator, risk annotation from connectors
 - [ ] T012 Compiler to routine IR; differential equivalence test harness (SC-003)
 - [ ] T013 Versioning/migration of graph schema; save-time validation API
 - [ ] T014 Canvas integration in web UI (with 004) + accessibility review of the editor
@@ -28,7 +28,7 @@ Tests first. Depends on 005 (signing scheme, connectors' risk classes), 006 (rou
 
 ## Phase D — Reviewer (US4)
 - [ ] T016 Property test: `compose` is max-restrictive over 10,000 generated cases (SC-004)
-- [ ] T017 `orcinus-review` implementation; integrate after rules; audit entries
+- [ ] T017 `uggla-review` implementation; integrate after rules; audit entries
 
 ## Phase E — Exit
 - [ ] T018 Failure injection: embedding/FTS outage, concurrent wiki edits, huge sources, malformed graphs

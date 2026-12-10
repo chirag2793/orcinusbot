@@ -1,4 +1,4 @@
-# OrcinusBot v0.1.0 — Hardened Enterprise & EU GDPR Architecture
+# Uggla v0.1.0 — Hardened Enterprise & EU GDPR Architecture
 
 * **Author:** Chirag Panchal
 * **Status:** Draft
@@ -8,7 +8,7 @@
 
 ## Overview
 
-OrcinusBot is an AI-coworker platform written in Rust where each bot owns a persistent sandboxed computer (desktop and browser), interacts via chat or voice, executes scheduled or event-driven routines, connects to external systems through MCP connectors, uses saved credentials without exposing values to the model, and requires human approval before risky actions. It ships from one modular-monolith codebase as a hosted multi-tenant SaaS (`edition-hosted`), self-hosted native installers (`edition-local`: Windows `.exe`, macOS `.dmg`, Linux `.deb` and `.tar.gz`), and iOS/Android companion apps.
+Uggla is an AI-coworker platform written in Rust where each bot owns a persistent sandboxed computer (desktop and browser), interacts via chat or voice, executes scheduled or event-driven routines, connects to external systems through MCP connectors, uses saved credentials without exposing values to the model, and requires human approval before risky actions. It ships from one modular-monolith codebase as a hosted multi-tenant SaaS (`edition-hosted`), self-hosted native installers (`edition-local`: Windows `.exe`, macOS `.dmg`, Linux `.deb` and `.tar.gz`), and iOS/Android companion apps.
 
 This design hardens the v0.1.0 architecture in [README.md](README.md) to satisfy EU GDPR compliance and applicable controls in [enterprise_sw_ai_security.md](enterprise_sw_ai_security.md) (with hardware Confidential Computing / TEEs deferred to v0.2 and model-training controls marked N/A since v0.1.0 does not train foundation models), while retaining the full v0.1.0 feature scope on an extended 75–90 week calendar for a 5-engineer team.
 
@@ -32,7 +32,7 @@ The baseline [README.md](README.md) design leaves critical security, privacy, an
 
 * **Zero-Trust Network & IAM Boundaries:** Enforce Firecracker/Kata microVMs for all untrusted tenants, TLS 1.3 (and mTLS at service network boundaries between Edge, `server-hosted`/`worker`, `Stream gateway`, Postgres, and SIEM), AWS IAM Identity Center JIT auto-expiring operator access, `dev` / `staging` / `prod` account and KMS key isolation, and `EnterprisePolicyLock` to disable Local-PC, Chrome extension, and unverified marketplace listings.
 * **EU GDPR Compliance by Design:** Launch hosted v0.1.0 in a single `eu-central-1` (Frankfurt) AWS cell; enforce O(1) KMS DEK crypto-shredding + out-of-band `shredded_key_tombstones` + async physical compaction across Postgres, `pgvector`, FTS, snapshots, and wiki revisions without breaking HMAC-SHA256 hash-chained audit verification; enforce fail-closed EU/ZDR routing (distinguishing platform-managed ZDR from BYO-key waivers); minimize APNs/FCM push payloads to opaque wake-ups; and run automated media retention TTLs.
-* **Encryption & Structural AI Guardrails:** Enforce TLS 1.3 in transit, AES-256 at rest (AWS KMS for Postgres/S3/backups; `sqlx` + `bundled-sqlcipher` with Argon2id for self-host SQLite), reversible session-scoped PII tokenization before non-local LLM calls in `orcinus-llm`, structural taint tracking + approval gates, and edge/WAF rate limiting.
+* **Encryption & Structural AI Guardrails:** Enforce TLS 1.3 in transit, AES-256 at rest (AWS KMS for Postgres/S3/backups; `sqlx` + `bundled-sqlcipher` with Argon2id for self-host SQLite), reversible session-scoped PII tokenization before non-local LLM calls in `uggla-llm`, structural taint tracking + approval gates, and edge/WAF rate limiting.
 * **Supply Chain & Continuous Security:** Implement GitHub Actions build provenance (`actions/attest-build-provenance`), signed commits/containers/installers, automated CycloneDX/SPDX SBOMs, CVE build gates in S0, continuous SAST/DAST + adversarial prompt-injection/SSRF regression suites, an S5 external pentest, regional WORM SIEM shipping via an encrypted local buffer, and tested DR (**RTO <= 4 hours**, **RPO <= 15 minutes**).
 * **Full v0.1.0 Product Scope on Extended 75–90 Week Schedule:** Deliver hosted SaaS, 3-OS self-host, iOS/Android companion apps, first-party + marketplace connectors, skill store, visual workflow builder, local-PC mode, and Chrome-extension driver over 75–90 weeks for 5 engineers.
 
@@ -41,7 +41,7 @@ The baseline [README.md](README.md) design leaves critical security, privacy, an
 * **LLM Subscription Sign-In & Partnerships:** Excluded from v0.1.0; providers connect by API key only.
 * **Full SOC 2 Type II Audit Completion at Launch:** v0.1.0 targets GDPR compliance and SOC 2 Type I readiness; Type II completes after 6 months of production operation.
 * **Confidential Computing (TEEs):** AWS Nitro Enclaves / Nvidia Confidential Computing are deferred to v0.2 Enterprise Dedicated; plaintext control-plane memory processing is an accepted residual risk in v0.1.0.
-* **Model Training & Weight IP Protection:** N/A for v0.1.0 (OrcinusBot does not train foundation models; OSS STT/VAD weights are verified by pinned SHA-256 hashes).
+* **Model Training & Weight IP Protection:** N/A for v0.1.0 (Uggla does not train foundation models; OSS STT/VAD weights are verified by pinned SHA-256 hashes).
 * **Multi-Region Active Hosting (`us-east`):** Deferred post-v0.1.0 to avoid doubling SRE/DR/SIEM operational load on a 5-engineer team.
 
 ## Critical User Journeys (CUJs)
@@ -50,13 +50,13 @@ The baseline [README.md](README.md) design leaves critical security, privacy, an
 
 * **Given:** An EU organization signs up on the hosted `eu-central-1` cell with OIDC SSO and configures a platform-managed EU ZDR LLM endpoint (or signs an explicit admin waiver for a BYO API key).
 * **When:** A bot runs a scheduled routine that reads an untrusted web page and attempts to send a summary via Slack MCP.
-* **Then:** `orcinus-llm` replaces detected PII with reversible session-scoped tokens (`[PERSON_1]`) before LLM egress and re-hydrates them at the policy-approved MCP boundary; taint tracking triggers a human approval request; APNs/FCM delivers an opaque wake-up notification with zero PII; and the pseudonymized HMAC-SHA256 audit log ships via an encrypted local buffer to the `eu-central-1` WORM SIEM.
+* **Then:** `uggla-llm` replaces detected PII with reversible session-scoped tokens (`[PERSON_1]`) before LLM egress and re-hydrates them at the policy-approved MCP boundary; taint tracking triggers a human approval request; APNs/FCM delivers an opaque wake-up notification with zero PII; and the pseudonymized HMAC-SHA256 audit log ships via an encrypted local buffer to the `eu-central-1` WORM SIEM.
 
 ### CUJ 2: GDPR Art. 17 Right to Erasure Without Breaking Audit Integrity
 
 * **Given:** A user has historical chat sessions, `pgvector` embeddings, FTS tokens, overlayfs snapshots, wiki revisions, and signed hash-chained receipts.
 * **When:** The user or org admin triggers a GDPR deletion request.
-* **Then:** The synchronous path completes in O(1) by destroying the user's per-subject KMS DEK (leaving org-shared DEKs intact), writing the `key_id` to the out-of-band S3 Object Lock `shredded_key_tombstones` store, and marking rows tombstoned. An async `orcinus-scheduler` reaper hard-deletes rows, purges/compacts `pgvector` and FTS indexes, and deletes user files in object storage, while the HMAC-SHA256 audit chain remains intact and irreversible.
+* **Then:** The synchronous path completes in O(1) by destroying the user's per-subject KMS DEK (leaving org-shared DEKs intact), writing the `key_id` to the out-of-band S3 Object Lock `shredded_key_tombstones` store, and marking rows tombstoned. An async `uggla-scheduler` reaper hard-deletes rows, purges/compacts `pgvector` and FTS indexes, and deletes user files in object storage, while the HMAC-SHA256 audit chain remains intact and irreversible.
 
 ### CUJ 3: Supply Chain Verification & Incident Recovery
 
@@ -108,17 +108,17 @@ flowchart LR
 
 * **Single EU Cell (`eu-central-1`):** Launch hosted v0.1.0 in AWS `eu-central-1` (Frankfurt) so all tenant data, `Stream gateway` traffic, E2E relay metadata, and WORM SIEM logs remain inside the EU.
 * **Separated Org vs. Subject DEK Crypto-Shredding & Async Compaction:**
-  * `orcinus-vault` (reusing its XChaCha20-Poly1305 envelope encryption) manages **per-org DEKs** for shared organizational data (wiki revisions, shared bot overlayfs volumes) and **per-subject DEKs** for user-owned PII (chat messages, personal `pgvector` memories, user profile). Self-host (`edition-local`) uses SQLCipher + local file/row deletion without KMS DEKs.
+  * `uggla-vault` (reusing its XChaCha20-Poly1305 envelope encryption) manages **per-org DEKs** for shared organizational data (wiki revisions, shared bot overlayfs volumes) and **per-subject DEKs** for user-owned PII (chat messages, personal `pgvector` memories, user profile). Self-host (`edition-local`) uses SQLCipher + local file/row deletion without KMS DEKs.
   * `audit` and `receipts` store **zero raw PII**—only opaque UUIDs (`actor_id`, `subject_ref`), action classes, policy decisions, and **keyed HMAC-SHA256** payload hashes (using a per-subject/per-org audit-salting key shredded on erasure) so erased payloads cannot be brute-forced.
-  * **O(1) Erasure + Async Compaction:** On GDPR Art. 17 erasure, `orcinus-store` destroys the subject's KMS DEK and audit-salting key, writes `key_id` to an **out-of-band S3 Object Lock tombstone bucket** (outside the restored Postgres DB), and marks subject rows tombstoned. An `orcinus-scheduler` reaper asynchronously hard-deletes rows, purges/reindexes `pgvector` and FTS entries, deletes S3 object prefixes, and runs batched compaction.
+  * **O(1) Erasure + Async Compaction:** On GDPR Art. 17 erasure, `uggla-store` destroys the subject's KMS DEK and audit-salting key, writes `key_id` to an **out-of-band S3 Object Lock tombstone bucket** (outside the restored Postgres DB), and marks subject rows tombstoned. An `uggla-scheduler` reaper asynchronously hard-deletes rows, purges/reindexes `pgvector` and FTS entries, deletes S3 object prefixes, and runs batched compaction.
   * **DR Tombstone Replay:** Staging and prod PITR restore scripts fetch the out-of-band S3 Object Lock `shredded_key_tombstones` list and purge any resurrected tombstoned rows/keys before opening traffic.
 * **Fail-Closed ZDR & Residency Routing:** `LlmProvider`, `SttEngine`, `SearchProvider`, and `Connector` expose `ProviderZdrMetadata` (`region`, `zdr_status`: `PlatformManagedZdr` vs. `ByoKeyUnverified`). EU-resident orgs are fail-closed blocked from `ByoKeyUnverified` or non-EU endpoints unless an org admin signs an explicit cross-border waiver in `provider_zdr_policies`.
-* **Opaque Push & Media TTLs:** APNs/FCM notifications send only opaque wake-up IDs (zero PII, zero secret names/origins); the mobile app fetches details over TLS 1.3 from `eu-central-1` after biometric unlock. `orcinus-scheduler` purges ephemeral screenshots, live-view frames, and voice buffers on configurable TTLs (default 7 days).
+* **Opaque Push & Media TTLs:** APNs/FCM notifications send only opaque wake-up IDs (zero PII, zero secret names/origins); the mobile app fetches details over TLS 1.3 from `eu-central-1` after biometric unlock. `uggla-scheduler` purges ephemeral screenshots, live-view frames, and voice buffers on configurable TTLs (default 7 days).
 
 ### 4. Encryption, Reversible PII Tokenization & Rate Limiting
 
 * **Encryption:** TLS 1.3 minimum (`rustls`) everywhere in transit (mobile includes backup SPKI SHA-256 pins and an enterprise TLS-inspection override). AES-256 at rest for RDS Postgres, S3 object storage, and backups; self-host SQLite uses `sqlx` + `bundled-sqlcipher` (AES-256) keyed via OS keychain or Argon2id (`m=65536, t=3, p=4`, `cipher_page_size=4096`, `kdf_iter=256000`).
-* **Reversible PII Tokenization & Structural Taint:** Inside `orcinus-llm` / `orcinus-tools`, deterministic regex/secret patterns replace PII and secrets with session-scoped placeholder tokens (`[PERSON_1]`, `[EMAIL_1]`) stored in an ephemeral encrypted run map and re-hydrated only at policy-approved MCP/tool execution. Prompt injection is contained structurally via taint tracking + fail-closed human approval gates (no inline ML classifier sidecar in v0.1.0).
+* **Reversible PII Tokenization & Structural Taint:** Inside `uggla-llm` / `uggla-tools`, deterministic regex/secret patterns replace PII and secrets with session-scoped placeholder tokens (`[PERSON_1]`, `[EMAIL_1]`) stored in an ephemeral encrypted run map and re-hydrated only at policy-approved MCP/tool execution. Prompt injection is contained structurally via taint tracking + fail-closed human approval gates (no inline ML classifier sidecar in v0.1.0).
 * **Rate Limiting:** Edge/WAF enforces per-IP and per-org request/token rate limits on API, inference proxy, and relay endpoints alongside existing budget caps.
 
 ### 5. Supply Chain Security & Continuous Testing
@@ -172,37 +172,37 @@ flowchart LR
 
 ## Detailed Implementation Plan
 
-Note: The workspace (`/home/chirag/Projects/orcinusbot`) is currently greenfield (only documentation files exist on disk). Every code, CI, IaC, and test file below is **`Create`**; only [README.md](README.md) is **`Modify`**. Work is partitioned into sequential, buildable phases.
+Note: The workspace (`/home/chirag/Projects/uggla`) is currently greenfield (only documentation files exist on disk). Every code, CI, IaC, and test file below is **`Create`**; only [README.md](README.md) is **`Modify`**. Work is partitioned into sequential, buildable phases.
 
 ### Phase S0: Workspace Scaffolding, Hermetic CI/Supply Chain & AWS Foundation
 
-1. **`Cargo.toml` (Create):** Root workspace manifest defining `crates/orcinus-core`, `orcinus-store`, `orcinus-store-pg`, `orcinus-store-sqlite`, `orcinus-vault`, `orcinus-llm`, `orcinus-tools`, `orcinus-mcp`, `orcinus-approvals`, `orcinus-scheduler`, `orcinus-sandbox`, `orcinus-guest`, `bins/server-hosted`, `bins/server-local`, `bins/worker`, and `bins/sandboxd-host`.
+1. **`Cargo.toml` (Create):** Root workspace manifest defining `crates/uggla-core`, `uggla-store`, `uggla-store-pg`, `uggla-store-sqlite`, `uggla-vault`, `uggla-llm`, `uggla-tools`, `uggla-mcp`, `uggla-approvals`, `uggla-scheduler`, `uggla-sandbox`, `uggla-guest`, `bins/server-hosted`, `bins/server-local`, `bins/worker`, and `bins/sandboxd-host`.
 2. **`.github/workflows/ci.yml` & `.github/workflows/release.yml` (Create):** Ephemeral GitHub Actions runners enforcing signed commits, `cargo clippy -- -D warnings`, `cargo-audit`, `cargo-deny`, `Trivy`, `semgrep`, CycloneDX/SPDX SBOMs (`cargo-sbom`, `Syft`), and `actions/attest-build-provenance`.
 3. **`infra/terraform/envs/{dev,staging,prod}/main.tf` & `infra/terraform/modules/{vpc,rds,kms,siem_worm,iam_jit}/main.tf` (Create):** Provision isolated `dev`/`staging`/`prod` AWS accounts in `eu-central-1`, VPC security groups, RDS Postgres (AES-256 KMS + WAL/PITR for RTO <= 4h, RPO <= 15m), S3 Object Lock WORM SIEM & `shredded_key_tombstones` buckets, AWS KMS CMKs, and AWS IAM Identity Center JIT roles.
 * **Phase S0 Exit Gate:** `cargo check --workspace` passes; CI workflow runs `cargo-deny`/`cargo-audit` and `terraform validate` cleanly.
 
 ### Phase S1: Core Traits, Encrypted Dual-Store & Sandbox Channel
 
-4. **`crates/orcinus-core/Cargo.toml`, `src/lib.rs`, `src/policy.rs`, `src/zdr.rs` (Create):**
+4. **`crates/uggla-core/Cargo.toml`, `src/lib.rs`, `src/policy.rs`, `src/zdr.rs` (Create):**
    * Define `EnterprisePolicyLock { disable_local_pc: bool, disable_chrome_ext: bool, require_verified_marketplace: bool, disable_cloud_stt: bool }`.
    * Define `ProviderZdrMetadata { region: Region, zdr_status: ZdrStatus }` where `ZdrStatus` is `PlatformManagedZdr | ByoKeyUnverified`.
-5. **`crates/orcinus-store/Cargo.toml`, `src/lib.rs`, `src/schema/001_privacy_audit.sql` (Create):**
+5. **`crates/uggla-store/Cargo.toml`, `src/lib.rs`, `src/schema/001_privacy_audit.sql` (Create):**
    * Exact SQL DDL for `subject_keys (subject_id UUID PRIMARY KEY, org_id UUID NOT NULL, kms_key_ref TEXT NOT NULL, audit_salt_enc BYTEA NOT NULL, rotated_at TIMESTAMPTZ NOT NULL)`, `provider_zdr_policies (org_id UUID NOT NULL, provider_id TEXT NOT NULL, region TEXT NOT NULL, zdr_status TEXT NOT NULL, waiver_signed_by UUID, waiver_signed_at TIMESTAMPTZ, PRIMARY KEY (org_id, provider_id))`, `retention_policies (org_id UUID NOT NULL, resource_kind TEXT NOT NULL, ttl_days INT NOT NULL, PRIMARY KEY (org_id, resource_kind))`, and zero-PII `audit (id UUID PRIMARY KEY, org_id UUID NOT NULL, actor_uuid UUID NOT NULL, action_class TEXT NOT NULL, payload_hmac BYTEA NOT NULL, prev_hash BYTEA NOT NULL, created_at TIMESTAMPTZ NOT NULL)`.
-6. **`crates/orcinus-store-pg/Cargo.toml`, `src/lib.rs` & `crates/orcinus-store-sqlite/Cargo.toml`, `src/lib.rs` (Create):**
-   * Configure `orcinus-store-pg` with `sqlx` TLS 1.3 (`rustls`) + Postgres RLS (`org_id`).
-   * Configure `orcinus-store-sqlite` with `sqlx` + `libsqlite3-sys` (`bundled-sqlcipher`), Argon2id KDF (`m=65536, t=3, p=4`), OS keychain storage, and PRAGMAs `cipher_page_size = 4096`, `kdf_iter = 256000`.
-7. **`crates/orcinus-sandbox/Cargo.toml`, `src/lib.rs` & `crates/orcinus-guest/Cargo.toml`, `src/lib.rs` & `bins/sandboxd-host/Cargo.toml`, `src/main.rs` (Create):**
+6. **`crates/uggla-store-pg/Cargo.toml`, `src/lib.rs` & `crates/uggla-store-sqlite/Cargo.toml`, `src/lib.rs` (Create):**
+   * Configure `uggla-store-pg` with `sqlx` TLS 1.3 (`rustls`) + Postgres RLS (`org_id`).
+   * Configure `uggla-store-sqlite` with `sqlx` + `libsqlite3-sys` (`bundled-sqlcipher`), Argon2id KDF (`m=65536, t=3, p=4`), OS keychain storage, and PRAGMAs `cipher_page_size = 4096`, `kdf_iter = 256000`.
+7. **`crates/uggla-sandbox/Cargo.toml`, `src/lib.rs` & `crates/uggla-guest/Cargo.toml`, `src/lib.rs` & `bins/sandboxd-host/Cargo.toml`, `src/main.rs` (Create):**
    * Outbound-only `vsock` / UDS channel, TLS 1.3 egress proxy, and `sbm`-boundary OTel scrubbing/rate-limiting.
-* **Phase S1 Exit Gate:** `cargo test -p orcinus-store-pg -p orcinus-store-sqlite` passes dual-store contract tests including SQLCipher wrong-key rejection.
+* **Phase S1 Exit Gate:** `cargo test -p uggla-store-pg -p uggla-store-sqlite` passes dual-store contract tests including SQLCipher wrong-key rejection.
 
 ### Phase S2: Vault DEKs, Reversible PII Tokenization, ZDR Policy & Erasure
 
-8. **`crates/orcinus-vault/Cargo.toml`, `src/lib.rs`, `src/dek.rs`, `src/erasure.rs` (Create):**
+8. **`crates/uggla-vault/Cargo.toml`, `src/lib.rs`, `src/dek.rs`, `src/erasure.rs` (Create):**
    * Reuse XChaCha20-Poly1305 envelope encryption for per-org and per-subject DEKs (`DekEnvelope { key_id: Uuid, scope: DekScope, wrapped_dek: Vec<u8> }`).
    * Implement O(1) GDPR Art. 17 erasure: destroy subject KMS DEK + audit-salting key, write `key_id` to out-of-band S3 Object Lock `shredded_key_tombstones`, and mark rows tombstoned.
-9. **`crates/orcinus-llm/Cargo.toml`, `src/lib.rs`, `src/tokenizer.rs` & `crates/orcinus-tools/Cargo.toml`, `src/lib.rs` & `crates/orcinus-approvals/Cargo.toml`, `src/lib.rs` (Create):**
-   * Implement reversible session-scoped PII/secret placeholder tokenization (`[PERSON_1]`, `[EMAIL_1]`) in `orcinus-llm` before non-local egress, re-hydrated only at policy-approved tool execution in `orcinus-tools`, plus fail-closed `ProviderZdrMetadata` enforcement in `orcinus-approvals`.
-10. **`crates/orcinus-scheduler/Cargo.toml`, `src/lib.rs`, `src/reaper.rs` (Create):**
+9. **`crates/uggla-llm/Cargo.toml`, `src/lib.rs`, `src/tokenizer.rs` & `crates/uggla-tools/Cargo.toml`, `src/lib.rs` & `crates/uggla-approvals/Cargo.toml`, `src/lib.rs` (Create):**
+   * Implement reversible session-scoped PII/secret placeholder tokenization (`[PERSON_1]`, `[EMAIL_1]`) in `uggla-llm` before non-local egress, re-hydrated only at policy-approved tool execution in `uggla-tools`, plus fail-closed `ProviderZdrMetadata` enforcement in `uggla-approvals`.
+10. **`crates/uggla-scheduler/Cargo.toml`, `src/lib.rs`, `src/reaper.rs` (Create):**
     * Async GDPR physical compaction (batched `DELETE`, `pgvector`/FTS cleanup, S3 prefix deletion) and media TTL purging (default 7 days).
 * **Phase S2 Exit Gate:** `cargo test --workspace` passes DEK crypto-shredding, reversible PII tokenization, fail-closed ZDR blocking (with/without waiver), and HMAC-SHA256 chain verification post-erasure.
 
