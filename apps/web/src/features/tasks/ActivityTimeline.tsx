@@ -4,68 +4,123 @@ import {
   Circle,
   CircleCheck,
   CircleDot,
+  CircleMinus,
+  CircleX,
   LoaderCircle,
   ShieldAlert,
   Undo2,
-  Wrench,
 } from "lucide-react";
-import { FormattedMessage, useIntl } from "react-intl";
+import { defineMessages, FormattedMessage, useIntl } from "react-intl";
 import type { ActivityStep } from "../../api/types";
 import { SafeMarkdown } from "../../components/SafeMarkdown";
 import { Badge, Button } from "../../components/ui";
 import { useUgglaApp } from "../../state/sessionStore";
 import { useAdvancedMode } from "../../state/interfaceMode";
 
-/** A plain sentence for a step, chosen from the tool's name, never from model text. */
-export function StepLabel({ tool }: { readonly tool: string }): React.ReactElement {
-  switch (tool) {
-    case "shell_exec":
-      return <FormattedMessage id="activity.command" defaultMessage="Running a command" />;
-    case "read_file":
-      return <FormattedMessage id="activity.read" defaultMessage="Reviewing files" />;
-    case "write_file":
-      return <FormattedMessage id="activity.write" defaultMessage="Updating files" />;
-    case "local_files_list":
-      return <FormattedMessage id="activity.localList" defaultMessage="Looking in your folder" />;
-    case "local_files_read":
-      return <FormattedMessage id="activity.localRead" defaultMessage="Reading your files" />;
-    case "local_files_write":
-      return <FormattedMessage id="activity.localWrite" defaultMessage="Changing your files" />;
-    case "local_files_delete":
-      return (
-        <FormattedMessage id="activity.localDelete" defaultMessage="Deleting a file of yours" />
-      );
-    case "web_search":
-      return <FormattedMessage id="activity.search" defaultMessage="Searching the web" />;
-    case "memory_remember":
-      return <FormattedMessage id="activity.remember" defaultMessage="Saving to memory" />;
-    case "update_plan":
-      return <FormattedMessage id="activity.plan" defaultMessage="Updating its task list" />;
-    case "list_bots":
-      return <FormattedMessage id="activity.listBots" defaultMessage="Looking at the team" />;
-    case "delegate_to_bot":
-      return (
-        <FormattedMessage id="activity.delegate" defaultMessage="Handing work to another bot" />
-      );
-    case "message_bot":
-      return <FormattedMessage id="activity.messageBot" defaultMessage="Messaging another bot" />;
-    case "create_bot":
-      return <FormattedMessage id="activity.createBot" defaultMessage="Creating a bot" />;
-    case "start_background_task":
-      return (
-        <FormattedMessage id="activity.startTask" defaultMessage="Starting a background task" />
-      );
-    default:
-      return tool.includes(":") ? (
-        <FormattedMessage
-          id="activity.connector"
-          defaultMessage="Using {app}"
-          values={{ app: tool.slice(0, tool.indexOf(":")) }}
-        />
-      ) : (
-        <FormattedMessage id="activity.tool" defaultMessage="Using a tool" />
-      );
+const STEP_MESSAGES = defineMessages({
+  command: { id: "activity.command", defaultMessage: "Running a command" },
+  commandDone: { id: "activity.commandDone", defaultMessage: "Ran a command" },
+  read: { id: "activity.read", defaultMessage: "Reviewing files" },
+  readDone: { id: "activity.readDone", defaultMessage: "Reviewed files" },
+  write: { id: "activity.write", defaultMessage: "Updating files" },
+  writeDone: { id: "activity.writeDone", defaultMessage: "Updated files" },
+  localList: { id: "activity.localList", defaultMessage: "Looking in your folder" },
+  localListDone: { id: "activity.localListDone", defaultMessage: "Looked in your folder" },
+  localRead: { id: "activity.localRead", defaultMessage: "Reading your files" },
+  localReadDone: { id: "activity.localReadDone", defaultMessage: "Read your files" },
+  localWrite: { id: "activity.localWrite", defaultMessage: "Changing your files" },
+  localWriteDone: { id: "activity.localWriteDone", defaultMessage: "Changed your files" },
+  localDelete: { id: "activity.localDelete", defaultMessage: "Deleting a file of yours" },
+  localDeleteDone: { id: "activity.localDeleteDone", defaultMessage: "Deleted a file of yours" },
+  search: { id: "activity.search", defaultMessage: "Searching the web" },
+  searchDone: { id: "activity.searchDone", defaultMessage: "Searched the web" },
+  remember: { id: "activity.remember", defaultMessage: "Saving to memory" },
+  rememberDone: { id: "activity.rememberDone", defaultMessage: "Saved to memory" },
+  plan: { id: "activity.plan", defaultMessage: "Updating its task list" },
+  planDone: { id: "activity.planDone", defaultMessage: "Updated its task list" },
+  listBots: { id: "activity.listBots", defaultMessage: "Looking at the team" },
+  listBotsDone: { id: "activity.listBotsDone", defaultMessage: "Looked at the team" },
+  delegate: { id: "activity.delegate", defaultMessage: "Handing work to another bot" },
+  delegateDone: { id: "activity.delegateDone", defaultMessage: "Handed work to another bot" },
+  messageBot: { id: "activity.messageBot", defaultMessage: "Messaging another bot" },
+  messageBotDone: { id: "activity.messageBotDone", defaultMessage: "Messaged another bot" },
+  createBot: { id: "activity.createBot", defaultMessage: "Creating a bot" },
+  createBotDone: { id: "activity.createBotDone", defaultMessage: "Created a bot" },
+  startTask: { id: "activity.startTask", defaultMessage: "Starting a background task" },
+  startTaskDone: { id: "activity.startTaskDone", defaultMessage: "Started a background task" },
+  connector: { id: "activity.connector", defaultMessage: "Using {app}" },
+  connectorDone: { id: "activity.connectorDone", defaultMessage: "Used {app}" },
+  tool: { id: "activity.tool", defaultMessage: "Using a tool" },
+  toolDone: { id: "activity.toolDone", defaultMessage: "Used a tool" },
+});
+
+type StepMessage = keyof typeof STEP_MESSAGES;
+
+const STEP_KEYS: Readonly<Record<string, StepMessage>> = {
+  shell_exec: "command",
+  read_file: "read",
+  write_file: "write",
+  local_files_list: "localList",
+  local_files_read: "localRead",
+  local_files_write: "localWrite",
+  local_files_delete: "localDelete",
+  web_search: "search",
+  memory_remember: "remember",
+  update_plan: "plan",
+  list_bots: "listBots",
+  delegate_to_bot: "delegate",
+  message_bot: "messageBot",
+  create_bot: "createBot",
+  start_background_task: "startTask",
+};
+
+/** A step's status as the server reports it. */
+export type StepStatus = "pending" | "completed" | "failed" | "stopped";
+
+/**
+ * A plain sentence for a step, chosen from the tool's name, never from model text. While the
+ * step runs it reads "Running a command"; once it has finished, "Ran a command".
+ */
+export function StepLabel({
+  tool,
+  status = "pending",
+}: {
+  readonly tool: string;
+  readonly status?: StepStatus | undefined;
+}): React.ReactElement {
+  const done = status !== "pending";
+  const connector = !(tool in STEP_KEYS) && tool.includes(":");
+  const base: StepMessage = STEP_KEYS[tool] ?? (connector ? "connector" : "tool");
+  const key = (done ? `${base}Done` : base) as StepMessage;
+  return (
+    <FormattedMessage
+      {...STEP_MESSAGES[key]}
+      values={connector ? { app: tool.slice(0, tool.indexOf(":")) } : {}}
+    />
+  );
+}
+
+/** "Failed" or "Stopped" beside a step that did not finish well; nothing otherwise. */
+function StepOutcome({
+  status,
+}: {
+  readonly status: StepStatus | undefined;
+}): React.ReactElement | null {
+  if (status === "failed") {
+    return (
+      <Badge variant="danger">
+        <FormattedMessage id="activity.failed" defaultMessage="Failed" />
+      </Badge>
+    );
   }
+  if (status === "stopped") {
+    return (
+      <Badge variant="neutral">
+        <FormattedMessage id="activity.stopped" defaultMessage="Stopped" />
+      </Badge>
+    );
+  }
+  return null;
 }
 
 interface PlanRow {
@@ -195,23 +250,30 @@ function SimpleStep({
 }): React.ReactElement {
   return (
     <div className="tool-line tool-line--simple" data-status={step.status}>
-      <StepIcon done={step.status !== "pending"} />
+      <StepIcon status={step.status} />
       <span>
-        <StepLabel tool={step.tool ?? ""} />
+        <StepLabel tool={step.tool ?? ""} status={step.status} />
       </span>
-      <span className="sr-only">{step.status}</span>
+      <StepOutcome status={step.status} />
       {step.tainted ? <TaintMark /> : null}
       {undo}
     </div>
   );
 }
 
-function StepIcon({ done }: { readonly done: boolean }): React.ReactElement {
-  return done ? (
-    <CircleCheck size={14} aria-hidden="true" className="tool-line__icon" />
-  ) : (
-    <LoaderCircle size={14} aria-hidden="true" className="tool-line__icon tool-line__spin" />
-  );
+function StepIcon({ status }: { readonly status: StepStatus | undefined }): React.ReactElement {
+  switch (status) {
+    case "pending":
+      return (
+        <LoaderCircle size={14} aria-hidden="true" className="tool-line__icon tool-line__spin" />
+      );
+    case "failed":
+      return <CircleX size={14} aria-hidden="true" className="tool-line__icon" />;
+    case "stopped":
+      return <CircleMinus size={14} aria-hidden="true" className="tool-line__icon" />;
+    default:
+      return <CircleCheck size={14} aria-hidden="true" className="tool-line__icon" />;
+  }
 }
 
 type StepPart =
@@ -253,11 +315,13 @@ function StepGroup({
   readonly children: React.ReactNode;
 }): React.ReactElement {
   const working = steps.find((step) => step.status === "pending");
+  const failed = steps.filter((step) => step.status === "failed").length;
   const kinds = [...new Set(steps.map((step) => step.tool ?? ""))];
+  const groupStatus: StepStatus = working ? "pending" : failed > 0 ? "failed" : "completed";
   return (
-    <details className="tool-group" data-status={working ? "pending" : "completed"}>
+    <details className="tool-group" data-status={groupStatus}>
       <summary className="tool-line tool-line--simple">
-        <StepIcon done={!working} />
+        <StepIcon status={groupStatus} />
         <span className="tool-group__label">
           {working ? (
             <StepLabel tool={working.tool ?? ""} />
@@ -265,7 +329,7 @@ function StepGroup({
             kinds.map((tool, i) => (
               <React.Fragment key={tool}>
                 {i > 0 ? " · " : null}
-                <StepLabel tool={tool} />
+                <StepLabel tool={tool} status="completed" />
               </React.Fragment>
             ))
           )}
@@ -276,6 +340,16 @@ function StepGroup({
             defaultMessage="{count, plural, one {# step} other {# steps}}"
             values={{ count: steps.length }}
           />
+          {failed > 0 ? (
+            <>
+              {" · "}
+              <FormattedMessage
+                id="activity.failedCount"
+                defaultMessage="{count, plural, one {# failed} other {# failed}}"
+                values={{ count: failed }}
+              />
+            </>
+          ) : null}
         </span>
         {steps.some((step) => step.tainted) ? <TaintMark /> : null}
         <ChevronRight size={14} aria-hidden="true" className="tool-group__chevron" />
@@ -348,13 +422,17 @@ export function ActivityTimeline({
             <SafeMarkdown content={step.text ?? ""} />
           </div>
         ) : (
-          <details key={step.call_id ?? String(index)} className="tool-line">
+          <details
+            key={step.call_id ?? String(index)}
+            className="tool-line"
+            data-status={step.status}
+          >
             <summary>
-              <Wrench size={14} aria-hidden="true" />{" "}
+              <StepIcon status={step.status} />{" "}
               <span>
-                <StepLabel tool={step.tool ?? ""} />
+                <StepLabel tool={step.tool ?? ""} status={step.status} />
               </span>{" "}
-              <code>{step.tool}</code> <span className="tool-line__status">{step.status}</span>{" "}
+              <code>{step.tool}</code> <StepOutcome status={step.status} />{" "}
               {step.tainted ? (
                 <Badge variant="taint">
                   <FormattedMessage

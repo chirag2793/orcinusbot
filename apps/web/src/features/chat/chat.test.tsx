@@ -790,7 +790,7 @@ describe("BotsAndChatView", () => {
     ]);
     renderChatView(harness, { initialBotId: BOT_1.id, initialSessionId: SESSION_1.id });
 
-    expect(await screen.findByText("Reviewing files")).toBeTruthy();
+    expect(await screen.findByText("Reviewed files")).toBeTruthy();
     expect(screen.getByText("Looking now.")).toBeTruthy();
     await waitFor(() => {
       expect(screen.getAllByText("All good.")).toHaveLength(1);

@@ -1990,8 +1990,11 @@ export interface components {
             args_redacted?: string;
             summary_redacted?: string | null;
             tainted?: boolean;
-            /** @enum {string} */
-            status?: "pending" | "completed";
+            /**
+             * @description pending: still running. completed: finished as asked. failed: the tool reported an error or a non-zero exit code. stopped: the run ended before the step finished.
+             * @enum {string}
+             */
+            status?: "pending" | "completed" | "failed" | "stopped";
             /** Format: date-time */
             started_at?: string;
             /** Format: date-time */

@@ -4209,7 +4209,8 @@
           },
           "status": {
             "type": "string",
-            "enum": ["pending", "completed"]
+            "enum": ["pending", "completed", "failed", "stopped"],
+            "description": "pending: still running. completed: finished as asked. failed: the tool reported an error or a non-zero exit code. stopped: the run ended before the step finished."
           },
           "started_at": {
             "type": "string",

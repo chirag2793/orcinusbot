@@ -1398,6 +1398,24 @@ struct RunActivityView {
     links: Vec<String>,
 }
 
+/// True when a finished tool call did not do what was asked. Tools report failure back to the
+/// model as text rather than ending the run, in one of three server-written shapes: `ok: false`
+/// in the result, an `error: ` prefix, or a command's non-zero `exit code` on the first line.
+pub(crate) fn tool_failed(out: &crate::agent_loop::ToolOutput) -> bool {
+    if out.raw_json.get("ok").and_then(serde_json::Value::as_bool) == Some(false) {
+        return true;
+    }
+    if out.summary.starts_with("error: ") {
+        return true;
+    }
+    out.summary
+        .lines()
+        .next()
+        .and_then(|line| line.strip_prefix("exit code "))
+        .and_then(|code| code.trim().parse::<i64>().ok())
+        .is_some_and(|code| code != 0)
+}
+
 /// Rebuilds what a run did from its stored steps. Arguments come from what the model asked
 /// for, never from the executed step, which may have private values put back into it.
 async fn activity(scope: &dyn OrgScope, run: RunRecord) -> Result<RunActivityView, AgentError> {
@@ -1425,17 +1443,20 @@ async fn activity(scope: &dyn OrgScope, run: RunRecord) -> Result<RunActivityVie
             {
                 outputs.push(made);
             }
+            let status = match (&output, step.finished_at) {
+                (Some(o), Some(_)) if tool_failed(o) => "failed",
+                (_, Some(_)) => "completed",
+                // The run ended before this step did: it was stopped, not still running.
+                (_, None) if receipts::is_finished(run.state) => "stopped",
+                (_, None) => "pending",
+            };
             steps.push(ActivityStep::Tool {
                 args_redacted: requested.get(&call.id).cloned().unwrap_or_default(),
                 call_id: call.id,
                 tool: call.name,
                 tainted: output.as_ref().is_some_and(|o| o.tainted),
                 summary_redacted: output.map(|o| redact_tool_args(&o.summary)),
-                status: if step.finished_at.is_some() {
-                    "completed"
-                } else {
-                    "pending"
-                },
+                status,
                 started_at: step.started_at,
                 finished_at: step.finished_at,
             });
@@ -1759,5 +1780,41 @@ mod fleet_tests {
         );
         assert_eq!(tool_risk_for(DELEGATE_TOOL, &own), Some(RiskClass::Read));
         assert_eq!(tool_risk_for(LIST_BOTS_TOOL, &lend), Some(RiskClass::Read));
+    }
+}
+
+#[cfg(test)]
+mod step_outcome_tests {
+    use super::tool_failed;
+    use crate::agent_loop::ToolOutput;
+    use serde_json::{Value, json};
+
+    fn out(summary: &str, raw: Value) -> ToolOutput {
+        ToolOutput {
+            summary: summary.into(),
+            raw_json: raw,
+            idempotent: false,
+            tainted: true,
+        }
+    }
+
+    #[test]
+    fn a_step_failed_only_when_the_tool_said_so() {
+        assert!(!tool_failed(&out("exit code 0\nhello", Value::Null)));
+        assert!(tool_failed(&out(
+            "exit code 127\nsh: yt-dlp: not found",
+            Value::Null
+        )));
+        assert!(tool_failed(&out(
+            "error: the page could not be opened",
+            Value::Null
+        )));
+        assert!(tool_failed(&out(
+            "That path is refused.",
+            json!({"ok": false})
+        )));
+        assert!(!tool_failed(&out("3 files", json!({"ok": true}))));
+        // Words in the output are not a failure: only the server-written shapes count.
+        assert!(!tool_failed(&out("the log says error: none", Value::Null)));
     }
 }

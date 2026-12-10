@@ -199,7 +199,18 @@
   font-size: var(--text-sm);
 }
 
+.tool-line[data-status="completed"] .tool-line__icon,
 .tool-line--simple[data-status="completed"] .tool-line__icon {
+  color: var(--status-success-text);
+}
+
+.tool-line[data-status="failed"] .tool-line__icon,
+.tool-line--simple[data-status="failed"] .tool-line__icon,
+.tool-group[data-status="failed"] > summary .tool-line__icon {
+  color: var(--status-danger-text);
+}
+
+.tool-group[data-status="completed"] > summary .tool-line__icon {
   color: var(--status-success-text);
 }
 
