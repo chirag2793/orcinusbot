@@ -522,8 +522,12 @@ mod tests {
 
     #[tokio::test]
     async fn the_grant_is_off_until_enabled_and_revocable() {
-        let dir = std::env::temp_dir().join(format!("uggla-lb-{}", Uuid::new_v4()));
-        let manager = LocalBrowserManager::new(dir.clone(), Some(PathBuf::from("/bin/true")), true);
+        let tmp = tempfile::tempdir().unwrap();
+        let manager = LocalBrowserManager::new(
+            tmp.path().to_path_buf(),
+            Some(PathBuf::from("/bin/true")),
+            true,
+        );
         let bot = Uuid::new_v4();
 
         let before = manager.status(bot).await;
@@ -551,7 +555,6 @@ mod tests {
         assert!(manager.revoke(bot).await);
         assert!(!manager.is_active(bot).await);
         assert!(!manager.revoke(bot).await, "revoking twice is harmless");
-        let _ = std::fs::remove_dir_all(dir);
     }
 
     fn element_ref_json() -> Value {
@@ -563,8 +566,12 @@ mod tests {
 
     #[tokio::test]
     async fn saved_secrets_are_never_typed_into_the_local_browser() {
-        let dir = std::env::temp_dir().join(format!("uggla-lb-{}", Uuid::new_v4()));
-        let manager = LocalBrowserManager::new(dir.clone(), Some(PathBuf::from("/bin/true")), true);
+        let tmp = tempfile::tempdir().unwrap();
+        let manager = LocalBrowserManager::new(
+            tmp.path().to_path_buf(),
+            Some(PathBuf::from("/bin/true")),
+            true,
+        );
         let bot = Uuid::new_v4();
         manager.enable(bot, None).await.unwrap();
         let err = manager
@@ -578,13 +585,13 @@ mod tests {
             .unwrap_err();
         assert!(err.contains("sign in yourself"), "{err}");
         manager.revoke(bot).await;
-        let _ = std::fs::remove_dir_all(dir);
     }
 
     #[tokio::test]
     async fn a_page_that_ends_somewhere_private_closes_the_window() {
+        let tmp = tempfile::tempdir().unwrap();
         let mut rt = GuestBrowserRuntime::with_engine(
-            std::env::temp_dir(),
+            tmp.path().to_path_buf(),
             String::new(),
             BrowserEngine::Disabled,
         );
@@ -619,7 +626,8 @@ mod tests {
 
     #[tokio::test]
     async fn enabling_without_a_browser_explains_what_to_do() {
-        let manager = LocalBrowserManager::new(std::env::temp_dir(), None, true);
+        let tmp = tempfile::tempdir().unwrap();
+        let manager = LocalBrowserManager::new(tmp.path().to_path_buf(), None, true);
         let err = manager.enable(Uuid::new_v4(), None).await.unwrap_err();
         assert!(err.contains("UGGLA_LOCAL_BROWSER_BIN"), "{err}");
         assert!(!manager.status(Uuid::new_v4()).await.available);
@@ -627,8 +635,12 @@ mod tests {
 
     #[tokio::test]
     async fn the_time_limit_is_clamped() {
-        let dir = std::env::temp_dir().join(format!("uggla-lb-{}", Uuid::new_v4()));
-        let manager = LocalBrowserManager::new(dir.clone(), Some(PathBuf::from("/bin/true")), true);
+        let tmp = tempfile::tempdir().unwrap();
+        let manager = LocalBrowserManager::new(
+            tmp.path().to_path_buf(),
+            Some(PathBuf::from("/bin/true")),
+            true,
+        );
         let bot = Uuid::new_v4();
         let long = manager.enable(bot, Some(100_000)).await.unwrap();
         let minutes = (long.expires_at.unwrap() - Utc::now()).num_minutes();
@@ -637,6 +649,5 @@ mod tests {
             "{minutes}"
         );
         manager.revoke(bot).await;
-        let _ = std::fs::remove_dir_all(dir);
     }
 }

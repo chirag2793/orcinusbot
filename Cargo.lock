@@ -5700,6 +5700,7 @@ dependencies = [
  "idna",
  "proptest",
  "serde",
+ "tempfile",
  "thiserror 2.0.21",
  "url",
  "uuid",

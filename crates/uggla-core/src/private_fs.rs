@@ -98,7 +98,8 @@ mod tests {
 
     #[test]
     fn a_missing_path_is_an_error() {
-        let dir = std::env::temp_dir().join(format!("uggla-private-{}", uuid::Uuid::new_v4()));
+        let tmp = tempfile::tempdir().unwrap();
+        let dir = tmp.path().to_path_buf();
         assert!(restrict_to_owner(&dir.join("nope")).is_err());
     }
 
@@ -106,8 +107,8 @@ mod tests {
     #[test]
     fn unix_files_and_dirs_get_owner_only_modes() {
         use std::os::unix::fs::PermissionsExt;
-        let dir = std::env::temp_dir().join(format!("uggla-private-{}", uuid::Uuid::new_v4()));
-        std::fs::create_dir_all(&dir).unwrap();
+        let tmp = tempfile::tempdir().unwrap();
+        let dir = tmp.path().to_path_buf();
         let file = dir.join("secret");
         std::fs::write(&file, b"x").unwrap();
         restrict_to_owner(&dir).unwrap();
@@ -115,14 +116,13 @@ mod tests {
         let mode = |p: &Path| std::fs::metadata(p).unwrap().permissions().mode() & 0o777;
         assert_eq!(mode(&dir), 0o700);
         assert_eq!(mode(&file), 0o600);
-        std::fs::remove_dir_all(&dir).unwrap();
     }
 
     #[cfg(windows)]
     #[test]
     fn windows_acl_names_only_the_current_user() {
-        let dir = std::env::temp_dir().join(format!("uggla-private-{}", uuid::Uuid::new_v4()));
-        std::fs::create_dir_all(&dir).unwrap();
+        let tmp = tempfile::tempdir().unwrap();
+        let dir = tmp.path().to_path_buf();
         let file = dir.join("secret");
         std::fs::write(&file, b"x").unwrap();
         restrict_to_owner(&file).unwrap();
@@ -138,6 +138,5 @@ mod tests {
         }
         // The owner can still read it.
         assert_eq!(std::fs::read(&file).unwrap(), b"x");
-        std::fs::remove_dir_all(&dir).unwrap();
     }
 }
