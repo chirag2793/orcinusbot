@@ -1,19 +1,19 @@
 use chrono::Utc;
-use orcinus_approvals::policy::RiskClass;
-use orcinus_mcp::manifest::{
+use proptest::prelude::*;
+use uggla_approvals::policy::RiskClass;
+use uggla_mcp::manifest::{
     AuthKind, ConnectorManifest, ConnectorMetadata, ManifestAuth, ManifestEgress,
     ManifestPermissions, ManifestTool, ManifestTransport, TransportKind,
 };
-use orcinus_mcp::sanitize::{
+use uggla_mcp::sanitize::{
     MAX_TOOL_DESCRIPTION_CHARS, UNTRUSTED_DESC_CLOSE, UNTRUSTED_DESC_OPEN,
     is_forbidden_description_char,
 };
-use orcinus_mcp::{
+use uggla_mcp::{
     OAuthCallback, OAuthPendingAuth, classify_tool_risk, sanitize_tool_description,
     verify_oauth_callback,
 };
-use orcinus_store::{ConnectorTrust, ConnectorVisibility};
-use proptest::prelude::*;
+use uggla_store::{ConnectorTrust, ConnectorVisibility};
 
 fn arb_risk_str() -> impl Strategy<Value = String> {
     prop_oneof![

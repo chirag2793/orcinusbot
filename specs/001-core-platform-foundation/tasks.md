@@ -24,7 +24,7 @@ description: "Dependency-ordered tasks for Core Platform Foundation (S0–S1)"
 **Goal**: both editions build; gates run on every PR.
 
 - [X] T003 [US1] Create `rust-toolchain.toml`, `rustfmt.toml`, `clippy.toml`, and root `Cargo.toml` (`[workspace]` resolver 3, shared `[workspace.dependencies]`, `[workspace.lints]` with `unsafe_code = "forbid"` except where overridden)
-- [X] T004 [P] [US1] Scaffold empty-compiling crates: `crates/orcinus-core`, `orcinus-store`, `orcinus-store-pg`, `orcinus-store-sqlite`, `orcinus-sandbox`, `orcinus-guest`
+- [X] T004 [P] [US1] Scaffold empty-compiling crates: `crates/uggla-core`, `uggla-store`, `uggla-store-pg`, `uggla-store-sqlite`, `uggla-sandbox`, `uggla-guest`
 - [X] T005 [P] [US1] Scaffold binaries `bins/server-hosted`, `bins/server-local`, `bins/worker`, `bins/sandboxd-host` with `edition-hosted` / `edition-local` features and `compile_error!` when both enabled (`server-*`)
 - [X] T006 [P] [US1] `deny.toml` (advisories deny, licence allow-list, banned duplicates, sources = crates.io only)
 - [X] T007 [P] [US1] `scripts/check-no-edition-cfg.sh` (fails if `cfg(feature = "edition-` appears under `crates/`) and `scripts/build-editions.sh`
@@ -65,12 +65,12 @@ description: "Dependency-ordered tasks for Core Platform Foundation (S0–S1)"
 
 ## Phase 4: S1-a — Core policy & residency types (US5)
 
-- [X] T022 [P] [US5] Tests first: `crates/orcinus-core/tests/residency_matrix.rs` (full matrix from contracts/policy-traits.md), `policy_lock.rs`, proptest "no Allow when metadata None"
-- [X] T023 [US5] `crates/orcinus-core/src/{lib,ids,error,config}.rs`: `OrgId`, `SubjectId`, `Edition` enum, errors
-- [X] T024 [US5] `crates/orcinus-core/src/zdr.rs`, `residency.rs`: `Region`, `ZdrStatus`, `ProviderZdrMetadata`, `Waiver`, `Decision`, `decide_provider` — depends on T022 tests existing
-- [X] T025 [US5] `crates/orcinus-core/src/policy.rs`: `EnterprisePolicyLock`, `Surface`, `may_enable`; local-PC / extension surfaces off by default
+- [X] T022 [P] [US5] Tests first: `crates/uggla-core/tests/residency_matrix.rs` (full matrix from contracts/policy-traits.md), `policy_lock.rs`, proptest "no Allow when metadata None"
+- [X] T023 [US5] `crates/uggla-core/src/{lib,ids,error,config}.rs`: `OrgId`, `SubjectId`, `Edition` enum, errors
+- [X] T024 [US5] `crates/uggla-core/src/zdr.rs`, `residency.rs`: `Region`, `ZdrStatus`, `ProviderZdrMetadata`, `Waiver`, `Decision`, `decide_provider` — depends on T022 tests existing
+- [X] T025 [US5] `crates/uggla-core/src/policy.rs`: `EnterprisePolicyLock`, `Surface`, `may_enable`; local-PC / extension surfaces off by default
 
-**Gate S1-a**: `cargo test -p orcinus-core` passes 100% of matrix and properties; no I/O dependencies in crate (`cargo tree` check). *(SC-010)*
+**Gate S1-a**: `cargo test -p uggla-core` passes 100% of matrix and properties; no I/O dependencies in crate (`cargo tree` check). *(SC-010)*
 
 ---
 
@@ -78,19 +78,19 @@ description: "Dependency-ordered tasks for Core Platform Foundation (S0–S1)"
 
 **Depends on**: T023. Foundational for everything after.
 
-- [X] T026 [P] [US2] Tests first: `crates/orcinus-store/src/contract/` — generic `run_all` suite per contracts/store-repository.md items 1–7
-- [X] T027 [US2] `crates/orcinus-store/src/lib.rs`: traits `Store`, `OrgScope`, repos, `StoreError`; migration list and checksum logic with `SchemaTooNew`
-- [X] T028 [P] [US2] `crates/orcinus-store/src/schema/pg/001_privacy_audit.sql` from data-model.md
-- [X] T029 [P] [US2] `crates/orcinus-store/src/schema/sqlite/001_privacy_audit.sql` (type mappings + triggers)
-- [X] T030 [US3] `crates/orcinus-store/src/audit.rs`: canonical CBOR payload, `payload_hmac`, `row_hash`, `verify` — unit tests with 10k-row chain and mutation cases (SC-007)
-- [X] T031 [US2] `crates/orcinus-store-pg`: pool with `verify-full`, rustls TLS 1.3 only, `scope()` setting `app.org_id` per transaction, role bootstrap script `scripts/pg-bootstrap.sql` (owner vs `orcinus_app`, NOBYPASSRLS) — depends on T027, T028
-- [X] T032 [US2] `crates/orcinus-store-sqlite`: SQLCipher keying (keychain → Argon2id fallback, m=65536 t=3 p=4), `cipher_page_size=4096`, WAL, wrong-key detection, single constant org — depends on T027, T029, T010
+- [X] T026 [P] [US2] Tests first: `crates/uggla-store/src/contract/` — generic `run_all` suite per contracts/store-repository.md items 1–7
+- [X] T027 [US2] `crates/uggla-store/src/lib.rs`: traits `Store`, `OrgScope`, repos, `StoreError`; migration list and checksum logic with `SchemaTooNew`
+- [X] T028 [P] [US2] `crates/uggla-store/src/schema/pg/001_privacy_audit.sql` from data-model.md
+- [X] T029 [P] [US2] `crates/uggla-store/src/schema/sqlite/001_privacy_audit.sql` (type mappings + triggers)
+- [X] T030 [US3] `crates/uggla-store/src/audit.rs`: canonical CBOR payload, `payload_hmac`, `row_hash`, `verify` — unit tests with 10k-row chain and mutation cases (SC-007)
+- [X] T031 [US2] `crates/uggla-store-pg`: pool with `verify-full`, rustls TLS 1.3 only, `scope()` setting `app.org_id` per transaction, role bootstrap script `scripts/pg-bootstrap.sql` (owner vs `uggla_app`, NOBYPASSRLS) — depends on T027, T028
+- [X] T032 [US2] `crates/uggla-store-sqlite`: SQLCipher keying (keychain → Argon2id fallback, m=65536 t=3 p=4), `cipher_page_size=4096`, WAL, wrong-key detection, single constant org — depends on T027, T029, T010
 - [X] T033 [P] [US2] Tests: `tests/contract/{pg,sqlite}.rs` invoking `run_all`; pg via testcontainers
 - [X] T034 [P] [US2] Tests: `tests/security/store_security.rs` — wrong key rejected; raw-file marker scan; pg without `app.org_id` returns 0 rows and rejects insert; app role has no BYPASSRLS and tables have FORCE RLS; TLS < 1.3 refused; two-tenant isolation on every table (SC-005, SC-006)
 - [X] T035 [US3] Tests: concurrent append (N tasks) yields no forks on both stores; UPDATE/DELETE/TRUNCATE on `audit` rejected; destroying a subject salt leaves chain-link verification passing (US3.3)
 - [X] T036 [US2] `bins/server-hosted` and `bins/server-local` main: construct store, run `migrate`, expose `/healthz` (skeleton)
 
-**Gate S1-b**: `cargo test -p orcinus-store-pg -p orcinus-store-sqlite` and `cargo test --test contract --test security` pass; identical contract results on both stores (SC-004); chain verify of 10k rows < 5 s; clippy/semgrep clean. **Required before S1-c merges store-dependent code.**
+**Gate S1-b**: `cargo test -p uggla-store-pg -p uggla-store-sqlite` and `cargo test --test contract --test security` pass; identical contract results on both stores (SC-004); chain verify of 10k rows < 5 s; clippy/semgrep clean. **Required before S1-c merges store-dependent code.**
 
 ---
 
@@ -99,12 +99,12 @@ description: "Dependency-ordered tasks for Core Platform Foundation (S0–S1)"
 **Depends on**: T023 (types). Can run in parallel with Phase 5 after Gate S1-a.
 
 - [X] T037 [P] [US4] Tests first (`tests/security/sandbox_*.rs`): listener scan, inbound-connect failure, egress deny matrix (each range in contracts/sandbox-channel.md), DNS rebinding fixture, forged/oversize telemetry dropped, exec round-trip, mid-Exec kill handling
-- [X] T038 [US4] `crates/orcinus-sandbox/src/protocol.rs`: CBOR messages, length framing, version negotiation, HMAC `Hello`; fuzz target for frame decoder (`cargo-fuzz`)
-- [X] T039 [US4] `crates/orcinus-sandbox/src/driver.rs`: `SandboxDriver` trait (create/start/stop/destroy/exec/put/get/screenshot/health), quota types
-- [X] T040 [US4] `crates/orcinus-sandbox/src/container.rs`: `ContainerDriver` via `bollard` — rootless Podman/Docker, non-root, cap-drop ALL, no-new-privileges, seccomp, RO rootfs + per-bot volume, quotas, private channel dir, netns default-drop — depends on T038, T039
-- [X] T041 [US4] `crates/orcinus-sandbox/src/egress.rs`: policy proxy, own DNS resolution + logging, deny-range check at resolve and connect, allowlists, rate limits — depends on T039
-- [X] T042 [US4] `crates/orcinus-sandbox/src/telemetry.rs`: allow-list, size caps, token bucket, PII scrub, drop counters
-- [X] T043 [US4] `crates/orcinus-guest`: `sandboxd` static binary (musl): connects outward, Hello/MAC, handlers for exec, file ops confined to workspace root, health, screenshot stub, telemetry emit — depends on T038
+- [X] T038 [US4] `crates/uggla-sandbox/src/protocol.rs`: CBOR messages, length framing, version negotiation, HMAC `Hello`; fuzz target for frame decoder (`cargo-fuzz`)
+- [X] T039 [US4] `crates/uggla-sandbox/src/driver.rs`: `SandboxDriver` trait (create/start/stop/destroy/exec/put/get/screenshot/health), quota types
+- [X] T040 [US4] `crates/uggla-sandbox/src/container.rs`: `ContainerDriver` via `bollard` — rootless Podman/Docker, non-root, cap-drop ALL, no-new-privileges, seccomp, RO rootfs + per-bot volume, quotas, private channel dir, netns default-drop — depends on T038, T039
+- [X] T041 [US4] `crates/uggla-sandbox/src/egress.rs`: policy proxy, own DNS resolution + logging, deny-range check at resolve and connect, allowlists, rate limits — depends on T039
+- [X] T042 [US4] `crates/uggla-sandbox/src/telemetry.rs`: allow-list, size caps, token bucket, PII scrub, drop counters
+- [X] T043 [US4] `crates/uggla-guest`: `sandboxd` static binary (musl): connects outward, Hello/MAC, handlers for exec, file ops confined to workspace root, health, screenshot stub, telemetry emit — depends on T038
 - [X] T044 [US4] `bins/sandboxd-host`: sbm listener on channel socket, proxy launcher, lifecycle wiring
 - [X] T045 [P] [US4] Guest image build: minimal rootfs/OCI containing `sandboxd` (+ Xvfb/Chromium deferred stub for S1 exit) with image signing step in release workflow
 - [X] T046 [US4] Test: `tests/integration/s1_exit.rs` scaffold — bot-style flow: start guest, open a page, return summary text stub; kill worker mid-run and resume (agent loop is minimal harness; full loop is later work) (SC-008)
@@ -125,12 +125,12 @@ description: "Dependency-ordered tasks for Core Platform Foundation (S0–S1)"
 
 ## Phase 8: Verification, Hardening & Traceability (Constitution X, FR-031–033, SC-012)
 
-- [X] T052 [P] Property tests for audit canonical CBOR, payload HMAC, and tamper/deletion detection in `crates/orcinus-store/tests/audit_props.rs`
-- [X] T053 [P] Property tests for egress IP classifier & domain allowlist in `crates/orcinus-sandbox/tests/egress_props.rs`
-- [X] T054 [P] Fuzz targets & seed corpora for `frame_decoder`, `path_confine`, `telemetry_ingest` (`crates/orcinus-sandbox/fuzz/`) and `region_parse` (`crates/orcinus-core/fuzz/`) *(PR/nightly execution via `.github/workflows/{ci,nightly}.yml` pending CI)*
-- [X] T055 [P] Protocol round-trip & fuzz-safe framing tests in `crates/orcinus-sandbox/tests/protocol.rs`
+- [X] T052 [P] Property tests for audit canonical CBOR, payload HMAC, and tamper/deletion detection in `crates/uggla-store/tests/audit_props.rs`
+- [X] T053 [P] Property tests for egress IP classifier & domain allowlist in `crates/uggla-sandbox/tests/egress_props.rs`
+- [X] T054 [P] Fuzz targets & seed corpora for `frame_decoder`, `path_confine`, `telemetry_ingest` (`crates/uggla-sandbox/fuzz/`) and `region_parse` (`crates/uggla-core/fuzz/`) *(PR/nightly execution via `.github/workflows/{ci,nightly}.yml` pending CI)*
+- [X] T055 [P] Protocol round-trip & fuzz-safe framing tests in `crates/uggla-sandbox/tests/protocol.rs`
 - [X] T056 [P] Immutable v001 schema fixtures (`tests/fixtures/schema/v001_{pg,sqlite}.sql`) and forward-only migration contract tests in `tests/contract/migrations.rs`
-- [X] T057 [P] 10k-row audit verification benchmark & mutation assertions (`crates/orcinus-store/src/audit.rs`, `crates/orcinus-store/tests/audit_props.rs`)
+- [X] T057 [P] 10k-row audit verification benchmark & mutation assertions (`crates/uggla-store/src/audit.rs`, `crates/uggla-store/tests/audit_props.rs`)
 - [X] T058 [P] High-concurrency N-task audit append test across SQLite and Postgres in `tests/contract/audit_concurrency.rs`
 - [X] T059 [P] Keying fault-injection tests (missing/corrupt salt, unavailable keychain, corrupt DB header, no plaintext fallback) in `tests/security/failure_injection.rs`
 - [X] T060 [P] Sandbox hardening, admission rule, listener isolation, secret rejection, and channel fault tests in `tests/security/sandbox_{listeners,no_keys,hardening,faults}.rs`

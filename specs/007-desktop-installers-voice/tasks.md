@@ -44,7 +44,7 @@ Tests first. Spikes early (macOS VZ entitlement, WSL2 import, whisper-rs GPU bui
 ## Phase E — Voice (US4)
 - [X] T016 Tests: model hash mismatch refused; offline dictation; no auto-send; audio never written to disk
   - _Status:_ offline dictation is exercised with a test double only.
-- [ ] T017 `orcinus-stt` engine, VAD, model manager; WER benchmark
+- [ ] T017 `uggla-stt` engine, VAD, model manager; WER benchmark
   - _Status:_ VAD, model verification and WER arithmetic exist; there is no speech engine, so accuracy is unmeasured.
 - [ ] T018 Hotkeys per OS incl. Wayland path; push-to-talk UI hooks; cloud STT opt-in w/ indicator and policy block
   - _Status:_ `register_global_hotkey` returns a result without registering anything; no push-to-talk UI.
@@ -52,9 +52,9 @@ Tests first. Spikes early (macOS VZ entitlement, WSL2 import, whisper-rs GPU bui
 
 ## Phase F — Import, redactor, locks (US5–US7)
 - [X] T019 Tests with fake `op`/`bw` binaries; stderr/log scrubbing; reference mode default
-- [ ] T020 `orcinus-import` + vault integration (003)
+- [ ] T020 `uggla-import` + vault integration (003)
   - _Status:_ `op`/`bw` wrappers exist; imported items are not written to the vault.
-- [X] T021 `orcinus-redactor` + local-model switch; payload scan test (no redacted class leaves)
+- [X] T021 `uggla-redactor` + local-model switch; payload scan test (no redacted class leaves)
   - _Status:_ library only: hosted model calls do not pass through it.
 - [X] T022 Policy-lock enforcement tests across UI, API, drivers (SC-004)
   - _Status:_ library checks only: no UI or driver enforces the lock.

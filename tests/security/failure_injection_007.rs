@@ -2,21 +2,21 @@ use std::fs;
 
 use chrono::{Duration, Utc};
 use ed25519_dalek::SigningKey;
-use orcinus_core::policy::{EnterprisePolicyLock, Surface};
-use orcinus_core::{OrgId, OrgResidency};
-use orcinus_desktop::policy_lock::{PolicyLockClient, PolicyLockError};
-use orcinus_desktop::updater::{BootOutcome, UpdateManifest, UpdaterEngine, sign_update_manifest};
-use orcinus_import::bitwarden::BitwardenCli;
-use orcinus_import::onepassword::OnePasswordCli;
-use orcinus_import::reference_mode::{ImportError, ImportRequest, execute_import};
-use orcinus_sandbox::guest_catalog::{
-    GuestCatalog, GuestCatalogEntry, GuestCatalogError, GuestImageVerifier, sign_guest_catalog,
-};
-use orcinus_store::{ImportSource, PolicyLockStateRecord, Store, UpdateChannel};
-use orcinus_store_sqlite::{SqliteKeySource, SqliteStore, SqliteStoreConfig};
-use orcinus_stt::models::{ModelCatalog, ModelError, PinnedSttModel};
 use sha2::{Digest, Sha256};
 use tempfile::tempdir;
+use uggla_core::policy::{EnterprisePolicyLock, Surface};
+use uggla_core::{OrgId, OrgResidency};
+use uggla_desktop::policy_lock::{PolicyLockClient, PolicyLockError};
+use uggla_desktop::updater::{BootOutcome, UpdateManifest, UpdaterEngine, sign_update_manifest};
+use uggla_import::bitwarden::BitwardenCli;
+use uggla_import::onepassword::OnePasswordCli;
+use uggla_import::reference_mode::{ImportError, ImportRequest, execute_import};
+use uggla_sandbox::guest_catalog::{
+    GuestCatalog, GuestCatalogEntry, GuestCatalogError, GuestImageVerifier, sign_guest_catalog,
+};
+use uggla_store::{ImportSource, PolicyLockStateRecord, Store, UpdateChannel};
+use uggla_store_sqlite::{SqliteKeySource, SqliteStore, SqliteStoreConfig};
+use uggla_stt::models::{ModelCatalog, ModelError, PinnedSttModel};
 use zeroize::Zeroizing;
 
 #[tokio::test]
@@ -35,7 +35,7 @@ async fn failure_injection_007_recovers_cleanly_from_corrupt_downloads_rollback_
                 version: "0.7.0".into(),
                 format: "oci".into(),
                 sha256: Sha256::digest(b"expected").into(),
-                url: "https://releases.orcinus.io/img".into(),
+                url: "https://releases.uggla.io/img".into(),
                 capabilities: serde_json::json!({}),
             }],
             signature: vec![],
@@ -123,7 +123,7 @@ async fn failure_injection_007_recovers_cleanly_from_corrupt_downloads_rollback_
             version: "0.7.1".into(),
             channel: UpdateChannel::Stable,
             pub_date: now,
-            url: "https://releases.orcinus.io/0.7.1".into(),
+            url: "https://releases.uggla.io/0.7.1".into(),
             sha256: [0x11u8; 32],
             signature: vec![],
         },

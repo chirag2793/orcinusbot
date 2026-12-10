@@ -4,11 +4,11 @@ import type { PageSummary, PageView } from "../../api/types";
 import { SafeMarkdown } from "../../components/SafeMarkdown";
 import { Badge, Banner, Button, Card } from "../../components/ui";
 import { formatExplicitTimestamp } from "../../i18n";
-import { useOrcinusApp } from "../../state/sessionStore";
+import { useUgglaApp } from "../../state/sessionStore";
 
 /** Reports and dashboards the bots have written, for anyone in the organisation to read. */
 export function PagesView(): React.ReactElement {
-  const { api } = useOrcinusApp();
+  const { api } = useUgglaApp();
   const intl = useIntl();
   const [pages, setPages] = React.useState<readonly PageSummary[] | null>(null);
   const [selectedId, setSelectedId] = React.useState<string | null>(null);

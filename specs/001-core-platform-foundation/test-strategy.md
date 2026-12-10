@@ -9,7 +9,7 @@ Principles: tests written first and seen failing; every FR/SC traces to at least
 | Unit | `cargo nextest` | Pure logic: residency matrix, policy lock, audit hashing, protocol framing | Every PR, 3 OSes | 100% pass; line cov ≥ 85% (≥ 95% security-critical modules) |
 | Property | `proptest` | Audit chain, egress IP classifier, residency, framing round-trip | Every PR | No counterexamples; seeds logged |
 | Fuzz | `cargo-fuzz` + checked-in corpus | Decoders and parsers of untrusted input | PR (5 min/target) + nightly (1 h) | No crashes/timeouts/OOM |
-| Mutation | `cargo-mutants` | `orcinus-core`, audit, egress | Weekly + release | ≥ 80% caught |
+| Mutation | `cargo-mutants` | `uggla-core`, audit, egress | Weekly + release | ≥ 80% caught |
 | Contract | shared `run_all` | Both stores identical behaviour; migrations | Every PR; pg 15/16 | Zero divergence |
 | Integration | testcontainers, real Podman/Docker | Store+TLS, guest lifecycle, proxy, channel | Every PR (Linux) | All pass |
 | Security | `tests/security` | RLS, wrong-key, listener scan, egress denial, telemetry forgery, secret leaks, TLS floor | Every PR | All pass |

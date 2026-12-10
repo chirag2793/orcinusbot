@@ -12,11 +12,11 @@ DUMMY_EXE="$(mktemp)"
 trap 'rm -f "$DUMMY_EXE" "${DUMMY_EXE}.sig.sha256"' EXIT
 printf 'MZ-dummy' > "$DUMMY_EXE"
 
-if ORCINUS_UPDATE_CHANNEL=stable ORCINUS_CODESIGN_MODE=test-cert ./scripts/codesign-windows.sh "$DUMMY_EXE" 2>/dev/null; then
+if UGGLA_UPDATE_CHANNEL=stable UGGLA_CODESIGN_MODE=test-cert ./scripts/codesign-windows.sh "$DUMMY_EXE" 2>/dev/null; then
   echo "ERROR: stable channel allowed test-cert signing!" >&2
   exit 1
 fi
-ORCINUS_UPDATE_CHANNEL=beta ORCINUS_CODESIGN_MODE=test-cert ./scripts/codesign-windows.sh "$DUMMY_EXE"
+UGGLA_UPDATE_CHANNEL=beta UGGLA_CODESIGN_MODE=test-cert ./scripts/codesign-windows.sh "$DUMMY_EXE"
 
 if [[ "$MODE" == "--verify-local" ]]; then
   echo "==> Checking guest packaging scripts syntax"

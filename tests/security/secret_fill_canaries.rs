@@ -4,24 +4,24 @@ use std::path::PathBuf;
 use std::sync::{Arc, Mutex as StdMutex};
 
 use chrono::Utc;
-use orcinus_agent::{
-    ApiState, AuthPrincipal, GovernanceHandles, StaticTokenVerifier, ToolExecutor, ToolOutput,
-    WsHub, build_governed_api_router,
-};
-use orcinus_core::{Edition, OrgResidency, SandboxId, SubjectId};
-use orcinus_guest::{GuestConfig, serve_channel};
-use orcinus_llm::{FakeProvider, PriceTable, ProviderKind, ToolCall, ToolDefinition};
-use orcinus_sandbox::cdp::CdpActionKind;
-use orcinus_sandbox::protocol::{
-    Frame, Message, PROTO_VERSION, RedactedFillBytes, read_frame, verify_hello_mac, write_frame,
-};
-use orcinus_store::{BotRecord, BotState, Store};
-use orcinus_store_sqlite::{SqliteKeySource, SqliteStore, SqliteStoreConfig};
-use orcinus_vault::{DekScope, LocalKeySource, LocalKeychainBackend, SecretBytes, VaultService};
 use tempfile::tempdir;
 use tokio::net::TcpListener;
 use tokio::sync::Mutex;
 use tracing_subscriber::fmt::MakeWriter;
+use uggla_agent::{
+    ApiState, AuthPrincipal, GovernanceHandles, StaticTokenVerifier, ToolExecutor, ToolOutput,
+    WsHub, build_governed_api_router,
+};
+use uggla_core::{Edition, OrgResidency, SandboxId, SubjectId};
+use uggla_guest::{GuestConfig, serve_channel};
+use uggla_llm::{FakeProvider, PriceTable, ProviderKind, ToolCall, ToolDefinition};
+use uggla_sandbox::cdp::CdpActionKind;
+use uggla_sandbox::protocol::{
+    Frame, Message, PROTO_VERSION, RedactedFillBytes, read_frame, verify_hello_mac, write_frame,
+};
+use uggla_store::{BotRecord, BotState, Store};
+use uggla_store_sqlite::{SqliteKeySource, SqliteStore, SqliteStoreConfig};
+use uggla_vault::{DekScope, LocalKeySource, LocalKeychainBackend, SecretBytes, VaultService};
 use uuid::Uuid;
 use zeroize::Zeroizing;
 
@@ -60,7 +60,7 @@ impl ToolExecutor for NoopTools {
         &self,
         _c: &ToolCall,
         _k: &str,
-    ) -> Result<ToolOutput, orcinus_agent::AgentError> {
+    ) -> Result<ToolOutput, uggla_agent::AgentError> {
         unreachable!()
     }
 }
@@ -142,7 +142,7 @@ async fn fill_secret_end_to_end_guest_origin_recheck_and_sc001_canary_scan() {
         axum::serve(listener, app).await.unwrap();
     });
 
-    let client = orcinus_llm::adapters::tls13_http_client().unwrap();
+    let client = uggla_llm::adapters::tls13_http_client().unwrap();
     let base = format!("http://{api_addr}");
     let put_resp = client
         .post(format!("{base}/v1/secrets"))

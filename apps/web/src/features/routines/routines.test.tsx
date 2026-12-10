@@ -2,10 +2,10 @@ import { render, screen, waitFor, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import axe from "axe-core";
 import { afterEach, describe, expect, it, vi } from "vitest";
-import type { OrcinusApiClient } from "../../api/client";
+import type { UgglaApiClient } from "../../api/client";
 import type { RoutineReceiptView, RoutineRunView, RoutineView, UiSession } from "../../api/types";
-import type { OrcinusWsClient } from "../../api/wsClient";
-import { OrcinusAppProvider } from "../../state/sessionStore";
+import type { UgglaWsClient } from "../../api/wsClient";
+import { UgglaAppProvider } from "../../state/sessionStore";
 import {
   RoutinesView,
   canonicalizeJson,
@@ -90,7 +90,7 @@ async function makeValidReceipt(
   };
 }
 
-function createMockApi(overrides: Partial<OrcinusApiClient> = {}): OrcinusApiClient {
+function createMockApi(overrides: Partial<UgglaApiClient> = {}): UgglaApiClient {
   return {
     listRoutines: vi.fn().mockResolvedValue([makeRoutine()]),
     toggleRoutine: vi.fn().mockResolvedValue(makeRoutine({ enabled: false })),
@@ -125,22 +125,22 @@ function createMockApi(overrides: Partial<OrcinusApiClient> = {}): OrcinusApiCli
       },
     }),
     ...overrides,
-  } as unknown as OrcinusApiClient;
+  } as unknown as UgglaApiClient;
 }
 
-function renderRoutinesView(api: OrcinusApiClient): ReturnType<typeof render> {
+function renderRoutinesView(api: UgglaApiClient): ReturnType<typeof render> {
   const ws = {
     getConnectionState: () => "disconnected" as const,
     onStateChange: () => () => {},
     disconnect: () => {},
-  } as unknown as OrcinusWsClient;
+  } as unknown as UgglaWsClient;
 
   return render(
-    <OrcinusAppProvider apiClient={api} wsClient={ws} initialSession={TEST_SESSION}>
+    <UgglaAppProvider apiClient={api} wsClient={ws} initialSession={TEST_SESSION}>
       <main>
         <RoutinesView />
       </main>
-    </OrcinusAppProvider>,
+    </UgglaAppProvider>,
   );
 }
 

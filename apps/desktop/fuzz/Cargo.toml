@@ -1,5 +1,5 @@
 [package]
-name = "orcinus-desktop-fuzz"
+name = "uggla-desktop-fuzz"
 version = "0.0.0"
 edition = "2024"
 publish = false
@@ -12,10 +12,10 @@ cargo-fuzz = true
 [dependencies]
 ed25519-dalek = "3.0.0"
 libfuzzer-sys = "0.4"
-orcinus-core = { path = "../../../crates/orcinus-core" }
-orcinus-desktop = { path = "../src-tauri" }
-orcinus-import = { path = "../../../crates/orcinus-import" }
-orcinus-sandbox = { path = "../../../crates/orcinus-sandbox" }
+uggla-core = { path = "../../../crates/uggla-core" }
+uggla-desktop = { path = "../src-tauri" }
+uggla-import = { path = "../../../crates/uggla-import" }
+uggla-sandbox = { path = "../../../crates/uggla-sandbox" }
 serde_json = "1"
 
 [[bin]]

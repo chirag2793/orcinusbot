@@ -84,5 +84,5 @@ END $$;
 
 GRANT SELECT, INSERT, UPDATE, DELETE ON
   connector_installs, connector_grants, connector_tool_risk, connector_rate_state
-  TO orcinus_app;
-GRANT SELECT, INSERT, UPDATE ON connector_listings, trust_roots TO orcinus_app;
+  TO uggla_app;
+GRANT SELECT, INSERT, UPDATE ON connector_listings, trust_roots TO uggla_app;

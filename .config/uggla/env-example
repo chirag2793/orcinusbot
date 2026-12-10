@@ -1,0 +1,8 @@
+UGGLA_LLM_PROVIDER=nvidia
+UGGLA_LLM_API_KEY=
+UGGLA_ORG_RESIDENCY=other
+
+# NVIDIA's hosted models (key from https://build.nvidia.com). Pick a chat model with tool calls:
+# UGGLA_LLM_PROVIDER=nvidia
+# UGGLA_LLM_API_KEY=nvapi-...
+# UGGLA_LLM_MODEL=<model id from build.nvidia.com>

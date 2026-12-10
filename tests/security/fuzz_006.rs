@@ -1,26 +1,26 @@
 use std::fs;
 use std::path::PathBuf;
 
-use orcinus_memory::extract::{ExtractionSource, extract_candidate_fact};
-use orcinus_receipts::{CosignBundle, SignedReceipt, verify_cosign_bundle, verify_signed_receipt};
-use orcinus_scheduler::cron::CronSchedule;
-use orcinus_scheduler::events::AppEvent;
-use orcinus_scheduler::triggers::webhook::verify_webhook_signature;
-use orcinus_skills::bundle::SkillBundle;
-use orcinus_teach::recorder::RawTakeControlEvent;
 use rand::rngs::StdRng;
 use rand::{Rng, SeedableRng};
+use uggla_memory::extract::{ExtractionSource, extract_candidate_fact};
+use uggla_receipts::{CosignBundle, SignedReceipt, verify_cosign_bundle, verify_signed_receipt};
+use uggla_scheduler::cron::CronSchedule;
+use uggla_scheduler::events::AppEvent;
+use uggla_scheduler::triggers::webhook::verify_webhook_signature;
+use uggla_skills::bundle::SkillBundle;
+use uggla_teach::recorder::RawTakeControlEvent;
 
 fn corpus_dir(target: &str) -> PathBuf {
     PathBuf::from(env!("CARGO_MANIFEST_DIR"))
         .parent()
         .expect("repo root")
-        .join("crates/orcinus-scheduler/fuzz/corpus")
+        .join("crates/uggla-scheduler/fuzz/corpus")
         .join(target)
 }
 
 fn fuzz_iterations() -> usize {
-    std::env::var("ORCINUS_FUZZ_ITERATIONS")
+    std::env::var("UGGLA_FUZZ_ITERATIONS")
         .ok()
         .and_then(|v| v.parse::<usize>().ok())
         .filter(|&n| n > 0)

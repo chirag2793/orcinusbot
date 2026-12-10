@@ -1,29 +1,29 @@
 use std::sync::Arc;
 
 use chrono::{Duration, TimeZone, Utc};
-use orcinus_core::{OrgId, OrgResidency, SubjectId};
-use orcinus_forecast::{PriceTable, RoutineCostForecaster};
-use orcinus_memory::embed::LocalHashEmbedder;
-use orcinus_memory::extract::ExtractionSource;
-use orcinus_memory::recall::format_recalled_memories_note;
-use orcinus_memory::store::MemoryPipeline;
-use orcinus_receipts::chain::{ReceiptEntry, ReceiptRunMetadata};
-use orcinus_receipts::sign::{
+use sha2::{Digest, Sha256};
+use tempfile::tempdir;
+use uggla_core::{OrgId, OrgResidency, SubjectId};
+use uggla_forecast::{PriceTable, RoutineCostForecaster};
+use uggla_memory::embed::LocalHashEmbedder;
+use uggla_memory::extract::ExtractionSource;
+use uggla_memory::recall::format_recalled_memories_note;
+use uggla_memory::store::MemoryPipeline;
+use uggla_receipts::chain::{ReceiptEntry, ReceiptRunMetadata};
+use uggla_receipts::sign::{
     InMemoryReceiptKeyring, ReceiptBuilder, persist_receipt, verify_signed_receipt,
 };
-use orcinus_scheduler::claim::{ClaimEngine, ConcurrencyPolicy, DispatchOutcome};
-use orcinus_scheduler::cron::CronSchedule;
-use orcinus_scheduler::triggers::cron::enqueue_cron_dues;
-use orcinus_skills::bundle::{SkillBundle, SkillManifest};
-use orcinus_skills::loader::SkillStoreService;
-use orcinus_store::{
+use uggla_scheduler::claim::{ClaimEngine, ConcurrencyPolicy, DispatchOutcome};
+use uggla_scheduler::cron::CronSchedule;
+use uggla_scheduler::triggers::cron::enqueue_cron_dues;
+use uggla_skills::bundle::{SkillBundle, SkillManifest};
+use uggla_skills::loader::SkillStoreService;
+use uggla_store::{
     BotRecord, BotState, RoutineAutonomy, RoutineCatchup, RoutineRecord, RunState, SessionRecord,
     Store, UsageRecord, audit,
 };
-use orcinus_store_sqlite::{SqliteKeySource, SqliteStore, SqliteStoreConfig};
-use orcinus_vault::{LocalKeySource, LocalKeychainBackend, VaultService};
-use sha2::{Digest, Sha256};
-use tempfile::tempdir;
+use uggla_store_sqlite::{SqliteKeySource, SqliteStore, SqliteStoreConfig};
+use uggla_vault::{LocalKeySource, LocalKeychainBackend, VaultService};
 use uuid::Uuid;
 use zeroize::Zeroizing;
 

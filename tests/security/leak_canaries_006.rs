@@ -2,23 +2,23 @@ use std::fmt;
 use std::sync::{Arc, Mutex};
 
 use chrono::Utc;
-use orcinus_core::{OrgId, OrgResidency, SubjectId};
-use orcinus_memory::embed::LocalHashEmbedder;
-use orcinus_memory::extract::ExtractionSource;
-use orcinus_memory::store::MemoryPipeline;
-use orcinus_receipts::chain::{ReceiptEntry, ReceiptRunMetadata};
-use orcinus_receipts::sign::{InMemoryReceiptKeyring, ReceiptBuilder, persist_receipt};
-use orcinus_store::{BotRecord, BotState, Store, audit};
-use orcinus_store_sqlite::{SqliteKeySource, SqliteStore, SqliteStoreConfig};
-use orcinus_teach::recorder::{
-    AccessibilityRef, RawTakeControlEvent, RecordedActionKind, TeachRecorder,
-};
-use orcinus_vault::{LocalKeySource, LocalKeychainBackend, VaultService};
 use sqlx::Row;
 use tempfile::tempdir;
 use tracing::Subscriber;
 use tracing_subscriber::Layer;
 use tracing_subscriber::layer::{Context, SubscriberExt};
+use uggla_core::{OrgId, OrgResidency, SubjectId};
+use uggla_memory::embed::LocalHashEmbedder;
+use uggla_memory::extract::ExtractionSource;
+use uggla_memory::store::MemoryPipeline;
+use uggla_receipts::chain::{ReceiptEntry, ReceiptRunMetadata};
+use uggla_receipts::sign::{InMemoryReceiptKeyring, ReceiptBuilder, persist_receipt};
+use uggla_store::{BotRecord, BotState, Store, audit};
+use uggla_store_sqlite::{SqliteKeySource, SqliteStore, SqliteStoreConfig};
+use uggla_teach::recorder::{
+    AccessibilityRef, RawTakeControlEvent, RecordedActionKind, TeachRecorder,
+};
+use uggla_vault::{LocalKeySource, LocalKeychainBackend, VaultService};
 use uuid::Uuid;
 use zeroize::Zeroizing;
 

@@ -27,11 +27,11 @@ Add the durable agent loop on top of 001: bots, sessions, checkpointed runs, a p
 
 ## Project Structure
 ```text
-crates/orcinus-llm/        # LlmProvider trait, adapters/{anthropic,openai,gemini,deepseek,openai_compat}.rs, pricing.rs, usage.rs, fake.rs
-crates/orcinus-agent/      # loop.rs, checkpoint.rs, context.rs, lease.rs, scheduler_hooks.rs
-crates/orcinus-store/      # + repos: bots, sessions, messages, runs, steps, usage, leases (+ pg/sqlite migrations 002)
-crates/orcinus-sandbox/    # + cdp.rs (snapshot/refs), term.rs, stream.rs (live view proxy)
-crates/orcinus-guest/      # + cdp bridge, pty handler
+crates/uggla-llm/        # LlmProvider trait, adapters/{anthropic,openai,gemini,deepseek,openai_compat}.rs, pricing.rs, usage.rs, fake.rs
+crates/uggla-agent/      # loop.rs, checkpoint.rs, context.rs, lease.rs, scheduler_hooks.rs
+crates/uggla-store/      # + repos: bots, sessions, messages, runs, steps, usage, leases (+ pg/sqlite migrations 002)
+crates/uggla-sandbox/    # + cdp.rs (snapshot/refs), term.rs, stream.rs (live view proxy)
+crates/uggla-guest/      # + cdp bridge, pty handler
 bins/server-*/             # api/{bots,sessions,messages,runs,ws,lease,usage}.rs
 bins/worker/               # run claimer
 tests/{contract,integration,security,chaos}/
@@ -64,7 +64,7 @@ None. Interim key store is a recorded temporary exception (removed by 003).
 
 ## 7. Threat Model & Residual Risk Register
 
-- **Threat Model**: See [docs/threat-models/002-agent-core.md](../../docs/threat-models/002-agent-core.md) (STRIDE across REST/WebSocket API, `ControlLease`, `orcinus-llm` provider layer + R7 interim encrypted key store, and guest CDP bridge / PTY / live-view proxy).
+- **Threat Model**: See [docs/threat-models/002-agent-core.md](../../docs/threat-models/002-agent-core.md) (STRIDE across REST/WebSocket API, `ControlLease`, `uggla-llm` provider layer + R7 interim encrypted key store, and guest CDP bridge / PTY / live-view proxy).
 
 | Risk ID | Area | Residual Risk | Mitigation Until Remediation | Owner | Review Date |
 | --- | --- | --- | --- | --- | --- |

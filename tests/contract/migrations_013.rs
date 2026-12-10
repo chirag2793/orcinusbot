@@ -1,11 +1,11 @@
 use chrono::Utc;
-use orcinus_store::contract::run_all_013;
-use orcinus_store::migrations::{MAX_SCHEMA_VERSION, migration_checksum, migrations};
-use orcinus_store::{Store, StoreError, audit};
-use orcinus_store_sqlite::{SqliteKeySource, SqliteStore, SqliteStoreConfig};
-use orcinus_tests::{PgTestHarness, pg_has_table};
 use sqlx::{Executor, Row};
 use tempfile::tempdir;
+use uggla_store::contract::run_all_013;
+use uggla_store::migrations::{MAX_SCHEMA_VERSION, migration_checksum, migrations};
+use uggla_store::{Store, StoreError, audit};
+use uggla_store_sqlite::{SqliteKeySource, SqliteStore, SqliteStoreConfig};
+use uggla_tests::{PgTestHarness, pg_has_table};
 use zeroize::Zeroizing;
 
 const TABLES_013: [&str; 4] = [

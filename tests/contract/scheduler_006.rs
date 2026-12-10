@@ -2,18 +2,18 @@ use std::collections::HashSet;
 use std::sync::Arc;
 
 use chrono::{Duration, Utc};
-use orcinus_core::{OrgId, OrgResidency, SubjectId};
-use orcinus_scheduler::claim::{ClaimEngine, ConcurrencyPolicy, DispatchOutcome};
-use orcinus_store::{
+use uggla_core::{OrgId, OrgResidency, SubjectId};
+use uggla_scheduler::claim::{ClaimEngine, ConcurrencyPolicy, DispatchOutcome};
+use uggla_store::{
     BotRecord, BotState, RoutineAutonomy, RoutineCatchup, RoutineFireRecord, RoutineFireState,
     RoutineRecord, SessionRecord, Store, audit,
 };
-use orcinus_tests::PgTestHarness;
+use uggla_tests::PgTestHarness;
 use uuid::Uuid;
 
 #[tokio::test]
 async fn postgres_8_worker_skip_locked_fires_produce_exact_runs_without_duplicates() {
-    let total_fires: usize = if std::env::var("ORCINUS_STRESS_10K").as_deref() == Ok("1") {
+    let total_fires: usize = if std::env::var("UGGLA_STRESS_10K").as_deref() == Ok("1") {
         10_000
     } else {
         400

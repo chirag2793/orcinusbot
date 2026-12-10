@@ -5,10 +5,10 @@ ROOT_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)"
 cd "$ROOT_DIR"
 
 echo "==> Building static musl sandboxd binary"
-cargo build --release -p orcinus-guest --target x86_64-unknown-linux-musl
+cargo build --release -p uggla-guest --target x86_64-unknown-linux-musl
 
 if command -v docker >/dev/null 2>&1; then
-  IMAGE_TAG="${ORCINUS_GUEST_IMAGE:-orcinusbot/guest:013}"
+  IMAGE_TAG="${UGGLA_GUEST_IMAGE:-uggla/guest:013}"
   echo "==> Building guest OCI image $IMAGE_TAG"
   CONTEXT="$(mktemp -d)"
   trap 'rm -rf "$CONTEXT"' EXIT

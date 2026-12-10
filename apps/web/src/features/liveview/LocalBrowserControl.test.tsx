@@ -3,8 +3,8 @@ import userEvent from "@testing-library/user-event";
 import { afterEach, describe, expect, it, vi } from "vitest";
 import { createApiClient } from "../../api/client";
 import type { LocalBrowserStatus, UiSession } from "../../api/types";
-import { OrcinusWsClient, type WebSocketLike } from "../../api/wsClient";
-import { OrcinusAppProvider } from "../../state/sessionStore";
+import { UgglaWsClient, type WebSocketLike } from "../../api/wsClient";
+import { UgglaAppProvider } from "../../state/sessionStore";
 import { LocalBrowserControl } from "./LocalBrowserControl";
 
 const SESSION: UiSession = {
@@ -38,19 +38,19 @@ function setup(initial: LocalBrowserStatus) {
   vi.spyOn(api, "getLocalBrowser").mockResolvedValue(initial);
   const enable = vi.spyOn(api, "enableLocalBrowser").mockResolvedValue(on);
   const revoke = vi.spyOn(api, "revokeLocalBrowser").mockResolvedValue();
-  const ws = new OrcinusWsClient({
+  const ws = new UgglaWsClient({
     url: "ws://x",
     webSocketFactory: () => ({ readyState: 0, send() {}, close() {} }) as unknown as WebSocketLike,
   });
   render(
-    <OrcinusAppProvider
+    <UgglaAppProvider
       apiClient={api}
       wsClient={ws}
       initialSession={SESSION}
       initialPolicyLock={null}
     >
       <LocalBrowserControl botId="bot-1" />
-    </OrcinusAppProvider>,
+    </UgglaAppProvider>,
   );
   return { enable, revoke };
 }
@@ -89,7 +89,7 @@ describe("LocalBrowserControl", () => {
 
   it("says what to do when no browser is installed, and offers no turn-on button", async () => {
     setup(off(false));
-    expect(await screen.findByText(/ORCINUS_LOCAL_BROWSER_BIN/)).toBeInTheDocument();
+    expect(await screen.findByText(/UGGLA_LOCAL_BROWSER_BIN/)).toBeInTheDocument();
     expect(screen.queryByRole("button", { name: /turn on/i })).not.toBeInTheDocument();
   });
 });

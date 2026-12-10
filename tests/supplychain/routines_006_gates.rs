@@ -1,8 +1,8 @@
 use std::fs;
 use std::path::{Path, PathBuf};
 
-use orcinus_receipts::SignedReceipt;
-use orcinus_receipts::sign::verify_signed_receipt;
+use uggla_receipts::SignedReceipt;
+use uggla_receipts::sign::verify_signed_receipt;
 
 fn repo_root() -> PathBuf {
     PathBuf::from(env!("CARGO_MANIFEST_DIR"))
@@ -49,12 +49,12 @@ fn routines_006_deps_pinned_in_cargo_lock_and_no_unsafe_or_edition_cfg() {
     }
 
     for krate in [
-        "orcinus-scheduler",
-        "orcinus-receipts",
-        "orcinus-memory",
-        "orcinus-skills",
-        "orcinus-forecast",
-        "orcinus-teach",
+        "uggla-scheduler",
+        "uggla-receipts",
+        "uggla-memory",
+        "uggla-skills",
+        "uggla-forecast",
+        "uggla-teach",
     ] {
         let src_dir = root.join("crates").join(krate).join("src");
         let mut files = Vec::new();
@@ -87,7 +87,7 @@ fn tampered_receipt_and_forged_signature_fail_closed() {
         "algo": "ed25519",
         "signature_b64": "AAAA",
         "metadata": {
-            "org_id": orcinus_core::OrgId::new(),
+            "org_id": uggla_core::OrgId::new(),
             "run_id": uuid::Uuid::new_v4(),
             "routine_id": null,
             "bot_id": uuid::Uuid::new_v4(),

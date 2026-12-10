@@ -14,9 +14,9 @@ I Pass. II Pass. III **This is the principle's implementation** — admission ru
 
 ## Project Structure
 ```text
-crates/orcinus-sandbox/        # drivers/firecracker/{api.rs, jailer.rs, net.rs, storage.rs, snapshot.rs}, drivers/kata.rs, admission.rs
-crates/orcinus-audit-ship/     # wal.rs (encrypted), shipper.rs, backpressure.rs, replay.rs
-crates/orcinus-quota/          # limits.rs, metering.rs, hooks.rs
+crates/uggla-sandbox/        # drivers/firecracker/{api.rs, jailer.rs, net.rs, storage.rs, snapshot.rs}, drivers/kata.rs, admission.rs
+crates/uggla-audit-ship/     # wal.rs (encrypted), shipper.rs, backpressure.rs, replay.rs
+crates/uggla-quota/          # limits.rs, metering.rs, hooks.rs
 bins/sandbox-host-agent/       # runs on fleet hosts (outbound-only to control plane)
 infra/terraform/modules/       # sandbox_fleet, waf, siem (extends siem_worm), backup, dr
 tests/{rls,redteam,chaos,load}/

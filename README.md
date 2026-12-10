@@ -1,8 +1,11 @@
 <p align="center">
-  <img src="assets/branding/orcinusbot-logo-8k-light.png" alt="OrcinusBot logo" width="420">
+  <picture>
+    <source media="(prefers-color-scheme: dark)" srcset="assets/logo/uggla-logo-animated-dark.svg">
+    <img src="assets/logo/uggla-logo-animated-light.svg" alt="Uggla" width="480">
+  </picture>
 </p>
 
-# OrcinusBot
+# Uggla
 <p align="center">
   <a href="https://www.rust-lang.org"><img alt="Built with Rust" src="https://img.shields.io/badge/built%20with-Rust%20%F0%9F%A6%80-dea584?logo=rust&logoColor=white"></a>
   <img alt="Status: under development" src="https://img.shields.io/badge/status-under%20development-orange">
@@ -11,7 +14,7 @@
 **Built with Rust**: memory-safe, fast, and a good fit for a platform that has to keep secrets and sandboxes safe.
 
 > [!WARNING]
-> **OrcinusBot is under active development.** It is not released yet. Interfaces, specs and behaviour will change, and nothing here is ready for production use.
+> **Uggla is under active development.** It is not released yet. Interfaces, specs and behaviour will change, and nothing here is ready for production use.
 
 A Rust design for AI coworkers with their own sandboxed computers, shipped as a hosted multi-tenant service and as self-hosted native installers. Chirag decided that v0.1.0 is the full public release of every planned capability, with one confirmed exception: LLM provider subscription sign-in and partnerships stay after v0.1.0. iOS and Android apps are in v0.1.0 as well. Revised 4 Dec 2026 (Stockholm time).
 
@@ -51,9 +54,9 @@ A Rust design for AI coworkers with their own sandboxed computers, shipped as a 
 
 > **Confirmed exception**
 >
-> v0.1.0 includes every capability that was previously staged after the first cut, with one exception Chirag already decided: LLM providers connect by API key only. The usage UI shows only usage tracked through OrcinusBot plus provider-reported API limits. Subscription sign-in and provider partnerships stay after v0.1.0, and only where a provider officially allows them. Anthropic does not allow Claude subscription sign-in in third-party apps, so that remains out.
+> v0.1.0 includes every capability that was previously staged after the first cut, with one exception Chirag already decided: LLM providers connect by API key only. The usage UI shows only usage tracked through Uggla plus provider-reported API limits. Subscription sign-in and provider partnerships stay after v0.1.0, and only where a provider officially allows them. Anthropic does not allow Claude subscription sign-in in third-party apps, so that remains out.
 
-OrcinusBot is an AI-coworker platform: each bot owns a persistent sandboxed computer (desktop and browser), talks to its human in chat or by voice, runs routines on a schedule or on events, remembers facts, maintains an opt-in wiki, loads reusable skills, calls external systems through MCP connectors, uses saved logins without ever showing them to the model, and must ask a human before doing anything risky. The backend is Rust. It ships two ways from one codebase: a hosted public multi-tenant service, and self-hosted native installers (.exe, .dmg, .deb, .tar.gz), plus iOS and Android apps in v0.1.0. Everything here is an original design; public projects were used only as general inspiration.
+Uggla is an AI-coworker platform: each bot owns a persistent sandboxed computer (desktop and browser), talks to its human in chat or by voice, runs routines on a schedule or on events, remembers facts, maintains an opt-in wiki, loads reusable skills, calls external systems through MCP connectors, uses saved logins without ever showing them to the model, and must ask a human before doing anything risky. The backend is Rust. It ships two ways from one codebase: a hosted public multi-tenant service, and self-hosted native installers (.exe, .dmg, .deb, .tar.gz), plus iOS and Android apps in v0.1.0. Everything here is an original design; public projects were used only as general inspiration.
 
 Chirag decided that v0.1.0 is one public release of the full product, not a thin MVP. The stages below are internal build stages and dogfood or alpha checkpoints, not public version numbers.
 
@@ -84,7 +87,7 @@ Chirag decided that v0.1.0 is one public release of the full product, not a thin
 - Break the prompt-injection trifecta: once a run has read untrusted content, any outward write or secret fill needs approval.
 - Connectors: MCP first, full catalog in v0.1.0 (batch 1 and 2), plus a public marketplace of signed manifests. OAuth app verification for the hosted edition is a launch gate.
 - LLM Wiki, skill store, visual workflow builder, multi-agent hiring, local-PC mode and the Chrome-extension driver all ship in v0.1.0. Wiki and self-improvement stay opt-in and approval-gated. Local-PC and the extension stay off by default and always ask.
-- LLM providers in v0.1.0: API keys only, plus OpenAI-compatible and local endpoints. Usage UI shows OrcinusBot-tracked usage and provider-reported API limits. Subscription sign-in stays after v0.1.0.
+- LLM providers in v0.1.0: API keys only, plus OpenAI-compatible and local endpoints. Usage UI shows Uggla-tracked usage and provider-reported API limits. Subscription sign-in stays after v0.1.0.
 - Differentiators all ship: rewind and replay, dry-run, signed receipts, hiring contracts, teach-once, hosted-brain redactor, budget guardrails, trust-score suggestions that never auto-apply.
 - Staffing: five engineers was estimated at 46–54 weeks before adding enterprise security and EU GDPR compliance; absorbing mTLS, SLSA L3/SBOMs, EU regional cells, GDPR crypto-shredding/ZDR, DR automation, and external audits/legal gates extends the full-scope 5-engineer calendar to **~75–90 weeks**.
 - Encryption & compliance baseline: TLS 1.3 minimum (`rustls`) in transit, AES-256 at rest (RDS Postgres, S3/backups, and `bundled-sqlcipher` with Argon2id for self-host SQLite), mTLS at service network boundaries (intra-process calls remain direct Rust traits), `eu-central-1` GDPR regional isolation, fail-closed ZDR LLM routing (`PlatformManagedZdr` vs. `ByoKeyUnverified` waivers), and zero-PII HMAC-SHA256 hash-chained audit logs with per-org/per-subject KMS DEK crypto-shredding + out-of-band S3 Object Lock tombstones.
@@ -188,7 +191,7 @@ Sandboxes never accept connections from the network. Hosted: the guest agent dia
 | Job queue | Table-based; `SKIP LOCKED` on Postgres, transactional claim on SQLite; `croner` for cron | No extra infra in either edition |
 | LLM clients | `LlmProvider` trait over `reqwest` + SSE; versioned price table | Providers differ in auth, limits and reporting |
 | MCP | Official `rmcp` SDK behind our own `Connector` trait (confirm its licence file before depending on it) | Saves protocol work; trait shields us from API churn |
-| OAuth | `oauth2` crate for PKCE; RFC 9728 discovery and Client ID Metadata Documents in `orcinus-mcp` | Matches the current MCP authorization spec; tokens go to the vault |
+| OAuth | `oauth2` crate for PKCE; RFC 9728 discovery and Client ID Metadata Documents in `uggla-mcp` | Matches the current MCP authorization spec; tokens go to the vault |
 | Web search | `SearchProvider` trait; DuckDuckGo default plus Tavily, Brave, Exa and others | Swappable providers; results always labelled untrusted |
 | Wiki / workflows | `pulldown-cmark`, `similar`, FTS5 / `tsvector`; workflows as a typed graph compiled to runs | Small, no extra services |
 | Policy | Own structured rules first (deny-first, fail-closed, dry-run); evaluate the `cedar-policy` crate later | Ships in S2; keeps a path to a standard policy language |
@@ -201,29 +204,29 @@ Sandboxes never accept connections from the network. Hosted: the guest agent dia
 | Secrets | `chacha20poly1305`, `argon2`, `keyring`, `zeroize`, `secrecy`; `age` for exports; cloud KMS in hosted | Audited primitives; secrets zeroed in memory |
 | AuthN | `openidconnect` (hosted); local token + Origin checks (self-host) | Right tool per edition |
 | Observability | `tracing` + OpenTelemetry; zero-PII HMAC-SHA256 audit table + `eu-central-1` S3 Object Lock WORM SIEM | One trace id from message to tool call to sandbox action; `sandboxd` telemetry scrubbed/rate-limited at host `sbm` |
-| Privacy & PII Tokenization | `orcinus-vault` (per-org/per-subject KMS DEKs, O(1) crypto-shredding, out-of-band S3 tombstones); `orcinus-llm`/`orcinus-tools` (reversible PII tokenization); `orcinus-scheduler` (async compaction & TTL reaper) | Enforces EU GDPR Art. 17 erasure, `eu-central-1` residency, and fail-closed ZDR routing |
+| Privacy & PII Tokenization | `uggla-vault` (per-org/per-subject KMS DEKs, O(1) crypto-shredding, out-of-band S3 tombstones); `uggla-llm`/`uggla-tools` (reversible PII tokenization); `uggla-scheduler` (async compaction & TTL reaper) | Enforces EU GDPR Art. 17 erasure, `eu-central-1` residency, and fail-closed ZDR routing |
 | Desktop and mobile clients | TypeScript/React UI in Tauri 2 on desktop, iOS and Android; Swift/Kotlin plugins for push, biometrics and keystore | One UI and one Rust client crate; native only where the webview cannot do the job |
 
 ```text
-orcinus/
+uggla/
   crates/
-    orcinus-core         # ids, errors, config, domain types, Edition
-    orcinus-store        # repository traits + contract tests
-    orcinus-store-pg     # sqlx Postgres + pgvector (hosted)
-    orcinus-store-sqlite # sqlx SQLite + sqlite-vec (self-host)
-    orcinus-agent        # LLM loop, checkpointing, hiring
-    orcinus-llm          # provider trait + implementations
-    orcinus-tools        # Tool trait, built-ins, policy hook, redaction
-    orcinus-mcp          # Connector trait, rmcp adapter, marketplace
-    orcinus-sandbox      # SandboxDriver + drivers (container, vz, wsl2, firecracker, hyperv, gpu)
-    orcinus-guest        # sandboxd (Linux); sibling agents for Windows/macOS guests
-    orcinus-vault        # envelope encryption, grants, fill protocol
-    orcinus-approvals    # policy engine, approval queue
-    orcinus-scheduler    # routines, triggers, workflow compiler
-    orcinus-memory       # facts, embeddings, search
-    orcinus-skills       # skill bundles, store, loader
-    orcinus-wiki         # pages, revisions, ingest/lint/retro
-    orcinus-stt          # SttEngine trait, whisper-rs, VAD, model manager
+    uggla-core         # ids, errors, config, domain types, Edition
+    uggla-store        # repository traits + contract tests
+    uggla-store-pg     # sqlx Postgres + pgvector (hosted)
+    uggla-store-sqlite # sqlx SQLite + sqlite-vec (self-host)
+    uggla-agent        # LLM loop, checkpointing, hiring
+    uggla-llm          # provider trait + implementations
+    uggla-tools        # Tool trait, built-ins, policy hook, redaction
+    uggla-mcp          # Connector trait, rmcp adapter, marketplace
+    uggla-sandbox      # SandboxDriver + drivers (container, vz, wsl2, firecracker, hyperv, gpu)
+    uggla-guest        # sandboxd (Linux); sibling agents for Windows/macOS guests
+    uggla-vault        # envelope encryption, grants, fill protocol
+    uggla-approvals    # policy engine, approval queue
+    uggla-scheduler    # routines, triggers, workflow compiler
+    uggla-memory       # facts, embeddings, search
+    uggla-skills       # skill bundles, store, loader
+    uggla-wiki         # pages, revisions, ingest/lint/retro
+    uggla-stt          # SttEngine trait, whisper-rs, VAD, model manager
   bins/
     server-hosted/  server-local/  worker/  sandboxd-host/
   apps/
@@ -292,7 +295,7 @@ SQLite + `sqlite-vec` for self-host and Postgres + pgvector for hosted remain th
 | Piece | Choice | Notes |
 | --- | --- | --- |
 | Desktop app | Tauri 2 shell around the web UI; Rust server embedded in-process | Unix socket or named pipe where possible, else loopback with a per-launch token |
-| Headless server | `orcinus-server` binary + systemd unit | Linux servers and the .tar.gz |
+| Headless server | `uggla-server` binary + systemd unit | Linux servers and the .tar.gz |
 | Windows .exe / macOS .dmg / Linux .deb and .tar.gz | Tauri bundler (NSIS or WiX, create-dmg) plus `cargo-dist` for tarballs | Code signing and notarization required at launch |
 | Auto-update | Tauri updater, signed manifest, stable and beta channels, signed guest images | Downgrade and replay protection; guest image versioned independently |
 
@@ -377,7 +380,7 @@ Licenses, checked in the local clones: OpenBot is MIT. Linger is a modified Apac
 
 > **Confirmed: API keys only in v0.1.0**
 >
-> v0.1.0 connects Anthropic Claude, OpenAI, Google Gemini, DeepSeek, and any OpenAI-compatible or local endpoint by API key only. The usage UI shows only usage tracked through OrcinusBot and provider-reported API limits (rate-limit headers, balance, admin usage APIs). Every number is labelled provider-reported, computed or estimated. Subscription sign-in and partnerships stay after v0.1.0. We never scrape consumer web sessions or use unofficial endpoints.
+> v0.1.0 connects Anthropic Claude, OpenAI, Google Gemini, DeepSeek, and any OpenAI-compatible or local endpoint by API key only. The usage UI shows only usage tracked through Uggla and provider-reported API limits (rate-limit headers, balance, admin usage APIs). Every number is labelled provider-reported, computed or estimated. Subscription sign-in and partnerships stay after v0.1.0. We never scrape consumer web sessions or use unofficial endpoints.
 
 | Provider | v0.1.0 connection | Usage and limits shown | After v0.1.0 |
 | --- | --- | --- | --- |
@@ -447,7 +450,7 @@ Chirag added iOS and Android, and they are in v0.1.0 along with the rest of the 
 | Approvals inbox | Full inbox in the app. Actionable push (APNs and FCM): the notification shows the bot, a short action summary and no secrets. Approve or deny from the notification is allowed only after biometric or device-credential unlock, then a signed request from the device key. Destructive, spend and new-origin secret fills always open the app, never complete from the shade. |
 | Live view and take-control | Watch the bot's screen; take the control lease with touch-to-mouse mapping (tap = click, pinch = scroll, two-finger = right-click, on-screen keyboard for keys). One finger moving the pointer should not fight the page scroll. Prefer WebRTC on mobile; fall back to the existing WebSocket stream. Taking control is an audited, explicit action and pauses the agent, as on desktop. |
 | Routines and run history | List, enable or disable, and inspect runs. Creating a visual workflow stays on web and desktop; the phone can trigger or stop a routine. |
-| Usage panel | Same OrcinusBot-tracked usage and provider-reported API limits, labelled as on the web. |
+| Usage panel | Same Uggla-tracked usage and provider-reported API limits, labelled as on the web. |
 | Vault | Browse secret handles and approve fills. Secret values are never shown in a list, notification or screenshot-prone view. Revealing a value, if we offer it at all, requires biometric re-auth and a short on-screen reveal that is blocked from screen capture where the OS allows. |
 | Dictation | Default to the platform on-device recogniser (Apple Speech, Android SpeechRecognizer / on-device). whisper-rs is optional on high-memory devices: the binary and thermal cost is high, and App Store size matters. Transcripts land in the chat box and are never auto-sent. Cloud STT stays off by default. |
 | Offline and poor network | Cached session list and recent messages, a send queue, and a banner when offline. Approvals and vault reveals need a network. Live view is unavailable or degrades to a last screenshot. Queued approval decisions sync when the device is back, and are rejected if the approval expired. |
@@ -515,10 +518,10 @@ To meet applicable controls in [enterprise_sw_ai_security.md](enterprise_sw_ai_s
    * **In Transit & At Rest:** TLS 1.3 minimum (`rustls`) everywhere (mobile includes backup SPKI SHA-256 pins + enterprise TLS-inspection override); AES-256 at rest for RDS Postgres, S3, and backups; `sqlx` + `bundled-sqlcipher` (AES-256) with Argon2id (`m=65536, t=3, p=4`, `cipher_page_size=4096`, `kdf_iter=256000`) for self-host SQLite.
    * **Confidential Computing (TEEs):** Nitro Enclaves / Nvidia Confidential Computing are deferred to v0.2 Enterprise Dedicated; v0.1.0 documents plaintext control-plane memory processing as a known residual risk.
 4. **AI & Model-Specific Security:**
-   * **Reversible PII Tokenization & Structural Taint:** `orcinus-llm` / `orcinus-tools` replace PII/secrets with session-scoped placeholder tokens (`[PERSON_1]`, `[EMAIL_1]`) before non-local LLM egress and re-hydrate them at policy-approved tool execution. Prompt injection is contained via structural taint tracking + fail-closed approval gates; Edge/WAF enforces rate limits alongside budget caps. Model training/weight IP controls are N/A for v0.1.0.
+   * **Reversible PII Tokenization & Structural Taint:** `uggla-llm` / `uggla-tools` replace PII/secrets with session-scoped placeholder tokens (`[PERSON_1]`, `[EMAIL_1]`) before non-local LLM egress and re-hydrate them at policy-approved tool execution. Prompt injection is contained via structural taint tracking + fail-closed approval gates; Edge/WAF enforces rate limits alongside budget caps. Model training/weight IP controls are N/A for v0.1.0.
 5. **EU GDPR by Design:**
    * **Single EU Cell (`eu-central-1`) & ZDR Routing:** Hosted v0.1.0 runs in AWS `eu-central-1` (Frankfurt). `ProviderZdrMetadata` distinguishes `PlatformManagedZdr` from `ByoKeyUnverified` (custom/BYO API keys); EU orgs are fail-closed blocked from `ByoKeyUnverified` or non-EU endpoints unless an admin signs a waiver in `provider_zdr_policies`. APNs/FCM push payloads are opaque wake-ups (zero PII, zero secret names/origins).
-   * **Separated Org vs. Subject Crypto-Shredding & Async Compaction (Art. 17):** `orcinus-vault` manages per-org DEKs for shared org data (wiki, shared bot volumes) and per-subject DEKs for user-owned PII (messages, personal `pgvector` memories). Synchronous erasure destroys the subject's KMS DEK and audit-salting key and writes `key_id` to an out-of-band S3 Object Lock `shredded_key_tombstones` bucket; an async `orcinus-scheduler` reaper hard-deletes rows, purges/reindexes `pgvector` and FTS, and deletes S3 prefixes. DR PITR restores replay the S3 tombstones before opening traffic.
+   * **Separated Org vs. Subject Crypto-Shredding & Async Compaction (Art. 17):** `uggla-vault` manages per-org DEKs for shared org data (wiki, shared bot volumes) and per-subject DEKs for user-owned PII (messages, personal `pgvector` memories). Synchronous erasure destroys the subject's KMS DEK and audit-salting key and writes `key_id` to an out-of-band S3 Object Lock `shredded_key_tombstones` bucket; an async `uggla-scheduler` reaper hard-deletes rows, purges/reindexes `pgvector` and FTS, and deletes S3 prefixes. DR PITR restores replay the S3 tombstones before opening traffic.
    * **Retention TTLs:** Automated reaper purges ephemeral screenshots, live-view frames, and voice buffers on configurable TTLs (default 7 days).
 6. **Reliability, SIEM & Disaster Recovery:**
    * **Buffered Regional WORM SIEM & Continuous Testing:** PII-scrubbed OTel traces (with `sandboxd` telemetry scrubbed/rate-limited at `sbm`) and HMAC-SHA256 audit hashes flow through an AES-256-encrypted local write-ahead buffer to `eu-central-1` S3 Object Lock (failing closed on `vault` fills at 95% buffer). Continuous SAST (`clippy`, `semgrep`), API DAST, and adversarial prompt-injection/SSRF suites run on every PR, alongside the S5 external pentest.
@@ -590,7 +593,7 @@ Stage effort from the canvas bar chart (the relative bar value is the chart leng
 | Stage | Deliverables | Exit test | Effort |
 | --- | --- | --- | --- |
 | S0 Foundations + spikes | Workspace, CI on three OSes, migrations, auth. Spikes: Linux guest under gVisor, Virtualization.framework and WSL2; Tauri + axum; whisper-rs; sqlite-vec; rmcp; CDP snapshots; start OAuth registrations and signing certs | Desktop visible from a gVisor container; same image boots on macOS and Windows | 3 calendar weeks *(S0-a/b/c workspace, CI/release workflows, and `infra/terraform` implemented; remote CI/cloud apply pending)* |
-| S1 Core loop + Linux sandbox | Both databases (`orcinus-store`, `orcinus-store-pg`, `orcinus-store-sqlite`), `orcinus-core` policy/ZDR traits, `orcinus-sandbox`/`orcinus-guest` (`sandboxd`) outbound channel + egress proxy, container driver, provider trait with API keys, metering, streaming loop, chat, live view, take-control, accessibility refs, filtered CDP, terminal view, derived credentials, idle suspend | Bot opens a site and summarises it; run resumes after a worker kill; human takes control and hands back; local and hosted models both work | ~21 engineer-weeks (about 7 calendar weeks with 3 people) *(S1-a/b/c trust foundation crates, contract/security suites, and server/S1-exit skeletons implemented)* |
+| S1 Core loop + Linux sandbox | Both databases (`uggla-store`, `uggla-store-pg`, `uggla-store-sqlite`), `uggla-core` policy/ZDR traits, `uggla-sandbox`/`uggla-guest` (`sandboxd`) outbound channel + egress proxy, container driver, provider trait with API keys, metering, streaming loop, chat, live view, take-control, accessibility refs, filtered CDP, terminal view, derived credentials, idle suspend | Bot opens a site and summarises it; run resumes after a worker kill; human takes control and hands back; local and hosted models both work | ~21 engineer-weeks (about 7 calendar weeks with 3 people) *(S1-a/b/c trust foundation crates, contract/security suites, and server/S1-exit skeletons implemented)* |
 | S2 Tools, policy, vault, connectors, providers | Policy engine, approvals, MCP framework, first 7 connectors, search trait, egress modes, browser caps, hash-chained audit, budget caps, usage UI and fallback routing, vault v1 | Secret fill never reaches the model; Slack send asks; provider limit triggers fallback or ask | ~25 engineer-weeks (about 8–9 calendar weeks with 3 people) |
 | S3 Routines, memory, skills, receipts | Scheduler, memory, skills CRUD, taint, allowlists, signed receipts and verifier, cost forecast, Linux tarball, remaining search providers | Internal dogfood: daily routine, memory and skills on hosted Linux and a headless Linux install; a receipt verifies offline | ~16 engineer-weeks (about 5–6 calendar weeks with 3 people) |
 | S4 Desktop, installers, voice, hosted brain | Tauri app, macOS and Windows drivers, guest-image pipeline, signed .exe/.dmg/.deb/.tar.gz, updater, voice with global hotkeys, password-manager import, context redactor and local-model switch | Clean install on fresh Windows 11, macOS and Ubuntu reaches a working bot in under 15 minutes; update rolls back; offline dictation works | ~25 engineer-weeks (about 8–9 calendar weeks with 3, ~6–7 with 5+) |
@@ -671,13 +674,13 @@ Open questions that most change the v0.1.0 plan, most important first:
 
 ## Related repos checked
 
-No OrcinusBot repo found. The token (scoped to `chirag2793/infraorcinus`) can list your repos and none is named OrcinusBot. Nothing was written or changed.
+No Uggla repo found. The token (scoped to `chirag2793/infrauggla`) can list your repos and none is named Uggla. Nothing was written or changed.
 
-| Repo | What it is | Relation to OrcinusBot |
+| Repo | What it is | Relation to Uggla |
 | --- | --- | --- |
-| chirag2793/infraorcinus | Private. Top level has only a README titled "terranexis" | Sibling product shell; no code to reuse here |
-| chirag2793/infraorcinus-web | Private. Vite marketing and docs site for InfraOrcinus | Same approval-gate idea and Orcinus branding; a different product |
-| chirag2793/infraorcinus-sandbox | Public. Tiny Azure Terraform test repo | Unrelated to the bot sandbox |
+| chirag2793/infrauggla | Private. Top level has only a README titled "terranexis" | Sibling product shell; no code to reuse here |
+| chirag2793/infrauggla-web | Private. Vite marketing and docs site for InfraUggla | Same approval-gate idea and Uggla branding; a different product |
+| chirag2793/infrauggla-sandbox | Public. Tiny Azure Terraform test repo | Unrelated to the bot sandbox |
 
 ## Detailed Implementation Plan
 
@@ -691,16 +694,16 @@ All code, CI, IaC, and test files below are **`Create`** (greenfield repository)
 
 ### Phase S1: Core Traits, Encrypted Dual-Store & Sandbox Channel
 
-4. **`crates/orcinus-core/Cargo.toml`, `src/lib.rs`, `src/policy.rs`, `src/zdr.rs` (Create):** `EnterprisePolicyLock` and `ProviderZdrMetadata` (`PlatformManagedZdr | ByoKeyUnverified`).
-5. **`crates/orcinus-store/Cargo.toml`, `src/lib.rs`, `src/schema/001_privacy_audit.sql` (Create):** SQL DDL for `subject_keys`, `provider_zdr_policies`, `retention_policies`, and zero-PII HMAC-SHA256 `audit`/`receipts`.
-6. **`crates/orcinus-store-pg/Cargo.toml`, `src/lib.rs` & `crates/orcinus-store-sqlite/Cargo.toml`, `src/lib.rs` (Create):** `sqlx` TLS 1.3 (`rustls`) + Postgres RLS; `sqlx` + `bundled-sqlcipher` (AES-256) with Argon2id (`m=65536, t=3, p=4`, `cipher_page_size=4096`, `kdf_iter=256000`).
-7. **`crates/orcinus-sandbox/Cargo.toml`, `src/lib.rs` & `crates/orcinus-guest/Cargo.toml`, `src/lib.rs` & `bins/sandboxd-host/Cargo.toml`, `src/main.rs` (Create):** Outbound-only `vsock`/UDS channel, TLS 1.3 egress proxy, and `sbm`-boundary OTel scrubbing/rate-limiting.
+4. **`crates/uggla-core/Cargo.toml`, `src/lib.rs`, `src/policy.rs`, `src/zdr.rs` (Create):** `EnterprisePolicyLock` and `ProviderZdrMetadata` (`PlatformManagedZdr | ByoKeyUnverified`).
+5. **`crates/uggla-store/Cargo.toml`, `src/lib.rs`, `src/schema/001_privacy_audit.sql` (Create):** SQL DDL for `subject_keys`, `provider_zdr_policies`, `retention_policies`, and zero-PII HMAC-SHA256 `audit`/`receipts`.
+6. **`crates/uggla-store-pg/Cargo.toml`, `src/lib.rs` & `crates/uggla-store-sqlite/Cargo.toml`, `src/lib.rs` (Create):** `sqlx` TLS 1.3 (`rustls`) + Postgres RLS; `sqlx` + `bundled-sqlcipher` (AES-256) with Argon2id (`m=65536, t=3, p=4`, `cipher_page_size=4096`, `kdf_iter=256000`).
+7. **`crates/uggla-sandbox/Cargo.toml`, `src/lib.rs` & `crates/uggla-guest/Cargo.toml`, `src/lib.rs` & `bins/sandboxd-host/Cargo.toml`, `src/main.rs` (Create):** Outbound-only `vsock`/UDS channel, TLS 1.3 egress proxy, and `sbm`-boundary OTel scrubbing/rate-limiting.
 
 ### Phase S2: Vault DEKs, Reversible PII Tokenization, ZDR Policy & Erasure
 
-8. **`crates/orcinus-vault/Cargo.toml`, `src/lib.rs`, `src/dek.rs`, `src/erasure.rs` (Create):** Per-org and per-subject KMS DEKs (XChaCha20-Poly1305) and O(1) GDPR Art. 17 erasure writing to S3 Object Lock `shredded_key_tombstones`.
-9. **`crates/orcinus-llm/Cargo.toml`, `src/lib.rs`, `src/tokenizer.rs` & `crates/orcinus-tools/Cargo.toml`, `src/lib.rs` & `crates/orcinus-approvals/Cargo.toml`, `src/lib.rs` (Create):** Reversible session-scoped PII tokenization (`[PERSON_1]`, `[EMAIL_1]`) in `orcinus-llm`/`orcinus-tools` and fail-closed `ProviderZdrMetadata` checks in `orcinus-approvals`.
-10. **`crates/orcinus-scheduler/Cargo.toml`, `src/lib.rs`, `src/reaper.rs` (Create):** Async GDPR physical compaction (`pgvector`/FTS/S3 cleanup) and media TTL purging (default 7 days).
+8. **`crates/uggla-vault/Cargo.toml`, `src/lib.rs`, `src/dek.rs`, `src/erasure.rs` (Create):** Per-org and per-subject KMS DEKs (XChaCha20-Poly1305) and O(1) GDPR Art. 17 erasure writing to S3 Object Lock `shredded_key_tombstones`.
+9. **`crates/uggla-llm/Cargo.toml`, `src/lib.rs`, `src/tokenizer.rs` & `crates/uggla-tools/Cargo.toml`, `src/lib.rs` & `crates/uggla-approvals/Cargo.toml`, `src/lib.rs` (Create):** Reversible session-scoped PII tokenization (`[PERSON_1]`, `[EMAIL_1]`) in `uggla-llm`/`uggla-tools` and fail-closed `ProviderZdrMetadata` checks in `uggla-approvals`.
+10. **`crates/uggla-scheduler/Cargo.toml`, `src/lib.rs`, `src/reaper.rs` (Create):** Async GDPR physical compaction (`pgvector`/FTS/S3 cleanup) and media TTL purging (default 7 days).
 
 ### Phase S3–S8: Binaries, Buffered WORM SIEM, Clients & Verification
 
@@ -717,4 +720,4 @@ All code, CI, IaC, and test files below are **`Create`** (greenfield repository)
 
 ## License
 
-OrcinusBot is licensed under the [Apache License 2.0](LICENSE). See [NOTICE](NOTICE) and [CONTRIBUTING.md](CONTRIBUTING.md). The OrcinusBot name and logo are not covered by the licence.
+Uggla is licensed under the [Apache License 2.0](LICENSE). See [NOTICE](NOTICE) and [CONTRIBUTING.md](CONTRIBUTING.md). The Uggla name and logo are not covered by the licence.

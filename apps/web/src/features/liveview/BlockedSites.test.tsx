@@ -3,8 +3,8 @@ import userEvent from "@testing-library/user-event";
 import { afterEach, describe, expect, it, vi } from "vitest";
 import { createApiClient } from "../../api/client";
 import type { BotEgressRuleRecord, UiSession } from "../../api/types";
-import { OrcinusWsClient, type WebSocketLike } from "../../api/wsClient";
-import { OrcinusAppProvider } from "../../state/sessionStore";
+import { UgglaWsClient, type WebSocketLike } from "../../api/wsClient";
+import { UgglaAppProvider } from "../../state/sessionStore";
 import { BlockedSites } from "./BlockedSites";
 
 const SESSION: UiSession = {
@@ -40,19 +40,19 @@ function setup(initial: BotEgressRuleRecord[]) {
     rules = rules.filter((x) => x.suffix !== suffix);
     return Promise.resolve();
   });
-  const ws = new OrcinusWsClient({
+  const ws = new UgglaWsClient({
     url: "ws://x",
     webSocketFactory: () => ({ readyState: 0, send() {}, close() {} }) as unknown as WebSocketLike,
   });
   render(
-    <OrcinusAppProvider
+    <UgglaAppProvider
       apiClient={api}
       wsClient={ws}
       initialSession={SESSION}
       initialPolicyLock={null}
     >
       <BlockedSites botId="bot-1" />
-    </OrcinusAppProvider>,
+    </UgglaAppProvider>,
   );
   return { upsert, remove };
 }

@@ -9,7 +9,7 @@
 ## Part 1: Design Critique (`egm-design`)
 
 ### 1. [Blocker] Crypto-Shredding Granularity Contradiction & `pgvector` / Overlayfs Erasure Failure
-* **Affected Scope**: `design_draft.md` lines 57–59, 109–112, 136 (`orcinus-privacy`, `subject_keys`, `shredded_key_tombstones`, Postgres/`pgvector`, overlayfs snapshots).
+* **Affected Scope**: `design_draft.md` lines 57–59, 109–112, 136 (`uggla-privacy`, `subject_keys`, `shredded_key_tombstones`, Postgres/`pgvector`, overlayfs snapshots).
 * **Finding & Recommendation**:
   1. **Per-subject vs. Per-org conflation**: Line 111 states all mutable PII, chat messages, `pgvector` embeddings, wiki revisions, and overlayfs snapshot metadata are encrypted with a "per-subject / per-org Data Encryption Key (DEK)". Destroying a *per-org* DEK on a single user's GDPR Art. 17 erasure request destroys the entire organization's data. Conversely, if DEKs are *per-subject*, the spec does not explain how shared multi-user resources (org chat sessions, shared wiki revisions, shared bot snapshots) are encrypted or selectively erased without breaking access for remaining org members.
   2. **`pgvector` & FTS incompatibility**: Vector similarity search (`pgvector` HNSW/IVFFlat) and full-text search (`tsvector` / FTS5) cannot run over ciphertext. If embeddings or indexed tokens are stored unencrypted in index structures for search, crypto-shredding the row's DEK does not erase the semantic vector representation (which can leak PII), and `VACUUM` does not guarantee immediate removal from WAL or index pages.
@@ -27,7 +27,7 @@
 ### 3. [Major] Unverifiable "ZDR Verified" Guarantee for BYO-API-Key & OpenAI-Compatible Endpoints
 * **Affected Scope**: `design_draft.md` lines 36, 91, 113, 136 (`zdr`, `ProviderRegistry`, `provider_zdr_policies`).
 * **Finding & Recommendation**: v0.1.0 connects to LLM providers exclusively via user-supplied API keys and supports arbitrary OpenAI-compatible base URLs. An API key or endpoint URL does not programmatically prove that Zero Data Retention (ZDR) is enabled on the provider's account (OpenAI/Anthropic ZDR is an account-level contractual setting, not an API-discoverable flag). Claiming "ZDR Verified" routing in `ProviderRegistry` is a faulty assumption unless restricted to platform-managed provider accounts or backed by verified enterprise org IDs.
-* **Recommendation**: Distinguish platform-managed ZDR endpoints (where OrcinusBot holds the DPA/ZDR contract) from customer-supplied BYO keys, and treat BYO-key / custom OpenAI-compatible URLs as "unverified ZDR" requiring an explicit admin attestation/waiver before EU routing.
+* **Recommendation**: Distinguish platform-managed ZDR endpoints (where Uggla holds the DPA/ZDR contract) from customer-supplied BYO keys, and treat BYO-key / custom OpenAI-compatible URLs as "unverified ZDR" requiring an explicit admin attestation/waiver before EU routing.
 
 ### 4. [Major] Contradictory Open Questions vs. Committed Architecture & NFRs
 * **Affected Scope**: `design_draft.md` lines 42, 44 vs. lines 113, 131, 136, 173.
@@ -53,7 +53,7 @@
 * **Recommendation**: Require region-pinned WORM SIEM sinks (`eu-central` vs. `us-east`), scrub/rate-limit `sandboxd` telemetry at the host `sbm` boundary without trusting guest-supplied attributes, and define OTel sampling/cardinality caps.
 
 ### 8. [Major] Pre-Egress PII/Injection Classifiers: Unspecified Latency, Functional Breakage, and Compute Placement
-* **Affected Scope**: `design_draft.md` lines 78, 90, 119 (`orcinus-guardrails`, `agent` runtime).
+* **Affected Scope**: `design_draft.md` lines 78, 90, 119 (`uggla-guardrails`, `agent` runtime).
 * **Finding & Recommendation**: Blindly redacting PII before the LLM sees a prompt breaks legitimate user workflows unless a reversible pseudonymization/re-hydration token map is maintained. Additionally, no latency budget, classifier mechanism (regex/NER vs. ONNX/LLM), or control-plane compute sizing is specified.
 * **Recommendation**: Specify reversible PII token substitution for user-authorized entities vs. hard redaction for untrusted data, and define p95 latency and compute budgets.
 
@@ -69,7 +69,7 @@
 
 ### 11. [Nit] `enterprise_sw_ai_security.md` Checklist Coverage Gaps (Model Weights & Training Data)
 * **Affected Scope**: `design_draft.md` lines 13, 116–121 vs. `enterprise_sw_ai_security.md` lines 35–36.
-* **Finding & Recommendation**: Clarify that OrcinusBot does not train foundation models (marking Training Data Sanitization N/A, aside from pinned-hash verification of downloaded OSS STT/classifier weights).
+* **Finding & Recommendation**: Clarify that Uggla does not train foundation models (marking Training Data Sanitization N/A, aside from pinned-hash verification of downloaded OSS STT/classifier weights).
 
 ---
 

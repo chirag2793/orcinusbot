@@ -43,7 +43,7 @@ import { ConversationList } from "../features/chat/ConversationList";
 import { useWorkspace, WorkspaceProvider } from "../features/chat/workspace";
 import { SettingsView } from "../features/settings/SettingsView";
 import { formatExplicitTimestamp } from "../i18n";
-import { useOrcinusApp } from "../state/sessionStore";
+import { useUgglaApp } from "../state/sessionStore";
 import { useAdvancedMode } from "../state/interfaceMode";
 
 const LazyBotsAndChatView = React.lazy(() =>
@@ -176,7 +176,7 @@ function RouteLoadingFallback(): React.ReactElement {
 }
 
 function HomeRouteView(): React.ReactElement {
-  const { session, loginEnabled } = useOrcinusApp();
+  const { session, loginEnabled } = useUgglaApp();
   if (!loginEnabled || session?.authenticated) {
     return <LazyBotsAndChatView />;
   }
@@ -184,12 +184,12 @@ function HomeRouteView(): React.ReactElement {
 }
 
 function AuthRouteView(): React.ReactElement {
-  const { loginEnabled } = useOrcinusApp();
+  const { loginEnabled } = useUgglaApp();
   return loginEnabled ? <AuthView /> : <LazyBotsAndChatView />;
 }
 
 function ProtectedRoute({ children }: { readonly children: React.ReactNode }): React.ReactElement {
-  const { session, loginEnabled } = useOrcinusApp();
+  const { session, loginEnabled } = useUgglaApp();
   if (loginEnabled && !session?.authenticated) {
     return <AuthView />;
   }
@@ -215,13 +215,13 @@ export function AppShell({ children }: AppShellProps = {}): React.ReactElement {
     notifications,
     dismissNotification,
     hasRole,
-  } = useOrcinusApp();
+  } = useUgglaApp();
 
   const [mobileMenuOpen, setMobileMenuOpen] = React.useState(false);
   // The side panel can be folded away on a wide screen; the choice is remembered.
   const [navCollapsed, setNavCollapsed] = React.useState(() => {
     try {
-      return globalThis.localStorage.getItem("orcinus.nav-collapsed") === "1";
+      return globalThis.localStorage.getItem("uggla.nav-collapsed") === "1";
     } catch {
       return false;
     }
@@ -229,7 +229,7 @@ export function AppShell({ children }: AppShellProps = {}): React.ReactElement {
   const toggleNavCollapsed = (): void => {
     setNavCollapsed((prev) => {
       try {
-        globalThis.localStorage.setItem("orcinus.nav-collapsed", prev ? "0" : "1");
+        globalThis.localStorage.setItem("uggla.nav-collapsed", prev ? "0" : "1");
       } catch {
         // Not remembered; it still works for this visit.
       }
@@ -392,7 +392,7 @@ export function AppShell({ children }: AppShellProps = {}): React.ReactElement {
               <div className="app-nav__brand">
                 <Link to="/" className="app-nav__logo" onClick={closeMenu}>
                   <BrandMark />
-                  <span>OrcinusBot</span>
+                  <span>Uggla</span>
                 </Link>
 
                 <button
@@ -654,7 +654,7 @@ export function AppShell({ children }: AppShellProps = {}): React.ReactElement {
 
 /** Until the starting password is replaced, nothing else in the app is reachable. */
 function PasswordGate({ children }: { readonly children: React.ReactNode }): React.ReactElement {
-  const { session } = useOrcinusApp();
+  const { session } = useUgglaApp();
   if (session?.authenticated && session.password_change_required === true) {
     return <ChangePasswordView />;
   }

@@ -11,13 +11,20 @@ import type { ApprovalView, UiSession } from "../api/types";
 import { normalizeOrigin } from "../features/approvals/decision";
 
 const css = readFileSync(resolve(process.cwd(), "src/tokens/tokens.css"), "utf8");
+// The polish layer loads after tokens.css and overrides most colours, so the contrast check
+// reads both, in that order, to test what people actually see.
+const layers = [css, readFileSync(resolve(process.cwd(), "src/tokens/polish.css"), "utf8")];
 
 function themeTokens(theme: "light" | "dark" | "high-contrast"): Map<string, string> {
   const tokens = new Map<string, string>();
   const read = (name: string): void => {
-    const block = new RegExp(`\\[data-theme="${name}"\\]\\s*\\{([^}]*)\\}`).exec(css)?.[1] ?? "";
-    for (const match of block.matchAll(/(--[\w-]+):\s*(#[0-9a-fA-F]{6})\s*;/g)) {
-      tokens.set(match[1] ?? "", match[2] ?? "");
+    const pattern = new RegExp(`\\[data-theme="${name}"\\]\\s*\\{([^}]*)\\}`, "g");
+    for (const layer of layers) {
+      for (const block of layer.matchAll(pattern)) {
+        for (const match of (block[1] ?? "").matchAll(/(--[\w-]+):\s*(#[0-9a-fA-F]{6})\s*;/g)) {
+          tokens.set(match[1] ?? "", match[2] ?? "");
+        }
+      }
     }
   };
   read("light");
@@ -53,7 +60,7 @@ const PAIRS: ReadonlyArray<readonly [string, string]> = [
   ),
 ];
 
-describe("orca and ocean tokens (FR-011)", () => {
+describe("Uggla palette tokens (FR-011)", () => {
   it.each(["light", "dark", "high-contrast"] as const)("meets 4.5:1 in %s", (theme) => {
     const tokens = themeTokens(theme);
     const failures = PAIRS.flatMap(([fg, bg]) => {

@@ -20,4 +20,4 @@ CREATE POLICY tenant_isolation ON pages
   USING (org_id = nullif(current_setting('app.org_id', true), '')::uuid)
   WITH CHECK (org_id = nullif(current_setting('app.org_id', true), '')::uuid);
 
-GRANT SELECT, INSERT, UPDATE, DELETE ON pages TO orcinus_app;
+GRANT SELECT, INSERT, UPDATE, DELETE ON pages TO uggla_app;

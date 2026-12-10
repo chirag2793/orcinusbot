@@ -6,15 +6,15 @@ mod scheduler_006;
 mod web_ui;
 
 use chrono::{Duration, Utc};
-use orcinus_agent::{IdleAction, LayeredIdleController};
-use orcinus_approvals::policy::{InitiatorKind, PolicyEffect, PolicyInput, RiskClass, evaluate};
-use orcinus_core::{OrgId, SubjectId};
-use orcinus_llm::{Delta, DeltaNormalizer, FinishReason};
-use orcinus_sandbox::cdp::{AxNode, AxSnapshot, ElementRef, validate_element_ref};
-use orcinus_store::PolicyRuleRecord;
-use orcinus_tools::tokenize::SessionTokenMap;
-use orcinus_vault::origin::{normalize_origin, origin_matches};
 use proptest::prelude::*;
+use uggla_agent::{IdleAction, LayeredIdleController};
+use uggla_approvals::policy::{InitiatorKind, PolicyEffect, PolicyInput, RiskClass, evaluate};
+use uggla_core::{OrgId, SubjectId};
+use uggla_llm::{Delta, DeltaNormalizer, FinishReason};
+use uggla_sandbox::cdp::{AxNode, AxSnapshot, ElementRef, validate_element_ref};
+use uggla_store::PolicyRuleRecord;
+use uggla_tools::tokenize::SessionTokenMap;
+use uggla_vault::origin::{normalize_origin, origin_matches};
 use uuid::Uuid;
 
 fn idle_rank(action: IdleAction) -> u8 {

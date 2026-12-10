@@ -3,7 +3,7 @@ import { useIntl } from "react-intl";
 import type { BotRecord, ModelsView, SessionRecord } from "../../api/types";
 import type { BotLook } from "../../avatars/botLook";
 import { formatExplicitTimestamp } from "../../i18n";
-import { useOrcinusApp } from "../../state/sessionStore";
+import { useUgglaApp } from "../../state/sessionStore";
 import { BotDialogs } from "./BotDialogs";
 
 /** What the provider reported when the page loaded; empty when it could not list models. */
@@ -39,6 +39,8 @@ export interface Workspace {
   readonly setError: (message: string | null) => void;
   readonly selectBot: (botId: string) => void;
   readonly selectSession: (session: SessionRecord) => void;
+  /** Shows a conversation the server just made (a branch or a hand-over) and opens it. */
+  readonly adoptSession: (session: SessionRecord) => void;
   /** Leaves the open conversation, so the next message starts a new one. */
   readonly startNewChat: () => void;
   readonly createSession: (title?: string) => Promise<SessionRecord | null>;
@@ -73,7 +75,7 @@ export function WorkspaceProvider({
   initialSessionId,
 }: WorkspaceProviderProps): React.ReactElement {
   const intl = useIntl();
-  const { api, session, timeZone } = useOrcinusApp();
+  const { api, session, timeZone } = useUgglaApp();
   const signedIn = Boolean(session?.authenticated);
 
   const [bots, setBots] = React.useState<readonly BotRecord[]>([]);
@@ -215,6 +217,11 @@ export function WorkspaceProvider({
       setSessionId(sessions.find((s) => s.bot_id === id)?.id ?? null);
     },
     selectSession: (next) => {
+      setBotId(next.bot_id);
+      setSessionId(next.id);
+    },
+    adoptSession: (next) => {
+      setSessions((prev) => [next, ...prev.filter((s) => s.id !== next.id)]);
       setBotId(next.bot_id);
       setSessionId(next.id);
     },

@@ -1,0 +1,32 @@
+[package]
+name = "uggla-mcp-first"
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+license.workspace = true
+
+[lints]
+workspace = true
+
+[dependencies]
+async-trait.workspace = true
+chrono.workspace = true
+jsonschema.workspace = true
+uggla-approvals.workspace = true
+uggla-core.workspace = true
+uggla-llm.workspace = true
+uggla-mcp.workspace = true
+uggla-store.workspace = true
+uggla-vault.workspace = true
+reqwest.workspace = true
+serde_json.workspace = true
+url.workspace = true
+uuid.workspace = true
+zeroize.workspace = true
+
+[dev-dependencies]
+axum.workspace = true
+uggla-store-sqlite.workspace = true
+rmcp.workspace = true
+tempfile.workspace = true
+tokio = { workspace = true, features = ["macros", "rt-multi-thread", "net"] }

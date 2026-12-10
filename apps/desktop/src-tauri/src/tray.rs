@@ -26,11 +26,11 @@ impl TrayController {
     #[must_use]
     pub const fn tooltip(&self) -> &'static str {
         match self.status {
-            TrayStatus::Idle => "Orcinus: Idle",
-            TrayStatus::Running => "Orcinus: Local server running",
-            TrayStatus::Listening => "Orcinus: Dictation active",
-            TrayStatus::PausedByPolicy => "Orcinus: Restricted by Enterprise Policy Lock",
-            TrayStatus::UpdatePending => "Orcinus: Verified update ready to restart",
+            TrayStatus::Idle => "Uggla: Idle",
+            TrayStatus::Running => "Uggla: Local server running",
+            TrayStatus::Listening => "Uggla: Dictation active",
+            TrayStatus::PausedByPolicy => "Uggla: Restricted by Enterprise Policy Lock",
+            TrayStatus::UpdatePending => "Uggla: Verified update ready to restart",
         }
     }
 }

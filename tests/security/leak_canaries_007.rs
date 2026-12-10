@@ -3,20 +3,20 @@ use std::fmt;
 use std::fs;
 use std::sync::{Arc, Mutex};
 
-use orcinus_core::policy::EnterprisePolicyLock;
-use orcinus_core::{OrgId, OrgResidency};
-use orcinus_desktop::ipc::{IpcAuthGuard, IpcRequest};
-use orcinus_redactor::classes::SensitiveClass;
-use orcinus_redactor::redact::PrivacyRedactor;
-use orcinus_store::{ImportSource, Store};
-use orcinus_store_sqlite::{SqliteKeySource, SqliteStore, SqliteStoreConfig};
-use orcinus_stt::capture::PcmCaptureBuffer;
-use orcinus_stt::engine::DictationController;
-use orcinus_stt::engine::DictationMode;
 use tempfile::tempdir;
 use tracing::Subscriber;
 use tracing_subscriber::Layer;
 use tracing_subscriber::layer::{Context, SubscriberExt};
+use uggla_core::policy::EnterprisePolicyLock;
+use uggla_core::{OrgId, OrgResidency};
+use uggla_desktop::ipc::{IpcAuthGuard, IpcRequest};
+use uggla_redactor::classes::SensitiveClass;
+use uggla_redactor::redact::PrivacyRedactor;
+use uggla_store::{ImportSource, Store};
+use uggla_store_sqlite::{SqliteKeySource, SqliteStore, SqliteStoreConfig};
+use uggla_stt::capture::PcmCaptureBuffer;
+use uggla_stt::engine::DictationController;
+use uggla_stt::engine::DictationMode;
 use zeroize::Zeroizing;
 
 #[derive(Clone, Default)]
@@ -101,11 +101,11 @@ async fn leak_canaries_007_secrets_pii_audio_and_tokens_absent_from_logs_db_and_
     let scope = store.scope(org).await.unwrap();
     scope
         .desktop()
-        .record_import_session(orcinus_store::ImportSessionRecord {
+        .record_import_session(uggla_store::ImportSessionRecord {
             id: uuid::Uuid::new_v4(),
             org_id: org,
             source: ImportSource::OnePassword,
-            mode: orcinus_store::ImportMode::Reference,
+            mode: uggla_store::ImportMode::Reference,
             item_count: 1,
             created_at: chrono::Utc::now(),
         })

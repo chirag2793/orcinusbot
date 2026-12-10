@@ -3,8 +3,8 @@ import userEvent from "@testing-library/user-event";
 import { describe, expect, it, vi } from "vitest";
 import { createApiClient, type FetchLike } from "../../api/client";
 import type { UiSession } from "../../api/types";
-import { OrcinusWsClient, type WebSocketFactory, type WebSocketLike } from "../../api/wsClient";
-import { OrcinusAppProvider } from "../../state/sessionStore";
+import { UgglaWsClient, type WebSocketFactory, type WebSocketLike } from "../../api/wsClient";
+import { UgglaAppProvider } from "../../state/sessionStore";
 import { ComputerCard } from "./ComputerCard";
 import { terminalSpans, terminalText } from "./terminalText";
 
@@ -21,7 +21,7 @@ const SESSION: UiSession = {
   expires_at: null,
 };
 
-function ws(): OrcinusWsClient {
+function ws(): UgglaWsClient {
   const socket: WebSocketLike = {
     readyState: 3,
     send: vi.fn(),
@@ -32,7 +32,7 @@ function ws(): OrcinusWsClient {
     onmessage: null,
   };
   const factory: WebSocketFactory = () => socket;
-  return new OrcinusWsClient({ url: "ws://localhost/ws", webSocketFactory: factory });
+  return new UgglaWsClient({ url: "ws://localhost/ws", webSocketFactory: factory });
 }
 
 describe("terminalText", () => {
@@ -80,13 +80,13 @@ describe("ComputerCard", () => {
       return Promise.resolve(new Response("{}", { status: 404 }));
     });
     render(
-      <OrcinusAppProvider
+      <UgglaAppProvider
         apiClient={createApiClient({ fetchImpl: fetchMock })}
         wsClient={ws()}
         initialSession={SESSION}
       >
         <ComputerCard botId="b1" botName="shobhna" />
-      </OrcinusAppProvider>,
+      </UgglaAppProvider>,
     );
 
     expect(await screen.findByText("Asleep")).toBeInTheDocument();
@@ -108,13 +108,13 @@ describe("ComputerCard", () => {
       ),
     );
     const { container } = render(
-      <OrcinusAppProvider
+      <UgglaAppProvider
         apiClient={createApiClient({ fetchImpl: fetchMock })}
         wsClient={ws()}
         initialSession={SESSION}
       >
         <ComputerCard botId="b1" botName="shobhna" />
-      </OrcinusAppProvider>,
+      </UgglaAppProvider>,
     );
     await waitFor(() => {
       expect(fetchMock).toHaveBeenCalled();

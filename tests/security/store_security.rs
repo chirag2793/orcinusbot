@@ -2,15 +2,6 @@ use std::fs;
 use std::sync::Arc;
 
 use chrono::Utc;
-use orcinus_core::{ActorId, OrgId, OrgResidency, SubjectId, ZdrStatus};
-use orcinus_store::{
-    BotRecord, BotState, BudgetRecord, DekEnvelopeRecord, ErasureRequestRecord,
-    MediaArtifactRecord, NewAudit, NewSecretRecord, PolicyRuleRecord, ProviderZdrPolicyRecord,
-    RetentionPolicyRecord, RunRecord, RunState, SandboxRecord, SecretGrantRecord, SessionRecord,
-    Store, StoreError, SubjectKeyRecord, TokenMapRecord, audit,
-};
-use orcinus_store_pg::{PgStore, PgStoreConfig};
-use orcinus_store_sqlite::{SqliteKeySource, SqliteStore, SqliteStoreConfig};
 use rustls::pki_types::{CertificateDer, PrivateKeyDer};
 use secrecy::SecretString;
 use sqlx::Row;
@@ -18,16 +9,25 @@ use tempfile::tempdir;
 use tokio::io::{AsyncReadExt, AsyncWriteExt};
 use tokio::net::TcpListener;
 use tokio_rustls::TlsAcceptor;
+use uggla_core::{ActorId, OrgId, OrgResidency, SubjectId, ZdrStatus};
+use uggla_store::{
+    BotRecord, BotState, BudgetRecord, DekEnvelopeRecord, ErasureRequestRecord,
+    MediaArtifactRecord, NewAudit, NewSecretRecord, PolicyRuleRecord, ProviderZdrPolicyRecord,
+    RetentionPolicyRecord, RunRecord, RunState, SandboxRecord, SecretGrantRecord, SessionRecord,
+    Store, StoreError, SubjectKeyRecord, TokenMapRecord, audit,
+};
+use uggla_store_pg::{PgStore, PgStoreConfig};
+use uggla_store_sqlite::{SqliteKeySource, SqliteStore, SqliteStoreConfig};
 use zeroize::Zeroizing;
 
-use orcinus_tests::PgTestHarness;
+use uggla_tests::PgTestHarness;
 
 #[tokio::test]
 async fn sqlite_wrong_key_rejected_and_raw_file_has_no_plaintext_marker() {
     let dir = tempdir().unwrap();
     let db_path = dir.path().join("vault.db");
     let salt_path = dir.path().join("vault.salt");
-    let marker = "ORCINUS_PLAINTEXT_MARKER_8842_DO_NOT_LEAK";
+    let marker = "UGGLA_PLAINTEXT_MARKER_8842_DO_NOT_LEAK";
 
     {
         let store = SqliteStore::open(SqliteStoreConfig {
@@ -237,9 +237,9 @@ async fn postgres_rls_force_no_bypassrls_and_two_tenant_isolation() {
         .await
         .unwrap();
 
-    // 1. Verify orcinus_app has NOBYPASSRLS and NOSUPERUSER.
+    // 1. Verify uggla_app has NOBYPASSRLS and NOSUPERUSER.
     let role_row =
-        sqlx::query("SELECT rolsuper, rolbypassrls FROM pg_roles WHERE rolname = 'orcinus_app'")
+        sqlx::query("SELECT rolsuper, rolbypassrls FROM pg_roles WHERE rolname = 'uggla_app'")
             .fetch_one(&harness.admin_pool)
             .await
             .unwrap();
@@ -272,7 +272,7 @@ async fn postgres_rls_force_no_bypassrls_and_two_tenant_isolation() {
         );
     }
 
-    // 3. Raw connection as orcinus_app WITHOUT app.org_id returns 0 rows on every table and rejects INSERT.
+    // 3. Raw connection as uggla_app WITHOUT app.org_id returns 0 rows on every table and rejects INSERT.
     let raw_app = harness.connect_raw_app_pool().await;
     for table in [
         "organizations",
@@ -368,7 +368,7 @@ async fn postgres_refuses_tls_older_than_1_3() {
         }
     });
 
-    let url = format!("postgres://orcinus_app:pw@localhost:{port}/orcinus");
+    let url = format!("postgres://uggla_app:pw@localhost:{port}/uggla");
     let res = PgStore::connect(PgStoreConfig {
         app_url: url,
         provisioning_url: None,
@@ -393,16 +393,16 @@ async fn postgres_rls_enforces_isolation_and_unset_org_denial_on_002_tables() {
     let org_a = OrgId::new();
     let org_b = OrgId::new();
     store
-        .ensure_org(org_a, orcinus_core::OrgResidency::Eu)
+        .ensure_org(org_a, uggla_core::OrgResidency::Eu)
         .await
         .unwrap();
     store
-        .ensure_org(org_b, orcinus_core::OrgResidency::Eu)
+        .ensure_org(org_b, uggla_core::OrgResidency::Eu)
         .await
         .unwrap();
 
     // Seed tenant B data across all 002 tables via contract helper
-    orcinus_store::contract::run_all_002(store, org_b, org_a).await;
+    uggla_store::contract::run_all_002(store, org_b, org_a).await;
 
     let tables_002 = [
         "bots",
@@ -416,7 +416,7 @@ async fn postgres_rls_enforces_isolation_and_unset_org_denial_on_002_tables() {
         "control_leases",
     ];
 
-    // 1. Query with unset app.org_id as orcinus_app -> fail closed (0 rows visible or error)
+    // 1. Query with unset app.org_id as uggla_app -> fail closed (0 rows visible or error)
     for table in tables_002 {
         let rows_res = sqlx::query(&format!("SELECT org_id FROM {table}"))
             .fetch_all(store.app_pool())
@@ -449,7 +449,7 @@ async fn postgres_rls_enforces_isolation_and_unset_org_denial_on_002_tables() {
 async fn provider_connection_api_key_canary_never_leaks_in_db_debug_or_logs() {
     let dir = tempdir().unwrap();
     let db_path = dir.path().join("canary_r7.db");
-    let canary_api_key = "sk-orcinus-r7-canary-key-DO-NOT-LEAK-7719";
+    let canary_api_key = "sk-uggla-r7-canary-key-DO-NOT-LEAK-7719";
 
     let rec_id = uuid::Uuid::new_v4();
     {
@@ -551,7 +551,7 @@ async fn postgres_rls_isolates_all_003_tables_and_secrets_ciphertext_never_expos
             .await
             .unwrap();
         let sbx = SandboxRecord {
-            id: orcinus_core::SandboxId::new(),
+            id: uggla_core::SandboxId::new(),
             org_id: org,
             bot_id,
             driver: "container".into(),
@@ -659,7 +659,7 @@ async fn postgres_rls_isolates_all_003_tables_and_secrets_ciphertext_never_expos
             .await
             .unwrap();
         sc.approvals()
-            .create(orcinus_store::ApprovalRecord {
+            .create(uggla_store::ApprovalRecord {
                 id: uuid::Uuid::new_v4(),
                 org_id: org,
                 run_id,

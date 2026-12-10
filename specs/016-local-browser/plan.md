@@ -4,9 +4,9 @@ The guest's browser runtime (013) already drives Chromium over DevTools and keep
 snapshot-version checks. The local browser reuses it on the host with different launch flags: a
 visible window, a dedicated profile, no proxy.
 
-- `orcinus-guest` `browser::launch`: `build_local_chromium_args` (no proxy, loopback DevTools, process sandbox on).
-- `orcinus-agent` `local_browser`: grants with an expiry, the navigation guard (`check_navigation`), and the tool dispatch.
-- `orcinus-agent` `sandbox`: browser tools go to the local browser while the grant is active.
+- `uggla-guest` `browser::launch`: `build_local_chromium_args` (no proxy, loopback DevTools, process sandbox on).
+- `uggla-agent` `local_browser`: grants with an expiry, the navigation guard (`check_navigation`), and the tool dispatch.
+- `uggla-agent` `sandbox`: browser tools go to the local browser while the grant is active.
 - API: `GET`, `POST`, `DELETE /v1/bots/{id}/local-browser`.
 - Web: a "Local browser" control beside the computer, with the consent text and a stop button.
 

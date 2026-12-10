@@ -34,7 +34,7 @@ check_feature() {
     fi
 
     local candidate="$ROOT_DIR/$ref"
-    if [[ "$ref" == orcinus-* ]]; then
+    if [[ "$ref" == uggla-* ]]; then
       candidate="$ROOT_DIR/crates/$ref"
     fi
 

@@ -3,8 +3,8 @@ import userEvent from "@testing-library/user-event";
 import { describe, expect, it, vi } from "vitest";
 import { createApiClient, type FetchLike } from "../../api/client";
 import type { ModelSettingsView, UiSession } from "../../api/types";
-import { OrcinusWsClient, type WebSocketFactory, type WebSocketLike } from "../../api/wsClient";
-import { OrcinusAppProvider } from "../../state/sessionStore";
+import { UgglaWsClient, type WebSocketFactory, type WebSocketLike } from "../../api/wsClient";
+import { UgglaAppProvider } from "../../state/sessionStore";
 import { ModelKeyCard } from "./ModelKeyCard";
 import { ModelKeyNudge } from "./ModelKeyNudge";
 
@@ -27,10 +27,10 @@ const NONE: ModelSettingsView = {
   base_url: null,
   has_key: false,
   key_hint: null,
-  providers: ["anthropic", "openai", "gemini", "deepseek", "openai-compat"],
+  providers: ["anthropic", "openai", "gemini", "deepseek", "nvidia", "openai-compat"],
 };
 
-function ws(): OrcinusWsClient {
+function ws(): UgglaWsClient {
   const socket: WebSocketLike = {
     readyState: 3,
     send: vi.fn(),
@@ -41,7 +41,7 @@ function ws(): OrcinusWsClient {
     onmessage: null,
   };
   const factory: WebSocketFactory = () => socket;
-  return new OrcinusWsClient({ url: "ws://localhost/ws", webSocketFactory: factory });
+  return new UgglaWsClient({ url: "ws://localhost/ws", webSocketFactory: factory });
 }
 
 function json(body: unknown, status = 200): Response {
@@ -59,13 +59,13 @@ function urlOf(input: RequestInfo | URL): string {
 
 function app(fetchImpl: FetchLike, child: React.ReactElement): React.ReactElement {
   return (
-    <OrcinusAppProvider
+    <UgglaAppProvider
       apiClient={createApiClient({ fetchImpl })}
       wsClient={ws()}
       initialSession={SESSION}
     >
       {child}
-    </OrcinusAppProvider>
+    </UgglaAppProvider>
   );
 }
 
@@ -127,6 +127,36 @@ describe("model key settings", () => {
     await user.type(await screen.findByLabelText("API key"), "wrong");
     await user.click(screen.getByRole("button", { name: /save and check/i }));
     expect(await screen.findByText("401 invalid x-api-key")).toBeInTheDocument();
+  });
+
+  it("offers NVIDIA with its key page and no server address to fill in", async () => {
+    const user = userEvent.setup();
+    const sent: unknown[] = [];
+    const nvidia: ModelSettingsView = {
+      ...NONE,
+      source: "saved",
+      provider: "nvidia",
+      has_key: true,
+      key_hint: "…abcd",
+    };
+    const fetchMock = vi.fn<FetchLike>((input, init) => {
+      if (urlOf(input).endsWith("/v1/settings/model")) {
+        if (init?.method === "PUT") {
+          sent.push(JSON.parse(init.body as string));
+          return Promise.resolve(json({ settings: nvidia, verified: true, detail: null }));
+        }
+        return Promise.resolve(json(nvidia));
+      }
+      return Promise.resolve(json({}, 404));
+    });
+    render(app(fetchMock, <ModelKeyCard />));
+
+    expect(await screen.findByText("Get one at build.nvidia.com.")).toBeInTheDocument();
+    expect(screen.queryByLabelText("Server address")).not.toBeInTheDocument();
+    await user.type(screen.getByLabelText("API key"), "nvapi-secret-abcd");
+    await user.click(screen.getByRole("button", { name: /save and check/i }));
+    expect(await screen.findByText(/Saved\. Your bots use it/)).toBeInTheDocument();
+    expect(sent).toEqual([{ provider: "nvidia", api_key: "nvapi-secret-abcd", base_url: null }]);
   });
 
   it("hides itself on a server that takes its model from the environment", async () => {

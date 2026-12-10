@@ -1,132 +1,66 @@
-/* OrcinusBot Avatar mood styles. Import once: import "./Avatar.css";
-   Moods style the wrapper only. The sprite is a <use>, so we cannot move
-   pupils or draw true eyelids — those are stubbed as noted below. */
+/* Uggla avatar moods. Import once: import "./Avatar.css";
+ *
+ * Eye and pupil motion lives INSIDE the sprite (blink, glance, scan). This file only sets
+ * custom properties that the sprite reads (they inherit through <use>), plus a few
+ * wrapper effects (bob, badge dot). Idle blink = real eyelid-style scaleY of the eyes. */
 
-.orc-avatar {
+.ug-avatar {
   position: relative;
   display: inline-flex;
   flex-shrink: 0;
   line-height: 0;
   vertical-align: middle;
 }
+.ug-avatar > svg { display: block; overflow: visible; }
 
-.orc-avatar svg {
-  display: block;
-  overflow: visible;
+/* idle: eyes blink (single blink, then a double blink, 9 s loop). Nothing to set. */
+
+/* thinking: eyes narrow slightly, pupils drift up and sideways. */
+.ug-avatar[data-mood="thinking"] > svg {
+  --ug-look: ug-glance;
+  --ug-look-dur: 3.6s;
+  --ug-ey: 0.9;
 }
 
-/* idle — stub: a short scale-Y “blink” of the whole glyph every few seconds,
-   not per-eye lids (those live inside the sprite). */
-.orc-avatar[data-mood="idle"] svg,
-.orc-avatar--idle svg {
-  transform-origin: 50% 58%;
-  animation: orc-idle-blink 4.8s ease-in-out infinite;
+/* working: pupils scan side to side quickly, a small bob. Blinks keep running. */
+.ug-avatar[data-mood="working"] > svg {
+  --ug-look: ug-scan;
+  --ug-look-dur: 0.9s;
+  animation: ug-bob 1.1s ease-in-out infinite;
 }
+@keyframes ug-bob { 0%, 100% { transform: translateY(0); } 50% { transform: translateY(-4%); } }
 
-@keyframes orc-idle-blink {
-  0%, 91%, 100% { transform: scaleY(1); }
-  93% { transform: scaleY(0.18); }
-  95% { transform: scaleY(1); }
-}
-
-/* thinking — stub: a gentle sway. True sideways eye-drift would need
-   per-mood artwork inside the sprite. */
-.orc-avatar[data-mood="thinking"] svg,
-.orc-avatar--thinking svg {
-  transform-origin: 50% 70%;
-  animation: orc-think 1.7s ease-in-out infinite;
-}
-
-@keyframes orc-think {
-  0%, 100% { transform: rotate(-5deg); }
-  50% { transform: rotate(5deg); }
-}
-
-/* working — stub: a small bob plus two CSS bubbles, not a trail drawn
-   into the artwork. */
-.orc-avatar[data-mood="working"] svg,
-.orc-avatar--working svg {
-  animation: orc-work-bob 0.85s ease-in-out infinite;
-}
-
-@keyframes orc-work-bob {
-  0%, 100% { transform: translateY(0); }
-  50% { transform: translateY(-6%); }
-}
-
-.orc-avatar[data-mood="working"]::before,
-.orc-avatar[data-mood="working"]::after,
-.orc-avatar--working::before,
-.orc-avatar--working::after {
+/* needs-approval: eyes open wide, plus a pulsing badge dot at the top-right. */
+.ug-avatar[data-mood="needs-approval"] > svg { --ug-ex: 1.1; --ug-ey: 1.12; }
+.ug-avatar[data-mood="needs-approval"]::after,
+.ug-avatar[data-mood="error"]::after {
   content: "";
   position: absolute;
-  border-radius: 50%;
-  background: currentColor;
-  opacity: 0.45;
-  pointer-events: none;
-  animation: orc-bubble 1.4s ease-in-out infinite;
-}
-
-.orc-avatar[data-mood="working"]::before,
-.orc-avatar--working::before {
-  width: 18%;
-  height: 18%;
-  right: -4%;
-  top: 8%;
-}
-
-.orc-avatar[data-mood="working"]::after,
-.orc-avatar--working::after {
-  width: 11%;
-  height: 11%;
-  right: 10%;
-  top: -6%;
-  animation-delay: 0.35s;
-  opacity: 0.3;
-}
-
-@keyframes orc-bubble {
-  0%, 100% { transform: translateY(0) scale(1); opacity: 0.15; }
-  50% { transform: translateY(-30%) scale(1.1); opacity: 0.5; }
-}
-
-/* needs-approval — a pulsing amber dot at the top-right (the “fin badge”).
-   Position is approximate; it is not authored onto each shape. */
-.orc-avatar[data-mood="needs-approval"]::after,
-.orc-avatar--needs-approval::after {
-  content: "";
-  position: absolute;
-  top: 2%;
-  right: 2%;
-  width: 22%;
-  height: 22%;
-  min-width: 6px;
-  min-height: 6px;
+  top: -2%;
+  right: -2%;
+  width: 20%;
+  height: 20%;
+  min-width: 7px;
+  min-height: 7px;
   box-sizing: border-box;
   border-radius: 50%;
-  background: #F2A91B;
-  box-shadow: 0 0 0 2px #fff;
+  background: #F5B63D;
+  /* double ring (navy + cream) so the dot reads on any body colour and any background */
+  box-shadow: 0 0 0 1.5px #0B2239, 0 0 0 3px #F4F1EA;
   pointer-events: none;
-  animation: orc-pulse 1.15s ease-in-out infinite;
 }
+.ug-avatar[data-mood="needs-approval"]::after { animation: ug-pulse 1.2s ease-in-out infinite; }
+@keyframes ug-pulse { 0%, 100% { transform: scale(1); } 50% { transform: scale(1.22); } }
 
-@keyframes orc-pulse {
-  0%, 100% { transform: scale(1); opacity: 1; }
-  50% { transform: scale(1.18); opacity: 0.7; }
+/* error: half-lidded eyes, pupils sunk, no blinking, red badge dot (static). */
+.ug-avatar[data-mood="error"] > svg {
+  --ug-ey: 0.5;
+  --ug-py: 1.2px;
+  --ug-blink-state: paused;
+  filter: saturate(0.75);
 }
-
-/* error — stub: slightly flattened, a touch desaturated. No sad-face art. */
-.orc-avatar[data-mood="error"] svg,
-.orc-avatar--error svg {
-  transform: scaleY(0.88);
-  transform-origin: 50% 100%;
-  filter: saturate(0.65) contrast(1.05);
-}
+.ug-avatar[data-mood="error"]::after { background: #E5484D; }
 
 @media (prefers-reduced-motion: reduce) {
-  .orc-avatar svg,
-  .orc-avatar::before,
-  .orc-avatar::after {
-    animation: none !important;
-  }
+  .ug-avatar > svg, .ug-avatar::after { animation: none !important; }
 }

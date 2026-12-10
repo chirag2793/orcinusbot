@@ -3,11 +3,11 @@ set -euo pipefail
 
 # Pluggable Windows code signing wrapper (Spec 007 R2):
 # - Stable channel fails closed unless Azure Trusted Signing credentials are configured.
-# - PR/dry-run builds accept ORCINUS_CODESIGN_MODE=test-cert without live HSM creds.
+# - PR/dry-run builds accept UGGLA_CODESIGN_MODE=test-cert without live HSM creds.
 
 ARTIFACT="${1:?usage: codesign-windows.sh <path-to-exe-or-msi>}"
-CHANNEL="${ORCINUS_UPDATE_CHANNEL:-beta}"
-MODE="${ORCINUS_CODESIGN_MODE:-live}"
+CHANNEL="${UGGLA_UPDATE_CHANNEL:-beta}"
+MODE="${UGGLA_CODESIGN_MODE:-live}"
 
 if [[ ! -f "$ARTIFACT" ]]; then
   echo "ERROR: Artifact not found: $ARTIFACT" >&2

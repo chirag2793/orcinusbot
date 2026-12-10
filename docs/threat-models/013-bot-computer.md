@@ -1,6 +1,6 @@
 # Threat Model: 013 Bot Computer (`013-bot-computer`)
 
-**Scope**: Headless browser inside the non-root guest container (`orcinus-guest`), loopback-to-host-channel egress proxy tunnel (`EgressProxy`), DevTools accessibility bridge (`cdp.rs`), live screen & control-lease gateway (`stream.rs`), durable human help requests (`help_requests`), per-bot encrypted browser profiles (`browser_profiles`), file ingress/egress (`bot_files`), and origin-bound Vault fills.
+**Scope**: Headless browser inside the non-root guest container (`uggla-guest`), loopback-to-host-channel egress proxy tunnel (`EgressProxy`), DevTools accessibility bridge (`cdp.rs`), live screen & control-lease gateway (`stream.rs`), durable human help requests (`help_requests`), per-bot encrypted browser profiles (`browser_profiles`), file ingress/egress (`bot_files`), and origin-bound Vault fills.
 
 **Owner**: `@chirag2793` | **Next Review**: `2027-03-01`
 

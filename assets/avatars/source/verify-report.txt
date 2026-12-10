@@ -1,0 +1,19 @@
+PASS sprite ids unique  - 36 ids
+PASS all references resolve  - 24 refs
+PASS 12 shapes + face + disc  - ug-face, ug-disc, ug-snowy, ug-tufts, ug-barn, ug-pygmy, ug-tawny, ug-moon, ug-pine, ug-shroom, ug-nest, ug-acorn, ug-lantern, ug-star
+PASS ids all start with ug-
+PASS body is currentColor
+PASS optimised sprite == raw sprite (pixels)  - max diff 0, differing px 0
+WARN 16px renders with a weak face signal (22/144): {'acorn': 3, 'lantern': 3, 'moon': 3, 'nest': 3, 'pine': 6, 'shroom': 1, 'star': 3}
+PASS 144 combos at 24 and 48px (+16px, see WARN): face present (amber eyes, cream disc, dark pupils)  - 432 renders, bad: []
+PASS Sand has navy outline  - 452 navy px
+PASS Amber has navy outline  - 450 navy px
+PASS Fog has navy outline  - 457 navy px
+PASS Abyss rim lights up the silhouette on dark  - light px with rim 3460 vs without 3082 (face/belly only)
+PASS idle blink = eye scaleY  - eye height open 33px -> closed 1px
+PASS external sprite: blink works through <use href=file#id>  - open 33 -> closed 1
+PASS external sprite: error mood half-lids the eyes  - 15 vs 33
+PASS external sprite: needs-approval opens eyes wider  - 37 vs 33
+PASS 12 individual tintable svgs render with faces  - amber px per file: [295, 235, 292, 268, 275, 246, 181, 246, 251, 235, 243, 159]
+
+ALL CHECKS PASSED

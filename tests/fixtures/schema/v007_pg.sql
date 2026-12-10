@@ -68,4 +68,4 @@ END $$;
 
 GRANT SELECT, INSERT, UPDATE, DELETE ON
   guest_images, app_settings, policy_lock_state, stt_models, import_sessions, update_state
-  TO orcinus_app;
+  TO uggla_app;

@@ -805,21 +805,20 @@ body {
   flex: none;
 }
 
-/* Avatars sit still until the bot is doing something; only the dialog preview blinks. */
-.bot-avatar .orc-avatar--idle svg {
-  animation: none;
+/* Idle owls in lists keep their eyes open, so a sidebar full of bots stays calm. The open
+ * chat's header, the bot dialog's preview and the sign-in crew blink; moods always animate.
+ * The light rim that keeps Abyss visible on dark backgrounds is drawn by the sprite. */
+.bot-avatar .ug-avatar[data-mood="idle"] > svg {
+  --ug-blink-state: paused;
 }
 
-.bot-dialog__hero .orc-avatar--idle svg {
-  animation: orc-idle-blink 4.8s ease-in-out 3;
+.chat-head__title .ug-avatar[data-mood="idle"] > svg,
+.bot-dialog__hero .ug-avatar[data-mood="idle"] > svg,
+.login__crew .ug-avatar[data-mood="idle"] > svg {
+  --ug-blink-state: running;
 }
 
-/* Abyss would vanish into a dark background without a light rim. */
-[data-theme="dark"] .orc-avatar[data-color="abyss"] svg,
-[data-theme="high-contrast"] .orc-avatar[data-color="abyss"] svg {
-  filter: drop-shadow(0 0 1px #eef6f9) drop-shadow(0 0 1px #eef6f9);
-}
-
+/* The owl's night sky. */
 .bot-dialog__hero {
   position: relative;
   display: flex;
@@ -827,7 +826,7 @@ body {
   justify-content: center;
   margin: 0 calc(-1 * var(--space-6));
   padding: var(--space-2) 0 var(--space-5);
-  background: radial-gradient(circle at 50% 40%, #2a5d7c, #0a2540 60%);
+  background: radial-gradient(circle at 50% 40%, #1f4566, #0b2239 60%);
 }
 
 .bot-dialog__hero > svg {

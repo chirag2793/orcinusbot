@@ -16,12 +16,12 @@
   },
   {
     "label": "normal-https-url",
-    "input": "https://app.orcinus.dev/chat/bot-1?view=timeline",
+    "input": "https://app.uggla.dev/chat/bot-1?view=timeline",
     "expectValidUrl": true
   },
   {
     "label": "leak-query-token",
-    "input": "https://app.orcinus.dev/auth?token=abc",
+    "input": "https://app.uggla.dev/auth?token=abc",
     "expectValidUrl": false
   },
   {
@@ -31,7 +31,7 @@
   },
   {
     "label": "leak-query-access-token",
-    "input": "https://app.orcinus.dev/callback?access_token=xyz",
+    "input": "https://app.uggla.dev/callback?access_token=xyz",
     "expectValidUrl": false
   },
   {
@@ -46,17 +46,17 @@
   },
   {
     "label": "leak-fragment-access-token",
-    "input": "https://app.orcinus.dev/#access_token=xyz",
+    "input": "https://app.uggla.dev/#access_token=xyz",
     "expectValidUrl": false
   },
   {
     "label": "leak-hash-route-id-token",
-    "input": "https://app.orcinus.dev/#/callback?id_token=jwt.here",
+    "input": "https://app.uggla.dev/#/callback?id_token=jwt.here",
     "expectValidUrl": false
   },
   {
     "label": "leak-userinfo-credentials",
-    "input": "https://user:pass@app.orcinus.dev/chat",
+    "input": "https://user:pass@app.uggla.dev/chat",
     "expectValidUrl": false
   },
   {

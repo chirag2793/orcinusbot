@@ -15,10 +15,10 @@ I Pass (imports by reference; no value logging). II Pass. III Pass with document
 ## Project Structure
 ```text
 apps/desktop/src-tauri/      # main.rs (embed server), ipc.rs, updater.rs, hotkeys.rs, tray.rs, policy_lock.rs
-crates/orcinus-sandbox/      # drivers/{vz.rs, wsl2.rs, hyperv.rs, whpx_qemu.rs, detect_docker.rs}
-crates/orcinus-stt/          # engine.rs (SttEngine), whisper.rs, vad.rs, models.rs (pinned hashes), capture.rs
-crates/orcinus-import/       # onepassword.rs (op), bitwarden.rs (bw), reference_mode.rs
-crates/orcinus-redactor/     # classes.rs, redact.rs, local_switch.rs
+crates/uggla-sandbox/      # drivers/{vz.rs, wsl2.rs, hyperv.rs, whpx_qemu.rs, detect_docker.rs}
+crates/uggla-stt/          # engine.rs (SttEngine), whisper.rs, vad.rs, models.rs (pinned hashes), capture.rs
+crates/uggla-import/       # onepassword.rs (op), bitwarden.rs (bw), reference_mode.rs
+crates/uggla-redactor/     # classes.rs, redact.rs, local_switch.rs
 images/guest/                # Dockerfile/rootfs build, kernel+disk build, sign.sh
 .github/workflows/release.yml  # + per-OS bundle, sign, notarize, attest
 ```
@@ -46,15 +46,15 @@ Host-agent protocol (guest lifecycle, image catalog, health); `SttEngine{start, 
 Installer matrix on fresh Windows 11 / macOS / Ubuntu VMs; signature verification tests; updater tamper/rollback/replay tests; image tamper tests; driver conformance suite (shared with 001 container driver); STT offline tests + WER benchmark; hotkey tests per OS; import tests with fake `op`/`bw`; policy-lock enforcement tests.
 
 ## Complexity Tracking
-Two new crates (`orcinus-import`, `orcinus-redactor`) for GPL isolation and reuse, plus `orcinus-stt` (`native-whisper` is a placeholder feature so pure-Rust workspace & headless Linux builds succeed without `libasound2-dev`/`libclang-dev` installed globally); Swift helper (`T001` resolved: Swift helper speaking the host-agent protocol over `objc2` FFI for clean `codesign` virtualization entitlement isolation).
+Two new crates (`uggla-import`, `uggla-redactor`) for GPL isolation and reuse, plus `uggla-stt` (`native-whisper` is a placeholder feature so pure-Rust workspace & headless Linux builds succeed without `libasound2-dev`/`libclang-dev` installed globally); Swift helper (`T001` resolved: Swift helper speaking the host-agent protocol over `objc2` FFI for clean `codesign` virtualization entitlement isolation).
 
 ## Phase A Spike Resolutions (`T001`–`T004`, resolved 2026-12-08)
 
 _These are design choices made on paper. Nothing was built or measured on macOS, Windows or audio hardware: T003 is still open, `native-whisper` is an empty feature, and there is no `whisper-rs`, `cpal` or `ort` dependency._
 
-- **T001 (macOS VZ)**: Selected a standalone Swift `orcinus-vz-helper` process (`R5`) speaking the host-agent CBOR protocol rather than inline `objc2-virtualization` bindings, isolating `com.apple.security.virtualization` entitlements to the small signed helper binary (`crates/orcinus-sandbox/src/drivers/vz.rs`).
-- **T002 (Windows WSL2/Hyper-V)**: Selected `wsl --import` of a dedicated hardened `orcinus-guest` distro with `wsl.conf` disabling `/mnt` drive automount (`automount.enabled = false`) and Win32 interop (`interop.enabled = false`), exposing `IsolationKind::Wsl2SharedKernel` with explicit UI weaker-isolation metadata and Hyper-V/WHPX upgrade detection (`crates/orcinus-sandbox/src/drivers/wsl2.rs`, `hyperv.rs`, `whpx_qemu.rs`).
-- **T003 (STT GPU/CPU matrix)**: Defined `SttEngine` trait + pure-Rust frame/energy VAD + pinned SHA-256 `ModelCatalog` (`base.en`), feature-gating `whisper-rs`/`cpal`/`ort` native C++ bindings behind `--features native-whisper` so portable crates & headless CI verify cleanly without audio hardware (`crates/orcinus-stt/`).
+- **T001 (macOS VZ)**: Selected a standalone Swift `uggla-vz-helper` process (`R5`) speaking the host-agent CBOR protocol rather than inline `objc2-virtualization` bindings, isolating `com.apple.security.virtualization` entitlements to the small signed helper binary (`crates/uggla-sandbox/src/drivers/vz.rs`).
+- **T002 (Windows WSL2/Hyper-V)**: Selected `wsl --import` of a dedicated hardened `uggla-guest` distro with `wsl.conf` disabling `/mnt` drive automount (`automount.enabled = false`) and Win32 interop (`interop.enabled = false`), exposing `IsolationKind::Wsl2SharedKernel` with explicit UI weaker-isolation metadata and Hyper-V/WHPX upgrade detection (`crates/uggla-sandbox/src/drivers/wsl2.rs`, `hyperv.rs`, `whpx_qemu.rs`).
+- **T003 (STT GPU/CPU matrix)**: Defined `SttEngine` trait + pure-Rust frame/energy VAD + pinned SHA-256 `ModelCatalog` (`base.en`), feature-gating `whisper-rs`/`cpal`/`ort` native C++ bindings behind `--features native-whisper` so portable crates & headless CI verify cleanly without audio hardware (`crates/uggla-stt/`).
 - **T004 (Signing vendor)**: Selected Azure Trusted Signing (cloud HSM Authenticode) behind a pluggable CI/dry-run signing abstraction in `.github/workflows/release.yml`, failing closed if `stable` release tags lack live signing credentials while supporting self-signed test certs in dry-run tests.
 
 ## Residual Risks & Threat Model (`CHK007`, `CHK008`)

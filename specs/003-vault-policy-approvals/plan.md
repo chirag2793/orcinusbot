@@ -14,12 +14,12 @@ I Pass (core). II Pass (taint, fail-closed). III Pass (fill only into sandboxd; 
 
 ## Project Structure
 ```text
-crates/orcinus-vault/      # backend.rs (SecretsBackend), dek.rs, envelope.rs, grants.rs, fill.rs, erasure.rs, tombstone.rs
-crates/orcinus-approvals/  # policy/{rules,eval,dryrun}.rs, queue.rs, decision.rs (signed), expiry.rs
-crates/orcinus-tools/      # taint.rs, tokenize.rs (detectors, token map), redact.rs, rehydrate.rs
-crates/orcinus-scheduler/  # reaper.rs (compaction, TTL purge)
-crates/orcinus-llm/        # budget.rs (reserve/settle), fallback.rs
-crates/orcinus-store/      # migration 003 (pg+sqlite)
+crates/uggla-vault/      # backend.rs (SecretsBackend), dek.rs, envelope.rs, grants.rs, fill.rs, erasure.rs, tombstone.rs
+crates/uggla-approvals/  # policy/{rules,eval,dryrun}.rs, queue.rs, decision.rs (signed), expiry.rs
+crates/uggla-tools/      # taint.rs, tokenize.rs (detectors, token map), redact.rs, rehydrate.rs
+crates/uggla-scheduler/  # reaper.rs (compaction, TTL purge)
+crates/uggla-llm/        # budget.rs (reserve/settle), fallback.rs
+crates/uggla-store/      # migration 003 (pg+sqlite)
 infra/terraform/modules/   # kms (+ erasure role), siem_worm (tombstone put-only policy), iam (restore role)
 ```
 
@@ -38,7 +38,7 @@ infra/terraform/modules/   # kms (+ erasure role), siem_worm (tombstone put-only
 `SecretsBackend{wrap_dek, unwrap_dek, destroy_key}`; `Vault{put, grant, revoke, release_for_fill}`; `Policy::evaluate(ctx)->Decision`; `Approvals{request, decide, expire, list}`; `Tokenizer{tokenize(session,text), rehydrate(session,text,ctx)}`; `Erasure{erase_subject(subject)->Receipt}`; REST `/v1/approvals`, `/v1/secrets` (handles only), `/v1/budgets`, `/v1/usage/limits`, `/v1/erasure`.
 
 ## 5. Quickstart
-`cargo test -p orcinus-vault -p orcinus-approvals`; local run `server-local` with keychain; create handle, grant to bot, run fill test site; run `cargo test --test gdpr` for erasure and tombstone replay (needs localstack S3 with Object Lock).
+`cargo test -p uggla-vault -p uggla-approvals`; local run `server-local` with keychain; create handle, grant to bot, run fill test site; run `cargo test --test gdpr` for erasure and tombstone replay (needs localstack S3 with Object Lock).
 
 ## 6. Test Strategy (delta)
 Property: policy evaluation (deny wins, error⇒deny), tokenization round-trip, budget concurrency. Fuzz: origin matcher (10,000 variants), detectors. Canary: secret and PII canaries across prompts/logs/traces/notifications. Failure injection: KMS outage (fail closed), crash at each erasure step, reaper crash mid-batch. DR drill: restore + tombstone replay on staging. Differential: SQLite vs Postgres erasure.
@@ -52,7 +52,7 @@ None.
 
 | Risk ID | Area | Residual Risk | Mitigation Until Remediation | Owner | Review Date |
 | --- | --- | --- | --- | --- | --- |
-| `RR-003-01` | Chain-key rotation (`R3` / `FR-015`) | `chain_key_version` multi-epoch verification and annual default cadence implemented in `orcinus-store`, pending formal owner sign-off (`T027` / `CHK009`) | Enforce `chain_key_version` monotonic rotation, retain wrapped historical keys for verification only, and verify uninterrupted `prev_hash` linkage across epochs | `@chirag2793` | `2027-01-15` |
+| `RR-003-01` | Chain-key rotation (`R3` / `FR-015`) | `chain_key_version` multi-epoch verification and annual default cadence implemented in `uggla-store`, pending formal owner sign-off (`T027` / `CHK009`) | Enforce `chain_key_version` monotonic rotation, retain wrapped historical keys for verification only, and verify uninterrupted `prev_hash` linkage across epochs | `@chirag2793` | `2027-01-15` |
 | `RR-003-02` | KMS / S3 Object Lock staging DR (`T025`) | Local/CI tests validate against in-process mock / testcontainers AWS endpoints when live AWS staging credentials are absent | Run identical `aws-sdk-kms` / `aws-sdk-s3` protocol calls with Object Lock & fail-closed outage tests; schedule live staging DR drill (`T025`, `T033`) before production GA | `@chirag2793` | `2027-02-01` |
 | `RR-003-03` | PII detector recall (`R6`) | Regex + Luhn + pattern detectors may miss free-form person/organization names without local NER | Optional local NER deferred to later milestone; tokenize structured PII/secrets pre-egress, fuzz detectors continuously (`T029`), and require explicit ZDR waivers (`FR-009`) | `@chirag2793` | `2027-02-15` |
 | `RR-003-04` | Hardware TEE / Nitro Enclaves | Hosted vault unwraps DEKs in control-plane memory (`Zeroizing`) rather than hardware enclave until v0.2 | Strict `Zeroizing` / `ZeroizeOnDrop`, redacted `Debug`, KMS IAM separation, and external cryptography review (`Deferred track`) | `@chirag2793` | `2027-03-15` |

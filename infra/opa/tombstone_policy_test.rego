@@ -1,6 +1,6 @@
-package orcinus.tombstone_test
+package uggla.tombstone_test
 
-import data.orcinus.tombstone.deny
+import data.uggla.tombstone.deny
 
 test_allows_valid_tombstone_config if {
   res := deny with input as {
@@ -9,7 +9,7 @@ test_allows_valid_tombstone_config if {
       {
         "address": "module.siem_worm.aws_s3_bucket.worm[\"shredded_key_tombstones\"]",
         "type": "aws_s3_bucket",
-        "change": {"after": {"bucket": "orcinus-staging-123456789012-shredded-key-tombstones", "object_lock_enabled": true}}
+        "change": {"after": {"bucket": "uggla-staging-123456789012-shredded-key-tombstones", "object_lock_enabled": true}}
       },
       {
         "address": "module.siem_worm.aws_s3_bucket_object_lock_configuration.tombstones",

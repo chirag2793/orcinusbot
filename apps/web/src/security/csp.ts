@@ -83,7 +83,7 @@ export function validateUrlHasNoTokens(url: string): boolean {
 
   let parsed: URL;
   try {
-    parsed = new URL(url, "https://orcinus.invalid");
+    parsed = new URL(url, "https://uggla.invalid");
   } catch {
     return false;
   }

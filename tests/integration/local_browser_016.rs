@@ -4,14 +4,14 @@
 //! Needs a Chromium/Chrome binary and outbound internet, so it is `#[ignore]`d by default:
 //!
 //! ```text
-//! ORCINUS_LOCAL_BROWSER_BIN=/path/to/chrome \
-//!   cargo test -p orcinus-tests --test integration local_browser_016 -- --ignored --nocapture
+//! UGGLA_LOCAL_BROWSER_BIN=/path/to/chrome \
+//!   cargo test -p uggla-tests --test integration local_browser_016 -- --ignored --nocapture
 //! ```
 
-use orcinus_agent::local_browser::LocalBrowserManager;
-use orcinus_sandbox::cdp::ElementRef;
-use orcinus_sandbox::egress::EgressPolicyConfig;
 use serde_json::json;
+use uggla_agent::local_browser::LocalBrowserManager;
+use uggla_sandbox::cdp::ElementRef;
+use uggla_sandbox::egress::EgressPolicyConfig;
 use uuid::Uuid;
 
 fn first_ref(snapshot: &str, role: &str, name_contains: &str) -> ElementRef {
@@ -27,8 +27,8 @@ fn first_ref(snapshot: &str, role: &str, name_contains: &str) -> ElementRef {
 #[tokio::test]
 #[ignore = "needs a local Chromium and the internet"]
 async fn a_bot_drives_the_local_browser_within_its_limits_016() {
-    let bin = std::env::var("ORCINUS_LOCAL_BROWSER_BIN")
-        .expect("set ORCINUS_LOCAL_BROWSER_BIN to a Chrome/Chromium binary");
+    let bin = std::env::var("UGGLA_LOCAL_BROWSER_BIN")
+        .expect("set UGGLA_LOCAL_BROWSER_BIN to a Chrome/Chromium binary");
     let dir = tempfile::tempdir().unwrap();
     let manager = LocalBrowserManager::new(dir.path().to_path_buf(), Some(bin.into()), true);
     let bot = Uuid::new_v4();

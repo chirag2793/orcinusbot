@@ -1,9 +1,9 @@
-use orcinus_store::Store;
-use orcinus_store::contract::run_all_016_pages;
-use orcinus_store::migrations::{migration_checksum, migrations};
-use orcinus_store_sqlite::{SqliteKeySource, SqliteStore, SqliteStoreConfig};
-use orcinus_tests::PgTestHarness;
 use tempfile::tempdir;
+use uggla_store::Store;
+use uggla_store::contract::run_all_016_pages;
+use uggla_store::migrations::{migration_checksum, migrations};
+use uggla_store_sqlite::{SqliteKeySource, SqliteStore, SqliteStoreConfig};
+use uggla_tests::PgTestHarness;
 use zeroize::Zeroizing;
 
 #[test]

@@ -13,7 +13,7 @@ Built and run against the local server with a scripted stand-in model: start a t
 ## Wiring update 2026-12-07
 
 - **Item 1 fixed for the local edition.** Token sign-in with an HttpOnly, SameSite=Strict cookie and a CSRF header; build with `VITE_LOGIN_ENABLED=1`. Ran in Chromium: sign in, create a bot, chat, approve a command, use the terminal. Sessions are held in memory and sign-in is not rate limited. Hosted has no browser sign-in.
-- **Item 3 fixed** with `ORCINUS_WEB_DIR`.
+- **Item 3 fixed** with `UGGLA_WEB_DIR`.
 - **Item 5 fixed.** The format check passes and `pnpm audit` reports no high or critical issues (`tinypool` is pinned forward).
 - **Item 8 partly fixed:** the computer panel now shows the selected bot's computer.
 - **Also fixed:** listing a bot's chats had no endpoint, and live updates were refused on ports other than 8080 or 8081.
@@ -34,7 +34,7 @@ The validation table below describes commit `9b7e685`, before this work. Setup: 
 | 2 | High | `/v1/routines*` does not exist, so the Routines screen has no backend (T045). | Ran: 404 |
 | 3 | High | Neither server serves the built web app; `/` returns 404. | Ran |
 | 4 | High | Playwright journeys run against `e2e/run-e2e-servers.ts`, not the real API (FR-007, T046). | `playwright.config.ts` |
-| 5 | High | **The Web CI job will fail:** `format:check` flags `openapi/orcinus-api.openapi.json`, and `pnpm audit --audit-level=high` reports 2 critical issues (`tinypool`, a development dependency through `vitest`). | Ran |
+| 5 | High | **The Web CI job will fail:** `format:check` flags `openapi/uggla-api.openapi.json`, and `pnpm audit --audit-level=high` reports 2 critical issues (`tinypool`, a development dependency through `vitest`). | Ran |
 | 6 | Medium | No visual regression tests (FR-007, T047). | `tasks.md` T047 |
 | 7 | Medium | Firefox and WebKit journeys (SC-001), the screen-reader pass (SC-002) and the new-user test (SC-005) have no recorded evidence (T049). | Only Chromium was run |
 | 8 | Medium | Approvals do not show the bot name (T048); the computer panel shows the default sandbox, not the selected bot's (T051). | `tasks.md` |

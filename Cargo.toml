@@ -1,30 +1,30 @@
 [workspace]
 resolver = "3"
 members = [
-    "crates/orcinus-core",
-    "crates/orcinus-llm",
-    "crates/orcinus-agent",
-    "crates/orcinus-store",
-    "crates/orcinus-store-pg",
-    "crates/orcinus-store-sqlite",
-    "crates/orcinus-sandbox",
-    "crates/orcinus-guest",
-    "crates/orcinus-vault",
-    "crates/orcinus-approvals",
-    "crates/orcinus-tools",
-    "crates/orcinus-scheduler",
-    "crates/orcinus-receipts",
-    "crates/orcinus-memory",
-    "crates/orcinus-skills",
-    "crates/orcinus-forecast",
-    "crates/orcinus-teach",
-    "crates/orcinus-mcp",
-    "crates/orcinus-mcp-first",
-    "crates/orcinus-search",
-    "crates/orcinus-mcp-kit",
-    "crates/orcinus-stt",
-    "crates/orcinus-import",
-    "crates/orcinus-redactor",
+    "crates/uggla-core",
+    "crates/uggla-llm",
+    "crates/uggla-agent",
+    "crates/uggla-store",
+    "crates/uggla-store-pg",
+    "crates/uggla-store-sqlite",
+    "crates/uggla-sandbox",
+    "crates/uggla-guest",
+    "crates/uggla-vault",
+    "crates/uggla-approvals",
+    "crates/uggla-tools",
+    "crates/uggla-scheduler",
+    "crates/uggla-receipts",
+    "crates/uggla-memory",
+    "crates/uggla-skills",
+    "crates/uggla-forecast",
+    "crates/uggla-teach",
+    "crates/uggla-mcp",
+    "crates/uggla-mcp-first",
+    "crates/uggla-search",
+    "crates/uggla-mcp-kit",
+    "crates/uggla-stt",
+    "crates/uggla-import",
+    "crates/uggla-redactor",
     "bins/server-hosted",
     "bins/server-local",
     "bins/worker",
@@ -109,28 +109,28 @@ uuid = { version = "1", features = ["v4", "v7", "serde"] }
 webpki-roots = "1"
 zeroize = { version = "1", features = ["derive"] }
 
-orcinus-agent = { version = "0.1.0", path = "crates/orcinus-agent" }
-orcinus-core = { version = "0.1.0", path = "crates/orcinus-core" }
-orcinus-llm = { version = "0.1.0", path = "crates/orcinus-llm" }
-orcinus-store = { version = "0.1.0", path = "crates/orcinus-store" }
-orcinus-store-pg = { version = "0.1.0", path = "crates/orcinus-store-pg" }
-orcinus-store-sqlite = { version = "0.1.0", path = "crates/orcinus-store-sqlite" }
-orcinus-sandbox = { version = "0.1.0", path = "crates/orcinus-sandbox" }
-orcinus-guest = { version = "0.1.0", path = "crates/orcinus-guest" }
-orcinus-vault = { version = "0.1.0", path = "crates/orcinus-vault" }
-orcinus-approvals = { version = "0.1.0", path = "crates/orcinus-approvals" }
-orcinus-tools = { version = "0.1.0", path = "crates/orcinus-tools" }
-orcinus-scheduler = { version = "0.1.0", path = "crates/orcinus-scheduler" }
-orcinus-receipts = { version = "0.1.0", path = "crates/orcinus-receipts" }
-orcinus-memory = { version = "0.1.0", path = "crates/orcinus-memory" }
-orcinus-skills = { version = "0.1.0", path = "crates/orcinus-skills" }
-orcinus-forecast = { version = "0.1.0", path = "crates/orcinus-forecast" }
-orcinus-teach = { version = "0.1.0", path = "crates/orcinus-teach" }
-orcinus-mcp = { version = "0.1.0", path = "crates/orcinus-mcp" }
-orcinus-mcp-first = { version = "0.1.0", path = "crates/orcinus-mcp-first" }
-orcinus-search = { version = "0.1.0", path = "crates/orcinus-search" }
-orcinus-mcp-kit = { version = "0.1.0", path = "crates/orcinus-mcp-kit" }
-orcinus-stt = { version = "0.1.0", path = "crates/orcinus-stt" }
-orcinus-import = { version = "0.1.0", path = "crates/orcinus-import" }
-orcinus-redactor = { version = "0.1.0", path = "crates/orcinus-redactor" }
-orcinus-desktop = { version = "0.1.0", path = "apps/desktop/src-tauri" }
+uggla-agent = { version = "0.1.0", path = "crates/uggla-agent" }
+uggla-core = { version = "0.1.0", path = "crates/uggla-core" }
+uggla-llm = { version = "0.1.0", path = "crates/uggla-llm" }
+uggla-store = { version = "0.1.0", path = "crates/uggla-store" }
+uggla-store-pg = { version = "0.1.0", path = "crates/uggla-store-pg" }
+uggla-store-sqlite = { version = "0.1.0", path = "crates/uggla-store-sqlite" }
+uggla-sandbox = { version = "0.1.0", path = "crates/uggla-sandbox" }
+uggla-guest = { version = "0.1.0", path = "crates/uggla-guest" }
+uggla-vault = { version = "0.1.0", path = "crates/uggla-vault" }
+uggla-approvals = { version = "0.1.0", path = "crates/uggla-approvals" }
+uggla-tools = { version = "0.1.0", path = "crates/uggla-tools" }
+uggla-scheduler = { version = "0.1.0", path = "crates/uggla-scheduler" }
+uggla-receipts = { version = "0.1.0", path = "crates/uggla-receipts" }
+uggla-memory = { version = "0.1.0", path = "crates/uggla-memory" }
+uggla-skills = { version = "0.1.0", path = "crates/uggla-skills" }
+uggla-forecast = { version = "0.1.0", path = "crates/uggla-forecast" }
+uggla-teach = { version = "0.1.0", path = "crates/uggla-teach" }
+uggla-mcp = { version = "0.1.0", path = "crates/uggla-mcp" }
+uggla-mcp-first = { version = "0.1.0", path = "crates/uggla-mcp-first" }
+uggla-search = { version = "0.1.0", path = "crates/uggla-search" }
+uggla-mcp-kit = { version = "0.1.0", path = "crates/uggla-mcp-kit" }
+uggla-stt = { version = "0.1.0", path = "crates/uggla-stt" }
+uggla-import = { version = "0.1.0", path = "crates/uggla-import" }
+uggla-redactor = { version = "0.1.0", path = "crates/uggla-redactor" }
+uggla-desktop = { version = "0.1.0", path = "apps/desktop/src-tauri" }

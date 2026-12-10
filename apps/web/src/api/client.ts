@@ -1,5 +1,12 @@
 import type {
   AcquireLeaseReq,
+  JobForecast,
+  PauseState,
+  RestartState,
+  RunProgress,
+  SearchHit,
+  SessionMemory,
+  TimelineEntry,
   ApprovalView,
   BackgroundTask,
   PageSummary,
@@ -73,7 +80,7 @@ export class ApiError extends Error {
 
 export type FetchLike = (input: RequestInfo | URL, init?: RequestInit) => Promise<Response>;
 
-export interface OrcinusApiClientOptions {
+export interface UgglaApiClientOptions {
   baseUrl?: string | undefined;
   fetchImpl?: FetchLike | undefined;
   csrfToken?: string | null | undefined;
@@ -100,14 +107,14 @@ function encodeSegment(segment: string): string {
   return encodeURIComponent(trimmed);
 }
 
-export class OrcinusApiClient {
+export class UgglaApiClient {
   private readonly baseUrl: string;
   private readonly fetchImpl: FetchLike;
   private csrfTokenValue: string | null;
   private readonly externalGetCsrfToken: (() => string | null | undefined) | undefined;
   private onUnauthorizedCallback: (() => void) | undefined;
 
-  constructor(options: OrcinusApiClientOptions = {}) {
+  constructor(options: UgglaApiClientOptions = {}) {
     this.baseUrl = (options.baseUrl ?? "").replace(/\/+$/, "");
     this.fetchImpl =
       options.fetchImpl ??
@@ -269,7 +276,7 @@ export class OrcinusApiClient {
   }
 
   private async requestNoContent(
-    method: "POST" | "DELETE",
+    method: "POST" | "PUT" | "DELETE",
     path: string,
     options: {
       body?: unknown;
@@ -428,6 +435,83 @@ export class OrcinusApiClient {
 
   cancelRun(runId: string): Promise<RunRecord> {
     return this.request<RunRecord>("POST", `/v1/runs/${encodeSegment(runId)}/cancel`, { body: {} });
+  }
+
+  // --- Long-running work (017) ---
+
+  pauseRun(runId: string): Promise<PauseState> {
+    return this.request<PauseState>("POST", `/v1/runs/${encodeSegment(runId)}/pause`, { body: {} });
+  }
+
+  resumeRun(runId: string): Promise<PauseState> {
+    return this.request<PauseState>("POST", `/v1/runs/${encodeSegment(runId)}/resume`, {
+      body: {},
+    });
+  }
+
+  restartRun(runId: string): Promise<RestartState> {
+    return this.request<RestartState>("POST", `/v1/runs/${encodeSegment(runId)}/restart`, {
+      body: {},
+    });
+  }
+
+  getRunProgress(runId: string): Promise<RunProgress> {
+    return this.request<RunProgress>("GET", `/v1/runs/${encodeSegment(runId)}/progress`);
+  }
+
+  getBotForecast(botId: string): Promise<JobForecast> {
+    return this.request<JobForecast>("GET", `/v1/bots/${encodeSegment(botId)}/forecast`);
+  }
+
+  getSessionMemory(sessionId: string): Promise<SessionMemory> {
+    return this.request<SessionMemory>("GET", `/v1/sessions/${encodeSegment(sessionId)}/memory`);
+  }
+
+  putSessionSummary(sessionId: string, text: string): Promise<void> {
+    return this.requestNoContent("PUT", `/v1/sessions/${encodeSegment(sessionId)}/summary`, {
+      body: { text },
+    });
+  }
+
+  putSessionNotes(sessionId: string, text: string): Promise<void> {
+    return this.requestNoContent("PUT", `/v1/sessions/${encodeSegment(sessionId)}/notes`, {
+      body: { text },
+    });
+  }
+
+  branchSession(sessionId: string, upToSeq?: number): Promise<SessionRecord> {
+    return this.request<SessionRecord>("POST", `/v1/sessions/${encodeSegment(sessionId)}/branch`, {
+      body: upToSeq === undefined ? {} : { up_to_seq: upToSeq },
+    });
+  }
+
+  handoverSession(sessionId: string, botId: string): Promise<SessionRecord> {
+    return this.request<SessionRecord>(
+      "POST",
+      `/v1/sessions/${encodeSegment(sessionId)}/handover`,
+      { body: { bot_id: botId } },
+    );
+  }
+
+  async exportSession(sessionId: string): Promise<string> {
+    const response = await this.executeRaw(
+      "GET",
+      `/v1/sessions/${encodeSegment(sessionId)}/export`,
+    );
+    return response.text();
+  }
+
+  getSessionTimeline(sessionId: string): Promise<TimelineEntry[]> {
+    return this.request<TimelineEntry[]>(
+      "GET",
+      `/v1/sessions/${encodeSegment(sessionId)}/timeline`,
+    );
+  }
+
+  searchMessages(q: string, botId?: string): Promise<SearchHit[]> {
+    return this.request<SearchHit[]>("GET", "/v1/search", {
+      query: { q, bot_id: botId },
+    });
   }
 
   // --- Approvals ---
@@ -696,6 +780,6 @@ export class OrcinusApiClient {
   }
 }
 
-export function createApiClient(options?: OrcinusApiClientOptions): OrcinusApiClient {
-  return new OrcinusApiClient(options);
+export function createApiClient(options?: UgglaApiClientOptions): UgglaApiClient {
+  return new UgglaApiClient(options);
 }

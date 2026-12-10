@@ -4,7 +4,7 @@ import { SafeMarkdown } from "../../components/SafeMarkdown";
 import { Badge, Banner, Button } from "../../components/ui";
 import type { ApprovalView } from "../../api/types";
 import { formatExplicitTimestamp } from "../../i18n";
-import { useOrcinusApp } from "../../state/sessionStore";
+import { useUgglaApp } from "../../state/sessionStore";
 import {
   buildSignedApprovalPayload,
   isHighRiskClass,
@@ -31,7 +31,7 @@ export function InlineApprovals({
   extraRunIds = [],
 }: InlineApprovalsProps): React.ReactElement | null {
   const intl = useIntl();
-  const { api, timeZone } = useOrcinusApp();
+  const { api, timeZone } = useUgglaApp();
   const { pending, refresh } = usePendingApprovals(POLL_MS, refreshKey);
   const [runSessions, setRunSessions] = React.useState<ReadonlyMap<string, string>>(new Map());
   const [busyId, setBusyId] = React.useState<string | null>(null);

@@ -11,7 +11,7 @@ import type {
   SessionRecord,
   UiSession,
 } from "../../api/types";
-import { OrcinusWsClient, type WebSocketLike } from "../../api/wsClient";
+import { UgglaWsClient, type WebSocketLike } from "../../api/wsClient";
 import {
   resetPlatformAdapterForTest,
   setPlatformAdapterForTest,
@@ -19,7 +19,7 @@ import {
   type VoiceTranscriptListener,
 } from "../../platform";
 import { setInterfaceMode } from "../../state/interfaceMode";
-import { OrcinusAppProvider } from "../../state/sessionStore";
+import { UgglaAppProvider } from "../../state/sessionStore";
 import { BotsAndChatView } from "./BotsAndChatView";
 import { ConversationList } from "./ConversationList";
 import { WorkspaceProvider } from "./workspace";
@@ -99,8 +99,8 @@ function createTestHarness(options?: {
   messages?: MessageView[];
 }) {
   const sockets: MockWebSocket[] = [];
-  const ws = new OrcinusWsClient({
-    url: "wss://orcinus.local/v1/ws",
+  const ws = new UgglaWsClient({
+    url: "wss://uggla.local/v1/ws",
     baseDelayMs: 50,
     maxDelayMs: 200,
     jitterFactor: 0,
@@ -226,7 +226,7 @@ function renderChatView(
   props?: { initialBotId?: string; initialSessionId?: string },
 ): ReturnType<typeof render> {
   return render(
-    <OrcinusAppProvider
+    <UgglaAppProvider
       apiClient={harness.api}
       wsClient={harness.ws}
       initialSession={TEST_SESSION}
@@ -240,7 +240,7 @@ function renderChatView(
           <BotsAndChatView />
         </main>
       </WorkspaceProvider>
-    </OrcinusAppProvider>,
+    </UgglaAppProvider>,
   );
 }
 
@@ -326,7 +326,7 @@ describe("BotsAndChatView", () => {
     await user.click(screen.getByRole("button", { name: /create bot/i }));
     await user.type(screen.getByLabelText(/bot name/i), "Ops Bot");
     await user.type(screen.getByLabelText(/primary model/i), "gpt-4.1");
-    await user.click(screen.getByRole("radio", { name: "Fluke" }));
+    await user.click(screen.getByRole("radio", { name: "Barn" }));
     await user.click(screen.getByRole("radio", { name: "Coral" }));
     await user.click(
       within(screen.getByRole("dialog")).getByRole("button", { name: /create bot/i }),
@@ -335,7 +335,7 @@ describe("BotsAndChatView", () => {
     expect(harness.spies.createBot).toHaveBeenCalledWith({
       name: "Ops Bot",
       model: "gpt-4.1",
-      config: { avatar: { shape: "fluke", color: "coral" } },
+      config: { avatar: { shape: "barn", color: "coral" } },
     });
     expect(
       await within(screen.getByRole("navigation")).findByRole("button", { name: /^Ops Bot/ }),
@@ -784,6 +784,8 @@ describe("BotsAndChatView", () => {
           { kind: "tool", call_id: "c1", tool: "read_file", status: "completed" },
         ],
         reply: "All good.",
+        outputs: [],
+        links: [],
       },
     ]);
     renderChatView(harness, { initialBotId: BOT_1.id, initialSessionId: SESSION_1.id });

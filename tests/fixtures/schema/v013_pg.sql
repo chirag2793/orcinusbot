@@ -55,4 +55,4 @@ END $$;
 
 GRANT SELECT, INSERT, UPDATE, DELETE ON
   browser_profiles, help_requests, bot_files, bot_egress_rules
-  TO orcinus_app;
+  TO uggla_app;

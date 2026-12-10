@@ -81,10 +81,10 @@ fn connector_crates_forbid_and_contain_zero_unsafe_code() {
     );
 
     for crate_dir in [
-        "crates/orcinus-mcp",
-        "crates/orcinus-mcp-first",
-        "crates/orcinus-search",
-        "crates/orcinus-mcp-kit",
+        "crates/uggla-mcp",
+        "crates/uggla-mcp-first",
+        "crates/uggla-search",
+        "crates/uggla-mcp-kit",
     ] {
         let cargo_path = root.join(crate_dir).join("Cargo.toml");
         let cargo_raw = fs::read_to_string(&cargo_path).expect("read crate Cargo.toml");
@@ -119,10 +119,10 @@ fn ci_and_nightly_workflows_enforce_005_connector_gates() {
         fs::read_to_string(root.join(".github/workflows/nightly.yml")).expect("read nightly.yml");
 
     for required_ci in [
-        "orcinus-mcp",
-        "orcinus-mcp-first",
-        "orcinus-search",
-        "orcinus-mcp-kit",
+        "uggla-mcp",
+        "uggla-mcp-first",
+        "uggla-search",
+        "uggla-mcp-kit",
         "connector-conformance",
         "fuzz_005",
         "egress_005",

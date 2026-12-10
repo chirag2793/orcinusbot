@@ -1,0 +1,175 @@
+{
+  "version": 1,
+  "name": "Uggla avatars",
+  "viewBox": "0 0 64 64",
+  "spritePrefix": "ug-",
+  "defaultSpriteUrl": "/avatars-sprite.svg",
+  "tokens": {
+    "cream": "#F4F1EA",
+    "navy": "#0B2239",
+    "eye": "#F5B63D",
+    "pupil": "#0B2239",
+    "beak": "#F5B63D"
+  },
+  "face": "uggla-owl-v1: two round amber eyes with round navy pupils and a small amber beak, drawn once as #ug-face on a cream facial disc (#ug-disc, two overlapping circles forming a V-brow)",
+  "shapes": [
+    {
+      "id": "snowy",
+      "name": "Snowy",
+      "description": "plump round snowy owl: no tufts, speckled chest"
+    },
+    {
+      "id": "tufts",
+      "name": "Tufts",
+      "description": "long-eared owl: tall body, long upright ear tufts"
+    },
+    {
+      "id": "barn",
+      "name": "Barn",
+      "description": "barn owl: heart-shaped body with a heart-shaped facial disc"
+    },
+    {
+      "id": "pygmy",
+      "name": "Pygmy",
+      "description": "tiny owl standing: big round head on a small body with feet"
+    },
+    {
+      "id": "tawny",
+      "name": "Tawny",
+      "description": "tawny owl: round head flowing into folded wings and a streaked chest"
+    },
+    {
+      "id": "moon",
+      "name": "Moon",
+      "description": "moon-phase owl: a round body with a crescent bite taken out of the sky side"
+    },
+    {
+      "id": "pine",
+      "name": "Pine",
+      "description": "fir-tree owl: three feathery tiers, face on the lowest"
+    },
+    {
+      "id": "shroom",
+      "name": "Shroom",
+      "description": "forest toadstool owl: spotted cap for a head, short stem for a body"
+    },
+    {
+      "id": "nest",
+      "name": "Nest",
+      "description": "owl head in a woven twig nest"
+    },
+    {
+      "id": "acorn",
+      "name": "Acorn",
+      "description": "acorn owl: scaly cap with a stem over a round nut body"
+    },
+    {
+      "id": "lantern",
+      "name": "Lantern",
+      "description": "hanging lantern with an owl glowing inside the glass"
+    },
+    {
+      "id": "star",
+      "name": "Star",
+      "description": "chubby five-point night star with the owl face in the middle"
+    }
+  ],
+  "colors": [
+    {
+      "id": "abyss",
+      "name": "Abyss",
+      "hex": "#11161C",
+      "outline": false,
+      "rim": true
+    },
+    {
+      "id": "kelp",
+      "name": "Kelp",
+      "hex": "#2F6B3A",
+      "outline": false,
+      "rim": false
+    },
+    {
+      "id": "coral",
+      "name": "Coral",
+      "hex": "#FF5A5F",
+      "outline": false,
+      "rim": false
+    },
+    {
+      "id": "sunset",
+      "name": "Sunset",
+      "hex": "#FF7A2F",
+      "outline": false,
+      "rim": false
+    },
+    {
+      "id": "amber",
+      "name": "Amber",
+      "hex": "#F2A91B",
+      "outline": true,
+      "rim": false
+    },
+    {
+      "id": "sand",
+      "name": "Sand",
+      "hex": "#E8C77E",
+      "outline": true,
+      "rim": false
+    },
+    {
+      "id": "lagoon",
+      "name": "Lagoon",
+      "hex": "#14B8A6",
+      "outline": false,
+      "rim": false
+    },
+    {
+      "id": "tide",
+      "name": "Tide",
+      "hex": "#1E88E5",
+      "outline": false,
+      "rim": false
+    },
+    {
+      "id": "deep-blue",
+      "name": "Deep Blue",
+      "hex": "#1F3A93",
+      "outline": false,
+      "rim": false
+    },
+    {
+      "id": "urchin",
+      "name": "Urchin",
+      "hex": "#7C4DFF",
+      "outline": false,
+      "rim": false
+    },
+    {
+      "id": "anemone",
+      "name": "Anemone",
+      "hex": "#E84393",
+      "outline": false,
+      "rim": false
+    },
+    {
+      "id": "fog",
+      "name": "Fog",
+      "hex": "#9AA3AD",
+      "outline": true,
+      "rim": false
+    }
+  ],
+  "moods": [
+    "idle",
+    "thinking",
+    "working",
+    "needs-approval",
+    "error"
+  ],
+  "default": {
+    "shape": "snowy",
+    "color": "tide",
+    "mood": "idle"
+  }
+}

@@ -2,7 +2,7 @@ import * as React from "react";
 import { FormattedMessage, useIntl } from "react-intl";
 import { Badge, Banner, Button, Input } from "../../components/ui";
 import type { BotEgressRuleRecord } from "../../api/types";
-import { useOrcinusApp } from "../../state/sessionStore";
+import { useUgglaApp } from "../../state/sessionStore";
 
 /** Accepts a pasted URL or a bare host and returns the lowercase host, or null. */
 export function toBlockableHost(raw: string): string | null {
@@ -28,7 +28,7 @@ export interface BlockedSitesProps {
  */
 export function BlockedSites({ botId }: BlockedSitesProps): React.ReactElement {
   const intl = useIntl();
-  const { api } = useOrcinusApp();
+  const { api } = useUgglaApp();
   const [rules, setRules] = React.useState<readonly BotEgressRuleRecord[] | null>(null);
   const [draft, setDraft] = React.useState("");
   const [error, setError] = React.useState<string | null>(null);

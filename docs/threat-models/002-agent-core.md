@@ -6,8 +6,8 @@
 
 1. **Client Browser / SDK ↔ Control Plane REST & WebSocket (`/v1/*`, `/v1/ws`)**: TLS 1.3 ingress (`rustls`). Strict Origin validation + OIDC/session-token auth on upgrade; org context resolved strictly from verified session claims (never client headers) and pinned via `org_id` + PostgreSQL RLS (`FORCE ROW LEVEL SECURITY`).
 2. **Worker (`worker`) ↔ ControlLease & Agent Loop (`control_leases`, `runs`, `run_steps`)**: Coordination boundary over transactional Postgres (`SKIP LOCKED` / partial unique index `UNIQUE(sandbox_id) WHERE released_at IS NULL`) or encrypted local SQLite.
-3. **Control Plane (`orcinus-llm`) ↔ External LLM APIs & `provider_connections`**: Strictly control-plane egress over HTTPS/TLS 1.3 minimum (`rustls`) gated by `001` `decide_provider` residency/ZDR verification. Sandboxes hold zero provider credentials (`FR-014`).
-4. **Control Plane ↔ Sandbox Guest (`orcinus-sandbox` ↔ `orcinus-guest` CDP / PTY / Stream Proxy)**: Outbound-only guest channel (Unix domain socket `0600` / vsock CID 2). Guest opens no public network ports; raw CDP speaks only to local headless Chromium inside the guest, exposed solely via host-mediated AX snapshot refs and lease-gated input injection.
+3. **Control Plane (`uggla-llm`) ↔ External LLM APIs & `provider_connections`**: Strictly control-plane egress over HTTPS/TLS 1.3 minimum (`rustls`) gated by `001` `decide_provider` residency/ZDR verification. Sandboxes hold zero provider credentials (`FR-014`).
+4. **Control Plane ↔ Sandbox Guest (`uggla-sandbox` ↔ `uggla-guest` CDP / PTY / Stream Proxy)**: Outbound-only guest channel (Unix domain socket `0600` / vsock CID 2). Guest opens no public network ports; raw CDP speaks only to local headless Chromium inside the guest, exposed solely via host-mediated AX snapshot refs and lease-gated input injection.
 
 ---
 
@@ -33,7 +33,7 @@
 | **Denial of Service** | Abandoned lease permanently locking out sandbox | 10 s heartbeat interval with fail-closed 30 s TTL expiry (`expires_at <= now()`), allowing atomic expiry reclaim | Lease expiry tests with mock/controllable clock (T021, T026) |
 | **Elevation of Privilege** | Agent executing tool side-effect while human holds lease, or terminal typing without lease | Agent loop checks active lease at step boundary and pre-tool dispatch (`paused_lease` state); PTY/stream input path requires valid held lease | Lease pause/resume & PTY auth integration tests (T021, T023) |
 
-### 2.3 LLM Provider Layer & Interim Key Store (`orcinus-llm`, `provider_connections`)
+### 2.3 LLM Provider Layer & Interim Key Store (`uggla-llm`, `provider_connections`)
 | Threat | Attack Vector | Mitigation | Verification |
 | --- | --- | --- | --- |
 | **Spoofing / Rogue Endpoint** | SSRF or downgrade via custom `base_url` or MITM to unverified endpoint | Require HTTPS + TLS 1.3 minimum (`rustls`) for non-local providers; validate provider region/ZDR status via `001 decide_provider` before every call | `decide_provider` block/waiver tests (T006); failure injection (T074) |
@@ -43,7 +43,7 @@
 | **Denial of Service** | Provider hang, rate limit exhaustion, or infinite retry loop | Request cancellation tokens wired cleanly; configurable retry/backoff policies; user-approved inter-call fallback chain; stream frame limits | Provider contract tests (T001–T003); stream drop failure injection (T030) |
 | **Elevation of Privilege** | EU org routing PII to non-EU or `ByoKeyUnverified` provider without waiver | Invoke `001` `decide_provider` fail-closed before every request; block immediately when metadata missing or waiver invalid | Residency/ZDR enforcement tests (T006) |
 
-### 2.4 CDP Bridge, Live View & Derived Credentials (`orcinus-sandbox`, `orcinus-guest`)
+### 2.4 CDP Bridge, Live View & Derived Credentials (`uggla-sandbox`, `uggla-guest`)
 | Threat | Attack Vector | Mitigation | Verification |
 | --- | --- | --- | --- |
 | **Spoofing** | Untrusted webpage spoofing AX tree elements or replaying a stale/cross-tab element reference | Bind each ref to `(page_id, frame_id, backend_node_id, snapshot_version)`; re-resolve and validate version/frame on host/guest before every action; reject stale/foreign refs fail-closed | Stale/foreign ref corpus tests (T024, SC-006) |

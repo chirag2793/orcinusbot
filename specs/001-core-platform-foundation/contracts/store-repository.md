@@ -1,4 +1,4 @@
-# Contract: Store Repository (`orcinus-store`)
+# Contract: Store Repository (`uggla-store`)
 
 ```rust
 #[async_trait]

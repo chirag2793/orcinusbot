@@ -1,11 +1,11 @@
-use orcinus_guest::browser::devtools::build_cdp_ax_json;
-use orcinus_guest::browser::files::{sanitize_file_name, validate_file_size};
-use orcinus_sandbox::cdp::{CdpBridge, parse_cdp_ax_tree};
-use orcinus_sandbox::egress::{domain_permitted, parse_host_port, parse_http_proxy_url};
-use orcinus_sandbox::protocol::read_frame;
-use orcinus_sandbox::stream::StreamClientMessage;
 use rand::rngs::StdRng;
 use rand::{Rng, SeedableRng};
+use uggla_guest::browser::devtools::build_cdp_ax_json;
+use uggla_guest::browser::files::{sanitize_file_name, validate_file_size};
+use uggla_sandbox::cdp::{CdpBridge, parse_cdp_ax_tree};
+use uggla_sandbox::egress::{domain_permitted, parse_host_port, parse_http_proxy_url};
+use uggla_sandbox::protocol::read_frame;
+use uggla_sandbox::stream::StreamClientMessage;
 
 fn mutate_bytes(rng: &mut StdRng, seed: &[u8]) -> Vec<u8> {
     let mut out = seed.to_vec();
@@ -24,13 +24,13 @@ fn mutate_bytes(rng: &mut StdRng, seed: &[u8]) -> Vec<u8> {
 fn fuzz_013_targets_never_panic_on_malformed_inputs() {
     let mut rng = StdRng::seed_from_u64(0x0013_F022);
     let html_seed =
-        include_bytes!("../../crates/orcinus-sandbox/fuzz/corpus/cdp_ax_tree/seed_1.html");
+        include_bytes!("../../crates/uggla-sandbox/fuzz/corpus/cdp_ax_tree/seed_1.html");
     let proxy_seed =
-        include_bytes!("../../crates/orcinus-sandbox/fuzz/corpus/proxy_request_line/seed_1.txt");
+        include_bytes!("../../crates/uggla-sandbox/fuzz/corpus/proxy_request_line/seed_1.txt");
     let file_seed =
-        include_bytes!("../../crates/orcinus-sandbox/fuzz/corpus/download_filename/seed_1.txt");
+        include_bytes!("../../crates/uggla-sandbox/fuzz/corpus/download_filename/seed_1.txt");
     let frame_seed =
-        include_bytes!("../../crates/orcinus-sandbox/fuzz/corpus/host_guest_frame/seed_1.json");
+        include_bytes!("../../crates/uggla-sandbox/fuzz/corpus/host_guest_frame/seed_1.json");
 
     let rt = tokio::runtime::Runtime::new().unwrap();
     for _ in 0..512 {
@@ -67,7 +67,7 @@ fn fuzz_013_targets_never_panic_on_malformed_inputs() {
 
 #[test]
 fn fuzz_013_corpus_seeds_parse_cleanly() {
-    let html = include_str!("../../crates/orcinus-sandbox/fuzz/corpus/cdp_ax_tree/seed_1.html");
+    let html = include_str!("../../crates/uggla-sandbox/fuzz/corpus/cdp_ax_tree/seed_1.html");
     let raw = build_cdp_ax_json(html, "main-frame");
     let mut bridge = CdpBridge::new();
     let snap = bridge
@@ -76,14 +76,12 @@ fn fuzz_013_corpus_seeds_parse_cleanly() {
     assert!(!snap.nodes.is_empty());
 
     let proxy =
-        include_str!("../../crates/orcinus-sandbox/fuzz/corpus/proxy_request_line/seed_1.txt");
+        include_str!("../../crates/uggla-sandbox/fuzz/corpus/proxy_request_line/seed_1.txt");
     assert!(parse_http_proxy_url(proxy).is_some());
 
-    let fname =
-        include_str!("../../crates/orcinus-sandbox/fuzz/corpus/download_filename/seed_1.txt");
+    let fname = include_str!("../../crates/uggla-sandbox/fuzz/corpus/download_filename/seed_1.txt");
     assert!(sanitize_file_name(fname).is_ok());
 
-    let frame =
-        include_str!("../../crates/orcinus-sandbox/fuzz/corpus/host_guest_frame/seed_1.json");
+    let frame = include_str!("../../crates/uggla-sandbox/fuzz/corpus/host_guest_frame/seed_1.json");
     assert!(serde_json::from_str::<StreamClientMessage>(frame).is_ok());
 }

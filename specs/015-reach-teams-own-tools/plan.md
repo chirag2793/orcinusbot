@@ -14,9 +14,9 @@ I Pass (tokens only in the vault). II Pass (only the linked sender instructs; bo
 
 ## Project Structure
 ```text
-crates/orcinus-channels/   # adapter.rs (trait), slack/{socket,events,format}.rs, link.rs, approvals.rs
-crates/orcinus-mcp/        # user-added servers, tool pinning
-crates/orcinus-agent/      # multi-participant conversations, limits, sharing
+crates/uggla-channels/   # adapter.rs (trait), slack/{socket,events,format}.rs, link.rs, approvals.rs
+crates/uggla-mcp/        # user-added servers, tool pinning
+crates/uggla-agent/      # multi-participant conversations, limits, sharing
 apps/web/src/features/     # channels, add-server, participants, sharing
 ```
 

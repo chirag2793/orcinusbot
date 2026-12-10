@@ -3295,674 +3295,6 @@ dependencies = [
 ]
 
 [[package]]
-name = "orcinus-agent"
-version = "0.1.0"
-dependencies = [
- "argon2",
- "async-trait",
- "axum",
- "base64 0.22.1",
- "chrono",
- "criterion",
- "ed25519-dalek",
- "futures-util",
- "hex",
- "hmac 0.12.1",
- "http",
- "orcinus-approvals",
- "orcinus-core",
- "orcinus-forecast",
- "orcinus-guest",
- "orcinus-llm",
- "orcinus-mcp",
- "orcinus-mcp-first",
- "orcinus-memory",
- "orcinus-receipts",
- "orcinus-redactor",
- "orcinus-sandbox",
- "orcinus-scheduler",
- "orcinus-search",
- "orcinus-skills",
- "orcinus-store",
- "orcinus-store-sqlite",
- "orcinus-stt",
- "orcinus-teach",
- "orcinus-tools",
- "orcinus-vault",
- "proptest",
- "rand 0.8.8",
- "regex",
- "reqwest",
- "rustls",
- "secrecy",
- "serde",
- "serde_json",
- "sha2 0.10.9",
- "subtle",
- "tempfile",
- "thiserror 2.0.21",
- "tokio",
- "tokio-tungstenite 0.30.0",
- "tokio-util",
- "tower-http",
- "tracing",
- "uuid",
- "zeroize",
-]
-
-[[package]]
-name = "orcinus-approvals"
-version = "0.1.0"
-dependencies = [
- "async-trait",
- "chrono",
- "hex",
- "hmac 0.12.1",
- "orcinus-core",
- "orcinus-store",
- "orcinus-store-sqlite",
- "proptest",
- "rand 0.8.8",
- "ring",
- "serde",
- "serde_json",
- "sha2 0.10.9",
- "tempfile",
- "thiserror 2.0.21",
- "tokio",
- "uuid",
- "zeroize",
-]
-
-[[package]]
-name = "orcinus-core"
-version = "0.1.0"
-dependencies = [
- "chrono",
- "idna",
- "proptest",
- "serde",
- "thiserror 2.0.21",
- "url",
- "uuid",
-]
-
-[[package]]
-name = "orcinus-desktop"
-version = "0.1.0"
-dependencies = [
- "chrono",
- "ed25519-dalek",
- "hex",
- "orcinus-core",
- "orcinus-store",
- "orcinus-store-sqlite",
- "rand 0.8.8",
- "serde",
- "serde_json",
- "sha2 0.10.9",
- "subtle",
- "tempfile",
- "thiserror 2.0.21",
- "tokio",
- "tracing",
- "tracing-subscriber",
- "uuid",
- "zeroize",
-]
-
-[[package]]
-name = "orcinus-forecast"
-version = "0.1.0"
-dependencies = [
- "chrono",
- "orcinus-core",
- "orcinus-store",
- "orcinus-store-sqlite",
- "serde",
- "serde_json",
- "tempfile",
- "thiserror 2.0.21",
- "tokio",
- "uuid",
- "zeroize",
-]
-
-[[package]]
-name = "orcinus-guest"
-version = "0.1.0"
-dependencies = [
- "base64 0.22.1",
- "chrono",
- "futures-util",
- "hex",
- "orcinus-core",
- "orcinus-sandbox",
- "rand 0.8.8",
- "serde_json",
- "tempfile",
- "thiserror 2.0.21",
- "tokio",
- "tokio-tungstenite 0.30.0",
- "tracing",
- "tracing-subscriber",
- "zeroize",
-]
-
-[[package]]
-name = "orcinus-import"
-version = "0.1.0"
-dependencies = [
- "chrono",
- "orcinus-core",
- "orcinus-store",
- "orcinus-store-sqlite",
- "serde",
- "serde_json",
- "tempfile",
- "thiserror 2.0.21",
- "tokio",
- "uuid",
- "zeroize",
-]
-
-[[package]]
-name = "orcinus-llm"
-version = "0.1.0"
-dependencies = [
- "async-trait",
- "bytes",
- "chrono",
- "eventsource-stream",
- "futures-util",
- "http",
- "orcinus-core",
- "orcinus-store",
- "orcinus-store-sqlite",
- "proptest",
- "reqwest",
- "rustls",
- "secrecy",
- "serde",
- "serde_json",
- "tempfile",
- "thiserror 2.0.21",
- "tokio",
- "tokio-util",
- "tracing",
- "url",
- "uuid",
- "webpki-roots 1.0.12",
- "zeroize",
-]
-
-[[package]]
-name = "orcinus-mcp"
-version = "0.1.0"
-dependencies = [
- "async-trait",
- "axum",
- "base64 0.22.1",
- "chrono",
- "criterion",
- "ed25519-dalek",
- "governor",
- "hex",
- "jsonschema",
- "oauth2",
- "orcinus-approvals",
- "orcinus-core",
- "orcinus-sandbox",
- "orcinus-store",
- "orcinus-store-sqlite",
- "orcinus-vault",
- "proptest",
- "rand 0.8.8",
- "reqwest",
- "rmcp",
- "rustls",
- "serde",
- "serde_json",
- "sha2 0.10.9",
- "subtle",
- "tempfile",
- "thiserror 2.0.21",
- "tokio",
- "toml",
- "url",
- "uuid",
- "webpki-roots 1.0.12",
- "zeroize",
-]
-
-[[package]]
-name = "orcinus-mcp-first"
-version = "0.1.0"
-dependencies = [
- "async-trait",
- "axum",
- "chrono",
- "jsonschema",
- "orcinus-approvals",
- "orcinus-core",
- "orcinus-llm",
- "orcinus-mcp",
- "orcinus-store",
- "orcinus-store-sqlite",
- "orcinus-vault",
- "reqwest",
- "rmcp",
- "serde_json",
- "tempfile",
- "tokio",
- "url",
- "uuid",
- "zeroize",
-]
-
-[[package]]
-name = "orcinus-mcp-kit"
-version = "0.1.0"
-dependencies = [
- "async-trait",
- "axum",
- "chrono",
- "ed25519-dalek",
- "orcinus-approvals",
- "orcinus-core",
- "orcinus-llm",
- "orcinus-mcp",
- "orcinus-mcp-first",
- "orcinus-sandbox",
- "orcinus-search",
- "orcinus-store",
- "orcinus-store-sqlite",
- "orcinus-vault",
- "reqwest",
- "rmcp",
- "secrecy",
- "serde",
- "serde_json",
- "tempfile",
- "tokio",
- "url",
- "uuid",
- "zeroize",
-]
-
-[[package]]
-name = "orcinus-memory"
-version = "0.1.0"
-dependencies = [
- "async-trait",
- "chrono",
- "orcinus-core",
- "orcinus-scheduler",
- "orcinus-store",
- "orcinus-store-sqlite",
- "orcinus-vault",
- "serde",
- "serde_json",
- "sha2 0.10.9",
- "tempfile",
- "thiserror 2.0.21",
- "tokio",
- "uuid",
- "zeroize",
-]
-
-[[package]]
-name = "orcinus-receipts"
-version = "0.1.0"
-dependencies = [
- "base64 0.22.1",
- "chrono",
- "ciborium",
- "ed25519-dalek",
- "hex",
- "orcinus-core",
- "orcinus-store",
- "orcinus-store-sqlite",
- "rand 0.8.8",
- "serde",
- "serde_json",
- "sha2 0.10.9",
- "tempfile",
- "thiserror 2.0.21",
- "tokio",
- "uuid",
- "zeroize",
-]
-
-[[package]]
-name = "orcinus-redactor"
-version = "0.1.0"
-dependencies = [
- "orcinus-tools",
- "regex",
- "serde",
- "thiserror 2.0.21",
- "url",
-]
-
-[[package]]
-name = "orcinus-sandbox"
-version = "0.1.0"
-dependencies = [
- "async-trait",
- "bollard",
- "bytes",
- "chrono",
- "ciborium",
- "ed25519-dalek",
- "hex",
- "hickory-resolver",
- "hmac 0.12.1",
- "orcinus-core",
- "orcinus-guest",
- "portable-pty",
- "proptest",
- "rcgen",
- "regex",
- "rustls",
- "serde",
- "serde_json",
- "sha2 0.10.9",
- "subtle",
- "tempfile",
- "thiserror 2.0.21",
- "tokio",
- "tokio-rustls",
- "tracing",
- "uuid",
- "zeroize",
-]
-
-[[package]]
-name = "orcinus-scheduler"
-version = "0.1.0"
-dependencies = [
- "async-trait",
- "chrono",
- "croner",
- "hex",
- "hmac 0.12.1",
- "jiff 0.2.46",
- "orcinus-core",
- "orcinus-store",
- "orcinus-store-sqlite",
- "proptest",
- "serde",
- "serde_json",
- "sha2 0.10.9",
- "subtle",
- "tempfile",
- "thiserror 2.0.21",
- "tokio",
- "uuid",
- "zeroize",
-]
-
-[[package]]
-name = "orcinus-search"
-version = "0.1.0"
-dependencies = [
- "async-trait",
- "axum",
- "orcinus-sandbox",
- "reqwest",
- "rustls",
- "secrecy",
- "serde",
- "serde_json",
- "thiserror 2.0.21",
- "tokio",
- "url",
- "webpki-roots 1.0.12",
-]
-
-[[package]]
-name = "orcinus-skills"
-version = "0.1.0"
-dependencies = [
- "async-trait",
- "chrono",
- "ciborium",
- "orcinus-core",
- "orcinus-store",
- "orcinus-store-sqlite",
- "proptest",
- "serde",
- "serde_json",
- "sha2 0.10.9",
- "tempfile",
- "thiserror 2.0.21",
- "tokio",
- "toml",
- "uuid",
- "zeroize",
-]
-
-[[package]]
-name = "orcinus-store"
-version = "0.1.0"
-dependencies = [
- "async-trait",
- "chacha20poly1305",
- "chrono",
- "ciborium",
- "hmac 0.12.1",
- "orcinus-core",
- "proptest",
- "rand 0.8.8",
- "secrecy",
- "serde",
- "serde_json",
- "sha2 0.10.9",
- "subtle",
- "thiserror 2.0.21",
- "tokio",
- "uuid",
- "zeroize",
-]
-
-[[package]]
-name = "orcinus-store-pg"
-version = "0.1.0"
-dependencies = [
- "async-trait",
- "chrono",
- "orcinus-core",
- "orcinus-store",
- "rustls",
- "secrecy",
- "serde_json",
- "sqlx",
- "tokio",
- "tokio-rustls",
- "tracing",
- "uuid",
- "zeroize",
-]
-
-[[package]]
-name = "orcinus-store-sqlite"
-version = "0.1.0"
-dependencies = [
- "argon2",
- "async-trait",
- "chrono",
- "hex",
- "keyring",
- "libsqlite3-sys",
- "orcinus-core",
- "orcinus-store",
- "rand 0.8.8",
- "secrecy",
- "serde_json",
- "sha2 0.10.9",
- "sqlx",
- "tempfile",
- "tokio",
- "tracing",
- "uuid",
- "zeroize",
-]
-
-[[package]]
-name = "orcinus-stt"
-version = "0.1.0"
-dependencies = [
- "orcinus-core",
- "serde",
- "sha2 0.10.9",
- "tempfile",
- "thiserror 2.0.21",
- "zeroize",
-]
-
-[[package]]
-name = "orcinus-teach"
-version = "0.1.0"
-dependencies = [
- "async-trait",
- "chrono",
- "orcinus-core",
- "orcinus-skills",
- "orcinus-store",
- "orcinus-store-sqlite",
- "orcinus-vault",
- "serde",
- "serde_json",
- "sha2 0.10.9",
- "tempfile",
- "thiserror 2.0.21",
- "tokio",
- "uuid",
- "zeroize",
-]
-
-[[package]]
-name = "orcinus-tests"
-version = "0.1.0"
-dependencies = [
- "async-trait",
- "axum",
- "chrono",
- "ed25519-dalek",
- "futures-util",
- "hex",
- "orcinus-agent",
- "orcinus-approvals",
- "orcinus-core",
- "orcinus-desktop",
- "orcinus-forecast",
- "orcinus-guest",
- "orcinus-import",
- "orcinus-llm",
- "orcinus-mcp",
- "orcinus-mcp-first",
- "orcinus-mcp-kit",
- "orcinus-memory",
- "orcinus-receipts",
- "orcinus-redactor",
- "orcinus-sandbox",
- "orcinus-scheduler",
- "orcinus-search",
- "orcinus-skills",
- "orcinus-store",
- "orcinus-store-pg",
- "orcinus-store-sqlite",
- "orcinus-stt",
- "orcinus-teach",
- "orcinus-tools",
- "orcinus-vault",
- "proptest",
- "rand 0.8.8",
- "rcgen",
- "reqwest",
- "rmcp",
- "rustls",
- "secrecy",
- "serde_json",
- "sha2 0.10.9",
- "sqlx",
- "tempfile",
- "testcontainers",
- "tokio",
- "tokio-rustls",
- "tokio-tungstenite 0.30.0",
- "tokio-util",
- "toml",
- "tracing",
- "tracing-subscriber",
- "trybuild",
- "uuid",
- "zeroize",
-]
-
-[[package]]
-name = "orcinus-tools"
-version = "0.1.0"
-dependencies = [
- "chrono",
- "orcinus-approvals",
- "orcinus-core",
- "orcinus-store",
- "orcinus-store-sqlite",
- "orcinus-vault",
- "proptest",
- "regex",
- "serde",
- "serde_json",
- "tempfile",
- "thiserror 2.0.21",
- "tokio",
- "uuid",
- "zeroize",
-]
-
-[[package]]
-name = "orcinus-vault"
-version = "0.1.0"
-dependencies = [
- "argon2",
- "async-trait",
- "aws-credential-types",
- "aws-sdk-kms",
- "aws-sdk-s3",
- "aws-smithy-async",
- "aws-smithy-runtime-api",
- "aws-smithy-types",
- "axum",
- "base64 0.22.1",
- "chacha20poly1305",
- "chrono",
- "hex",
- "hmac 0.12.1",
- "http",
- "keyring",
- "orcinus-core",
- "orcinus-store",
- "orcinus-store-sqlite",
- "proptest",
- "rand 0.8.8",
- "reqwest",
- "rustls",
- "secrecy",
- "serde",
- "serde_json",
- "sha2 0.10.9",
- "subtle",
- "tempfile",
- "thiserror 2.0.21",
- "tokio",
- "uuid",
- "webpki-roots 1.0.12",
- "zeroize",
-]
-
-[[package]]
 name = "ordered-stream"
 version = "0.2.0"
 source = "registry+https://github.com/rust-lang/crates.io-index"
@@ -4873,11 +4205,11 @@ name = "sandboxd-host"
 version = "0.1.0"
 dependencies = [
  "hex",
- "orcinus-core",
- "orcinus-sandbox",
  "tokio",
  "tracing",
  "tracing-subscriber",
+ "uggla-core",
+ "uggla-sandbox",
  "uuid",
 ]
 
@@ -5151,16 +4483,16 @@ name = "server-hosted"
 version = "0.1.0"
 dependencies = [
  "axum",
- "orcinus-agent",
- "orcinus-core",
- "orcinus-sandbox",
- "orcinus-store",
- "orcinus-store-pg",
  "serde_json",
  "tokio",
  "tower-http",
  "tracing",
  "tracing-subscriber",
+ "uggla-agent",
+ "uggla-core",
+ "uggla-sandbox",
+ "uggla-store",
+ "uggla-store-pg",
 ]
 
 [[package]]
@@ -5168,17 +4500,17 @@ name = "server-local"
 version = "0.1.0"
 dependencies = [
  "axum",
- "orcinus-agent",
- "orcinus-core",
- "orcinus-sandbox",
- "orcinus-store",
- "orcinus-store-sqlite",
  "secrecy",
  "serde_json",
  "tokio",
  "tower-http",
  "tracing",
  "tracing-subscriber",
+ "uggla-agent",
+ "uggla-core",
+ "uggla-sandbox",
+ "uggla-store",
+ "uggla-store-sqlite",
 ]
 
 [[package]]
@@ -6281,6 +5613,674 @@ dependencies = [
 ]
 
 [[package]]
+name = "uggla-agent"
+version = "0.1.0"
+dependencies = [
+ "argon2",
+ "async-trait",
+ "axum",
+ "base64 0.22.1",
+ "chrono",
+ "criterion",
+ "ed25519-dalek",
+ "futures-util",
+ "hex",
+ "hmac 0.12.1",
+ "http",
+ "proptest",
+ "rand 0.8.8",
+ "regex",
+ "reqwest",
+ "rustls",
+ "secrecy",
+ "serde",
+ "serde_json",
+ "sha2 0.10.9",
+ "subtle",
+ "tempfile",
+ "thiserror 2.0.21",
+ "tokio",
+ "tokio-tungstenite 0.30.0",
+ "tokio-util",
+ "tower-http",
+ "tracing",
+ "uggla-approvals",
+ "uggla-core",
+ "uggla-forecast",
+ "uggla-guest",
+ "uggla-llm",
+ "uggla-mcp",
+ "uggla-mcp-first",
+ "uggla-memory",
+ "uggla-receipts",
+ "uggla-redactor",
+ "uggla-sandbox",
+ "uggla-scheduler",
+ "uggla-search",
+ "uggla-skills",
+ "uggla-store",
+ "uggla-store-sqlite",
+ "uggla-stt",
+ "uggla-teach",
+ "uggla-tools",
+ "uggla-vault",
+ "uuid",
+ "zeroize",
+]
+
+[[package]]
+name = "uggla-approvals"
+version = "0.1.0"
+dependencies = [
+ "async-trait",
+ "chrono",
+ "hex",
+ "hmac 0.12.1",
+ "proptest",
+ "rand 0.8.8",
+ "ring",
+ "serde",
+ "serde_json",
+ "sha2 0.10.9",
+ "tempfile",
+ "thiserror 2.0.21",
+ "tokio",
+ "uggla-core",
+ "uggla-store",
+ "uggla-store-sqlite",
+ "uuid",
+ "zeroize",
+]
+
+[[package]]
+name = "uggla-core"
+version = "0.1.0"
+dependencies = [
+ "chrono",
+ "idna",
+ "proptest",
+ "serde",
+ "thiserror 2.0.21",
+ "url",
+ "uuid",
+]
+
+[[package]]
+name = "uggla-desktop"
+version = "0.1.0"
+dependencies = [
+ "chrono",
+ "ed25519-dalek",
+ "hex",
+ "rand 0.8.8",
+ "serde",
+ "serde_json",
+ "sha2 0.10.9",
+ "subtle",
+ "tempfile",
+ "thiserror 2.0.21",
+ "tokio",
+ "tracing",
+ "tracing-subscriber",
+ "uggla-core",
+ "uggla-store",
+ "uggla-store-sqlite",
+ "uuid",
+ "zeroize",
+]
+
+[[package]]
+name = "uggla-forecast"
+version = "0.1.0"
+dependencies = [
+ "chrono",
+ "serde",
+ "serde_json",
+ "tempfile",
+ "thiserror 2.0.21",
+ "tokio",
+ "uggla-core",
+ "uggla-store",
+ "uggla-store-sqlite",
+ "uuid",
+ "zeroize",
+]
+
+[[package]]
+name = "uggla-guest"
+version = "0.1.0"
+dependencies = [
+ "base64 0.22.1",
+ "chrono",
+ "futures-util",
+ "hex",
+ "rand 0.8.8",
+ "serde_json",
+ "tempfile",
+ "thiserror 2.0.21",
+ "tokio",
+ "tokio-tungstenite 0.30.0",
+ "tracing",
+ "tracing-subscriber",
+ "uggla-core",
+ "uggla-sandbox",
+ "zeroize",
+]
+
+[[package]]
+name = "uggla-import"
+version = "0.1.0"
+dependencies = [
+ "chrono",
+ "serde",
+ "serde_json",
+ "tempfile",
+ "thiserror 2.0.21",
+ "tokio",
+ "uggla-core",
+ "uggla-store",
+ "uggla-store-sqlite",
+ "uuid",
+ "zeroize",
+]
+
+[[package]]
+name = "uggla-llm"
+version = "0.1.0"
+dependencies = [
+ "async-trait",
+ "bytes",
+ "chrono",
+ "eventsource-stream",
+ "futures-util",
+ "http",
+ "proptest",
+ "reqwest",
+ "rustls",
+ "secrecy",
+ "serde",
+ "serde_json",
+ "tempfile",
+ "thiserror 2.0.21",
+ "tokio",
+ "tokio-util",
+ "tracing",
+ "uggla-core",
+ "uggla-store",
+ "uggla-store-sqlite",
+ "url",
+ "uuid",
+ "webpki-roots 1.0.12",
+ "zeroize",
+]
+
+[[package]]
+name = "uggla-mcp"
+version = "0.1.0"
+dependencies = [
+ "async-trait",
+ "axum",
+ "base64 0.22.1",
+ "chrono",
+ "criterion",
+ "ed25519-dalek",
+ "governor",
+ "hex",
+ "jsonschema",
+ "oauth2",
+ "proptest",
+ "rand 0.8.8",
+ "reqwest",
+ "rmcp",
+ "rustls",
+ "serde",
+ "serde_json",
+ "sha2 0.10.9",
+ "subtle",
+ "tempfile",
+ "thiserror 2.0.21",
+ "tokio",
+ "toml",
+ "uggla-approvals",
+ "uggla-core",
+ "uggla-sandbox",
+ "uggla-store",
+ "uggla-store-sqlite",
+ "uggla-vault",
+ "url",
+ "uuid",
+ "webpki-roots 1.0.12",
+ "zeroize",
+]
+
+[[package]]
+name = "uggla-mcp-first"
+version = "0.1.0"
+dependencies = [
+ "async-trait",
+ "axum",
+ "chrono",
+ "jsonschema",
+ "reqwest",
+ "rmcp",
+ "serde_json",
+ "tempfile",
+ "tokio",
+ "uggla-approvals",
+ "uggla-core",
+ "uggla-llm",
+ "uggla-mcp",
+ "uggla-store",
+ "uggla-store-sqlite",
+ "uggla-vault",
+ "url",
+ "uuid",
+ "zeroize",
+]
+
+[[package]]
+name = "uggla-mcp-kit"
+version = "0.1.0"
+dependencies = [
+ "async-trait",
+ "axum",
+ "chrono",
+ "ed25519-dalek",
+ "reqwest",
+ "rmcp",
+ "secrecy",
+ "serde",
+ "serde_json",
+ "tempfile",
+ "tokio",
+ "uggla-approvals",
+ "uggla-core",
+ "uggla-llm",
+ "uggla-mcp",
+ "uggla-mcp-first",
+ "uggla-sandbox",
+ "uggla-search",
+ "uggla-store",
+ "uggla-store-sqlite",
+ "uggla-vault",
+ "url",
+ "uuid",
+ "zeroize",
+]
+
+[[package]]
+name = "uggla-memory"
+version = "0.1.0"
+dependencies = [
+ "async-trait",
+ "chrono",
+ "serde",
+ "serde_json",
+ "sha2 0.10.9",
+ "tempfile",
+ "thiserror 2.0.21",
+ "tokio",
+ "uggla-core",
+ "uggla-scheduler",
+ "uggla-store",
+ "uggla-store-sqlite",
+ "uggla-vault",
+ "uuid",
+ "zeroize",
+]
+
+[[package]]
+name = "uggla-receipts"
+version = "0.1.0"
+dependencies = [
+ "base64 0.22.1",
+ "chrono",
+ "ciborium",
+ "ed25519-dalek",
+ "hex",
+ "rand 0.8.8",
+ "serde",
+ "serde_json",
+ "sha2 0.10.9",
+ "tempfile",
+ "thiserror 2.0.21",
+ "tokio",
+ "uggla-core",
+ "uggla-store",
+ "uggla-store-sqlite",
+ "uuid",
+ "zeroize",
+]
+
+[[package]]
+name = "uggla-redactor"
+version = "0.1.0"
+dependencies = [
+ "regex",
+ "serde",
+ "thiserror 2.0.21",
+ "uggla-tools",
+ "url",
+]
+
+[[package]]
+name = "uggla-sandbox"
+version = "0.1.0"
+dependencies = [
+ "async-trait",
+ "bollard",
+ "bytes",
+ "chrono",
+ "ciborium",
+ "ed25519-dalek",
+ "hex",
+ "hickory-resolver",
+ "hmac 0.12.1",
+ "portable-pty",
+ "proptest",
+ "rcgen",
+ "regex",
+ "rustls",
+ "serde",
+ "serde_json",
+ "sha2 0.10.9",
+ "subtle",
+ "tempfile",
+ "thiserror 2.0.21",
+ "tokio",
+ "tokio-rustls",
+ "tracing",
+ "uggla-core",
+ "uggla-guest",
+ "uuid",
+ "zeroize",
+]
+
+[[package]]
+name = "uggla-scheduler"
+version = "0.1.0"
+dependencies = [
+ "async-trait",
+ "chrono",
+ "croner",
+ "hex",
+ "hmac 0.12.1",
+ "jiff 0.2.46",
+ "proptest",
+ "serde",
+ "serde_json",
+ "sha2 0.10.9",
+ "subtle",
+ "tempfile",
+ "thiserror 2.0.21",
+ "tokio",
+ "uggla-core",
+ "uggla-store",
+ "uggla-store-sqlite",
+ "uuid",
+ "zeroize",
+]
+
+[[package]]
+name = "uggla-search"
+version = "0.1.0"
+dependencies = [
+ "async-trait",
+ "axum",
+ "reqwest",
+ "rustls",
+ "secrecy",
+ "serde",
+ "serde_json",
+ "thiserror 2.0.21",
+ "tokio",
+ "uggla-sandbox",
+ "url",
+ "webpki-roots 1.0.12",
+]
+
+[[package]]
+name = "uggla-skills"
+version = "0.1.0"
+dependencies = [
+ "async-trait",
+ "chrono",
+ "ciborium",
+ "proptest",
+ "serde",
+ "serde_json",
+ "sha2 0.10.9",
+ "tempfile",
+ "thiserror 2.0.21",
+ "tokio",
+ "toml",
+ "uggla-core",
+ "uggla-store",
+ "uggla-store-sqlite",
+ "uuid",
+ "zeroize",
+]
+
+[[package]]
+name = "uggla-store"
+version = "0.1.0"
+dependencies = [
+ "async-trait",
+ "chacha20poly1305",
+ "chrono",
+ "ciborium",
+ "hmac 0.12.1",
+ "proptest",
+ "rand 0.8.8",
+ "secrecy",
+ "serde",
+ "serde_json",
+ "sha2 0.10.9",
+ "subtle",
+ "thiserror 2.0.21",
+ "tokio",
+ "uggla-core",
+ "uuid",
+ "zeroize",
+]
+
+[[package]]
+name = "uggla-store-pg"
+version = "0.1.0"
+dependencies = [
+ "async-trait",
+ "chrono",
+ "rustls",
+ "secrecy",
+ "serde_json",
+ "sqlx",
+ "tokio",
+ "tokio-rustls",
+ "tracing",
+ "uggla-core",
+ "uggla-store",
+ "uuid",
+ "zeroize",
+]
+
+[[package]]
+name = "uggla-store-sqlite"
+version = "0.1.0"
+dependencies = [
+ "argon2",
+ "async-trait",
+ "chrono",
+ "hex",
+ "keyring",
+ "libsqlite3-sys",
+ "rand 0.8.8",
+ "secrecy",
+ "serde_json",
+ "sha2 0.10.9",
+ "sqlx",
+ "tempfile",
+ "tokio",
+ "tracing",
+ "uggla-core",
+ "uggla-store",
+ "uuid",
+ "zeroize",
+]
+
+[[package]]
+name = "uggla-stt"
+version = "0.1.0"
+dependencies = [
+ "serde",
+ "sha2 0.10.9",
+ "tempfile",
+ "thiserror 2.0.21",
+ "uggla-core",
+ "zeroize",
+]
+
+[[package]]
+name = "uggla-teach"
+version = "0.1.0"
+dependencies = [
+ "async-trait",
+ "chrono",
+ "serde",
+ "serde_json",
+ "sha2 0.10.9",
+ "tempfile",
+ "thiserror 2.0.21",
+ "tokio",
+ "uggla-core",
+ "uggla-skills",
+ "uggla-store",
+ "uggla-store-sqlite",
+ "uggla-vault",
+ "uuid",
+ "zeroize",
+]
+
+[[package]]
+name = "uggla-tests"
+version = "0.1.0"
+dependencies = [
+ "async-trait",
+ "axum",
+ "chrono",
+ "ed25519-dalek",
+ "futures-util",
+ "hex",
+ "proptest",
+ "rand 0.8.8",
+ "rcgen",
+ "reqwest",
+ "rmcp",
+ "rustls",
+ "secrecy",
+ "serde_json",
+ "sha2 0.10.9",
+ "sqlx",
+ "tempfile",
+ "testcontainers",
+ "tokio",
+ "tokio-rustls",
+ "tokio-tungstenite 0.30.0",
+ "tokio-util",
+ "toml",
+ "tracing",
+ "tracing-subscriber",
+ "trybuild",
+ "uggla-agent",
+ "uggla-approvals",
+ "uggla-core",
+ "uggla-desktop",
+ "uggla-forecast",
+ "uggla-guest",
+ "uggla-import",
+ "uggla-llm",
+ "uggla-mcp",
+ "uggla-mcp-first",
+ "uggla-mcp-kit",
+ "uggla-memory",
+ "uggla-receipts",
+ "uggla-redactor",
+ "uggla-sandbox",
+ "uggla-scheduler",
+ "uggla-search",
+ "uggla-skills",
+ "uggla-store",
+ "uggla-store-pg",
+ "uggla-store-sqlite",
+ "uggla-stt",
+ "uggla-teach",
+ "uggla-tools",
+ "uggla-vault",
+ "uuid",
+ "zeroize",
+]
+
+[[package]]
+name = "uggla-tools"
+version = "0.1.0"
+dependencies = [
+ "chrono",
+ "proptest",
+ "regex",
+ "serde",
+ "serde_json",
+ "tempfile",
+ "thiserror 2.0.21",
+ "tokio",
+ "uggla-approvals",
+ "uggla-core",
+ "uggla-store",
+ "uggla-store-sqlite",
+ "uggla-vault",
+ "uuid",
+ "zeroize",
+]
+
+[[package]]
+name = "uggla-vault"
+version = "0.1.0"
+dependencies = [
+ "argon2",
+ "async-trait",
+ "aws-credential-types",
+ "aws-sdk-kms",
+ "aws-sdk-s3",
+ "aws-smithy-async",
+ "aws-smithy-runtime-api",
+ "aws-smithy-types",
+ "axum",
+ "base64 0.22.1",
+ "chacha20poly1305",
+ "chrono",
+ "hex",
+ "hmac 0.12.1",
+ "http",
+ "keyring",
+ "proptest",
+ "rand 0.8.8",
+ "reqwest",
+ "rustls",
+ "secrecy",
+ "serde",
+ "serde_json",
+ "sha2 0.10.9",
+ "subtle",
+ "tempfile",
+ "thiserror 2.0.21",
+ "tokio",
+ "uggla-core",
+ "uggla-store",
+ "uggla-store-sqlite",
+ "uuid",
+ "webpki-roots 1.0.12",
+ "zeroize",
+]
+
+[[package]]
 name = "unarray"
 version = "0.1.4"
 source = "registry+https://github.com/rust-lang/crates.io-index"
@@ -6971,13 +6971,13 @@ name = "worker"
 version = "0.1.0"
 dependencies = [
  "hex",
- "orcinus-agent",
- "orcinus-core",
- "orcinus-store",
- "orcinus-store-pg",
  "tokio",
  "tracing",
  "tracing-subscriber",
+ "uggla-agent",
+ "uggla-core",
+ "uggla-store",
+ "uggla-store-pg",
 ]
 
 [[package]]

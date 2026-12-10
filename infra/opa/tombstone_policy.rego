@@ -1,4 +1,4 @@
-package orcinus.tombstone
+package uggla.tombstone
 
 deny contains msg if {
   some rc in input.resource_changes

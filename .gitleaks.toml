@@ -1,4 +1,4 @@
-title = "OrcinusBot gitleaks config"
+title = "Uggla gitleaks config"
 
 [extend]
 useDefault = true
@@ -7,7 +7,7 @@ useDefault = true
 description = "Ignore build artifacts in target/ and the vault canary-test fixture (not real secrets)"
 paths = [
   # Deliberate canary strings used to prove secrets never leak via Debug/logs.
-  '''^crates/orcinus-vault/tests/crypto_core\.rs$''',
+  '''^crates/uggla-vault/tests/crypto_core\.rs$''',
   '''^target/''',
   '''/target/''',
 ]

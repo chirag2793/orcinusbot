@@ -52,7 +52,7 @@ export function AvatarPicker({
                 title={color.name}
                 style={{
                   backgroundColor: color.hex,
-                  color: color.patchOutline ? "var(--text-primary)" : "var(--text-inverse)",
+                  color: color.outline ? "var(--text-primary)" : "var(--text-inverse)",
                 }}
               >
                 <input

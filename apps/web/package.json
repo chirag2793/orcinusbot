@@ -1,5 +1,5 @@
 {
-  "name": "@orcinus/web",
+  "name": "@uggla/web",
   "version": "0.1.0",
   "private": true,
   "type": "module",
@@ -19,7 +19,7 @@
     "test:fuzz": "vitest run src/__tests__/fuzz",
     "test:security": "vitest run src/__tests__/security",
     "test:e2e": "playwright test",
-    "codegen:api": "openapi-typescript openapi/orcinus-api.openapi.json -o src/api/generated/schema.ts",
+    "codegen:api": "openapi-typescript openapi/uggla-api.openapi.json -o src/api/generated/schema.ts",
     "check:openapi-drift": "node scripts/check-openapi-drift.mjs",
     "check:licenses": "node scripts/check-licenses.mjs",
     "check:csp": "vitest run src/security/csp.test.ts",

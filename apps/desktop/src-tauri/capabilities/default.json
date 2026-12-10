@@ -1,7 +1,7 @@
 {
   "$schema": "../gen/schemas/desktop-schema.json",
   "identifier": "default",
-  "description": "Least-privilege capabilities for the Orcinus Desktop UI shell; zero secret-bearing or arbitrary filesystem/shell commands",
+  "description": "Least-privilege capabilities for the Uggla Desktop UI shell; zero secret-bearing or arbitrary filesystem/shell commands",
   "windows": ["main"],
   "permissions": [
     "core:default",

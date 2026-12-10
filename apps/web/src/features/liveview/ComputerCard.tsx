@@ -3,7 +3,7 @@ import { Monitor, Moon } from "lucide-react";
 import { FormattedMessage } from "react-intl";
 import { Button } from "../../components/ui";
 import type { ComputerStatus } from "../../api/types";
-import { useOrcinusApp } from "../../state/sessionStore";
+import { useUgglaApp } from "../../state/sessionStore";
 
 const POLL_MS = 15_000;
 
@@ -20,7 +20,7 @@ export function ComputerCard({
   botName,
   onAwake,
 }: ComputerCardProps): React.ReactElement | null {
-  const { api } = useOrcinusApp();
+  const { api } = useUgglaApp();
   const [state, setState] = React.useState<ComputerStatus["state"] | null>(null);
   const [waking, setWaking] = React.useState(false);
   const [error, setError] = React.useState<string | null>(null);

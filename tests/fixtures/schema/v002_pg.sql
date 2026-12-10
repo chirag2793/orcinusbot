@@ -130,4 +130,4 @@ END $$;
 GRANT SELECT, INSERT, UPDATE, DELETE ON
   bots, sandboxes, sessions, messages, runs, run_steps,
   provider_connections, usage_records, control_leases
-  TO orcinus_app;
+  TO uggla_app;

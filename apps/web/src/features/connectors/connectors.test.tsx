@@ -3,7 +3,7 @@ import { render, screen, waitFor, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import axe from "axe-core";
 import { beforeAll, describe, expect, it, vi } from "vitest";
-import { OrcinusApiClient } from "../../api/client";
+import { UgglaApiClient } from "../../api/client";
 import type {
   BotRecord,
   ConnectorGrantView,
@@ -11,7 +11,7 @@ import type {
   PolicyLockState,
   UiSession,
 } from "../../api/types";
-import { OrcinusAppProvider } from "../../state/sessionStore";
+import { UgglaAppProvider } from "../../state/sessionStore";
 import { ConnectorsView } from "./ConnectorsView";
 
 beforeAll(() => {
@@ -72,7 +72,7 @@ const SAMPLE_CONNECTORS: ConnectorListingView[] = [
     id: "conn-verified-1",
     connector_id: "github",
     version: "1.4.0",
-    publisher: "Orcinus Verified",
+    publisher: "Uggla Verified",
     review_status: "verified",
     visibility: "first_party",
     trust: "verified",
@@ -111,7 +111,7 @@ const SAMPLE_BOTS: BotRecord[] = [
 ];
 
 function renderConnectorsView(
-  apiClient: OrcinusApiClient,
+  apiClient: UgglaApiClient,
   policyLock: PolicyLockState = UNLOCKED_POLICY,
 ): ReturnType<typeof render> {
   const queryClient = new QueryClient({
@@ -121,20 +121,20 @@ function renderConnectorsView(
   });
 
   return render(
-    <OrcinusAppProvider
+    <UgglaAppProvider
       apiClient={apiClient}
       initialSession={TEST_SESSION}
       initialPolicyLock={policyLock}
       queryClient={queryClient}
     >
       <ConnectorsView />
-    </OrcinusAppProvider>,
+    </UgglaAppProvider>,
   );
 }
 
 describe("ConnectorsView", () => {
   it("shows a catalog of app cards with names, a connected count, and categories", async () => {
-    const api = new OrcinusApiClient({ csrfToken: "csrf-test" });
+    const api = new UgglaApiClient({ csrfToken: "csrf-test" });
     vi.spyOn(api, "listConnectors").mockResolvedValue(SAMPLE_CONNECTORS);
     vi.spyOn(api, "listBots").mockResolvedValue(SAMPLE_BOTS);
 
@@ -156,7 +156,7 @@ describe("ConnectorsView", () => {
   });
 
   it("filters by search and category", async () => {
-    const api = new OrcinusApiClient({ csrfToken: "csrf-test" });
+    const api = new UgglaApiClient({ csrfToken: "csrf-test" });
     vi.spyOn(api, "listConnectors").mockResolvedValue(SAMPLE_CONNECTORS);
     vi.spyOn(api, "listBots").mockResolvedValue(SAMPLE_BOTS);
     const user = userEvent.setup();
@@ -174,7 +174,7 @@ describe("ConnectorsView", () => {
   });
 
   it("can show only the apps that are connected", async () => {
-    const api = new OrcinusApiClient({ csrfToken: "csrf-test" });
+    const api = new UgglaApiClient({ csrfToken: "csrf-test" });
     vi.spyOn(api, "listConnectors").mockResolvedValue(SAMPLE_CONNECTORS);
     vi.spyOn(api, "listBots").mockResolvedValue(SAMPLE_BOTS);
     const user = userEvent.setup();
@@ -189,7 +189,7 @@ describe("ConnectorsView", () => {
   });
 
   it("shows trust, review status, install state and permissions in the detail dialog", async () => {
-    const api = new OrcinusApiClient({ csrfToken: "csrf-test" });
+    const api = new UgglaApiClient({ csrfToken: "csrf-test" });
     vi.spyOn(api, "listConnectors").mockResolvedValue(SAMPLE_CONNECTORS);
     vi.spyOn(api, "listBots").mockResolvedValue(SAMPLE_BOTS);
     const user = userEvent.setup();
@@ -203,11 +203,11 @@ describe("ConnectorsView", () => {
     expect(within(dialog).getByText("Unverified")).toBeInTheDocument();
     expect(within(dialog).getByText(/unreviewed/i)).toBeInTheDocument();
     expect(within(dialog).getByText(/installed/i)).toBeInTheDocument();
-    expect(within(dialog).getByText(/not verified by Orcinus/i)).toBeInTheDocument();
+    expect(within(dialog).getByText(/not verified by Uggla/i)).toBeInTheDocument();
   });
 
   it("starts one-click OAuth with the client id and opens the provider", async () => {
-    const api = new OrcinusApiClient({ csrfToken: "csrf-test" });
+    const api = new UgglaApiClient({ csrfToken: "csrf-test" });
     vi.spyOn(api, "listConnectors").mockResolvedValue(SAMPLE_CONNECTORS);
     vi.spyOn(api, "listBots").mockResolvedValue(SAMPLE_BOTS);
     const installSpy = vi.spyOn(api, "installConnector");
@@ -245,7 +245,7 @@ describe("ConnectorsView", () => {
   });
 
   it("disables unverified connectors with a visible policy lock when require_verified_marketplace is true", async () => {
-    const api = new OrcinusApiClient({ csrfToken: "csrf-test" });
+    const api = new UgglaApiClient({ csrfToken: "csrf-test" });
     vi.spyOn(api, "listConnectors").mockResolvedValue(SAMPLE_CONNECTORS);
     vi.spyOn(api, "listBots").mockResolvedValue(SAMPLE_BOTS);
 
@@ -271,7 +271,7 @@ describe("ConnectorsView", () => {
   });
 
   it("grants connector access to a bot and revokes via ConfirmDialog", async () => {
-    const api = new OrcinusApiClient({ csrfToken: "csrf-test" });
+    const api = new UgglaApiClient({ csrfToken: "csrf-test" });
     vi.spyOn(api, "listConnectors").mockResolvedValue(SAMPLE_CONNECTORS);
     vi.spyOn(api, "listBots").mockResolvedValue(SAMPLE_BOTS);
 

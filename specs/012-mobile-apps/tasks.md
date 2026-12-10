@@ -10,12 +10,12 @@ Tests first. Depends on 004 (UI), 007 (desktop pairing UI/host), 003 (approvals)
 
 ## Phase B — Client core
 - [ ] T004 Tests: offline queue, expiry-reject on sync, signing envelope, replay window
-- [ ] T005 `orcinus-client` shared crate (API, WS, signer, queue, encrypted cache)
+- [ ] T005 `uggla-client` shared crate (API, WS, signer, queue, encrypted cache)
 - [ ] T006 Migration 012 + contract/RLS tests
 
 ## Phase C — Pairing & devices (US2)
 - [ ] T007 Tests: one-time secret reuse, expiry, wrong host, unconfirmed host, QR carries no licence semantics
-- [ ] T008 `orcinus-pairing` + REST; QR/phrase UI in desktop/web
+- [ ] T008 `uggla-pairing` + REST; QR/phrase UI in desktop/web
 - [ ] T009 Native key plugins (Secure Enclave/Keystore) with attestation; software-key flagging
 - [ ] T010 Device list + instant revoke across API/stream/relay (≤ 5 s, SC-003)
 - **Gate C**: SC-003.
@@ -34,7 +34,7 @@ Tests first. Depends on 004 (UI), 007 (desktop pairing UI/host), 003 (approvals)
 
 ## Phase F — Relay (US5)
 - [ ] T018 Tests: relay cannot decrypt (crypto test), metadata minimisation, TTL reaping, rate limits, host-offline behaviour
-- [ ] T019 `orcinus-relay` + Terraform module (eu-central-1) + E2E session establishment (R6)
+- [ ] T019 `uggla-relay` + Terraform module (eu-central-1) + E2E session establishment (R6)
 - [ ] T020 Tailscale/WireGuard alternative path docs/tests; LAN discovery bonus
 - **Gate F**: SC-004 (0 inbound ports).
 

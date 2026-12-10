@@ -1,10 +1,10 @@
 use ed25519_dalek::SigningKey;
-use orcinus_desktop::ipc::{IpcAuthGuard, IpcRequest};
-use orcinus_desktop::updater::UpdateManifest;
-use orcinus_import::reference_mode::scrub_cli_stderr;
-use orcinus_sandbox::guest_catalog::{GuestCatalog, GuestImageVerifier};
 use rand::rngs::StdRng;
 use rand::{Rng, SeedableRng};
+use uggla_desktop::ipc::{IpcAuthGuard, IpcRequest};
+use uggla_desktop::updater::UpdateManifest;
+use uggla_import::reference_mode::scrub_cli_stderr;
+use uggla_sandbox::guest_catalog::{GuestCatalog, GuestImageVerifier};
 
 fn mutate_bytes(rng: &mut StdRng, seed: &[u8]) -> Vec<u8> {
     let mut out = seed.to_vec();
@@ -23,10 +23,10 @@ fn mutate_bytes(rng: &mut StdRng, seed: &[u8]) -> Vec<u8> {
 fn fuzz_007_targets_never_panic_on_malformed_inputs() {
     let mut rng = StdRng::seed_from_u64(0x0007_F022);
     let key = SigningKey::from_bytes(&[0x44u8; 32]).verifying_key();
-    let verifier = GuestImageVerifier::new(key, "/tmp/orcinus-fuzz-007");
+    let verifier = GuestImageVerifier::new(key, "/tmp/uggla-fuzz-007");
     let guard = IpcAuthGuard::new([0x99u8; 32]);
 
-    let manifest_seed = br#"{"version":"0.7.1","channel":"stable","pub_date":"2026-06-01T00:00:00Z","url":"https://releases.orcinus.io/x","sha256":[0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0],"signature":[]}"#;
+    let manifest_seed = br#"{"version":"0.7.1","channel":"stable","pub_date":"2026-06-01T00:00:00Z","url":"https://releases.uggla.io/x","sha256":[0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0],"signature":[]}"#;
     let catalog_seed = br#"{"version":1,"images":[],"signature":[]}"#;
     let ipc_seed = br#"{"command":"get_health","origin":"tauri://localhost","host":"tauri.localhost","bearer_token":"bad","payload":{}}"#;
     let cli_seed =

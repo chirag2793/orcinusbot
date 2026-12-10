@@ -15,15 +15,15 @@ I Pass (no values at rest; reveal biometric-only if at all). II Pass (approval f
 ## Project Structure
 ```text
 apps/mobile/src-tauri/          # Tauri mobile crate; plugins/ (push, biometric, keystore: swift + kotlin)
-crates/orcinus-client/          # shared Rust client (API, WS, signing, offline queue)
-crates/orcinus-relay/           # relay server (hosted in eu-central-1): session routing, rate limits, no payload access
-crates/orcinus-pairing/         # QR payload, handshake, device registry logic
+crates/uggla-client/          # shared Rust client (API, WS, signing, offline queue)
+crates/uggla-relay/           # relay server (hosted in eu-central-1): session routing, rate limits, no payload access
+crates/uggla-pairing/         # QR payload, handshake, device registry logic
 bins/relay/                     # relay binary; infra/terraform/modules/relay/
 docs/store/                     # 4.2.7 pre-review notes, IAP decision, privacy labels
 ```
 
 ## 3. Research Decisions
-- **R1 Early spike (week 1 of S8)**: real devices — APNs/FCM actionable push, biometric-bound signing, WebRTC in WKWebView/Android WebView, background constraints. **Expo trigger**: if any of push actions, biometric-bound key use, or ≥ 10 fps live view cannot be met after 2 weeks, switch to Expo/React Native for the shell, keeping `orcinus-client` via UniFFI.
+- **R1 Early spike (week 1 of S8)**: real devices — APNs/FCM actionable push, biometric-bound signing, WebRTC in WKWebView/Android WebView, background constraints. **Expo trigger**: if any of push actions, biometric-bound key use, or ≥ 10 fps live view cannot be met after 2 weeks, switch to Expo/React Native for the shell, keeping `uggla-client` via UniFFI.
 - **R2 Device key & signed requests**: key generated in Secure Enclave / Android Keystore (non-exportable, biometric-bound for approval signing); request = `{op, approval_id, request_hash, nonce, ts}` signed ES256; server verifies against registered public key, checks nonce replay window (≤ 60 s, single use) and approval state/expiry; software key fallback flagged.
 - **R3 Push payload**: `{category, id, title∈fixed set}` only; details fetched after unlock over TLS; notification-service extension (iOS) and data message handler (Android) never receive PII; test asserts schema.
 - **R4 Destructive/spend/new-origin**: server marks approvals `app_only`; notification actions absent for those; opening the app required.

@@ -1,15 +1,15 @@
 use chrono::{Duration, Utc};
 use ed25519_dalek::SigningKey;
-use orcinus_core::policy::{EnterprisePolicyLock, Surface, may_enable, may_use_surface};
-use orcinus_core::{OrgId, OrgResidency};
-use orcinus_desktop::codesign::{
+use tempfile::tempdir;
+use uggla_core::policy::{EnterprisePolicyLock, Surface, may_enable, may_use_surface};
+use uggla_core::{OrgId, OrgResidency};
+use uggla_desktop::codesign::{
     CodesignError, CodesignProvider, SigningCredentials, validate_signing_gate,
 };
-use orcinus_desktop::policy_lock::{PolicyLockClient, PolicyLockError, sign_policy_document};
-use orcinus_store::{Store, UpdateChannel};
-use orcinus_store_sqlite::{SqliteKeySource, SqliteStore, SqliteStoreConfig};
-use orcinus_stt::engine::{DictationController, DictationMode, SttError};
-use tempfile::tempdir;
+use uggla_desktop::policy_lock::{PolicyLockClient, PolicyLockError, sign_policy_document};
+use uggla_store::{Store, UpdateChannel};
+use uggla_store_sqlite::{SqliteKeySource, SqliteStore, SqliteStoreConfig};
+use uggla_stt::engine::{DictationController, DictationMode, SttError};
 use zeroize::Zeroizing;
 
 #[tokio::test]

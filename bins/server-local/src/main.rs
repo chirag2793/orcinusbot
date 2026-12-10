@@ -10,9 +10,9 @@ use std::sync::Arc;
 #[cfg(test)]
 use axum::Router;
 #[cfg(test)]
-use orcinus_agent::build_default_server_router;
-use orcinus_core::Edition;
-use orcinus_store::Store;
+use uggla_agent::build_default_server_router;
+use uggla_core::Edition;
+use uggla_store::Store;
 
 #[cfg(test)]
 #[derive(Clone)]
@@ -28,12 +28,12 @@ fn build_router(state: AppState) -> Router {
 
 #[cfg(feature = "edition-local")]
 async fn run() -> Result<(), Box<dyn std::error::Error>> {
-    use orcinus_store_sqlite::keying::resolve_db_key;
-    use orcinus_store_sqlite::{SqliteKeySource, SqliteStore, SqliteStoreConfig};
     use secrecy::SecretString;
+    use uggla_store_sqlite::keying::resolve_db_key;
+    use uggla_store_sqlite::{SqliteKeySource, SqliteStore, SqliteStoreConfig};
 
     let db_path = PathBuf::from(
-        std::env::var("ORCINUS_DB_PATH").unwrap_or_else(|_| "./orcinus-local.db".to_string()),
+        std::env::var("UGGLA_DB_PATH").unwrap_or_else(|_| "./uggla-local.db".to_string()),
     );
     let credentials_file = db_path.with_extension("credentials.json");
     let model_file = db_path.with_extension("model.json");
@@ -43,13 +43,13 @@ async fn run() -> Result<(), Box<dyn std::error::Error>> {
     let sandbox_dir = db_path.with_extension("sandboxes");
     let vault_salt_path = db_path.with_extension("vault.salt");
     let passphrase =
-        orcinus_agent::runtime::secret_env("ORCINUS_DB_PASSPHRASE").map(SecretString::from);
+        uggla_agent::runtime::secret_env("UGGLA_DB_PASSPHRASE").map(SecretString::from);
     let passphrase_for_vault = passphrase.clone();
     let store = Arc::new(
         SqliteStore::open(SqliteStoreConfig {
             db_path,
             key_source: SqliteKeySource::KeychainOrPassphrase {
-                service: "orcinusbot".to_string(),
+                service: "uggla".to_string(),
                 account: "local-store".to_string(),
                 passphrase,
                 salt_path,
@@ -62,28 +62,28 @@ async fn run() -> Result<(), Box<dyn std::error::Error>> {
     store.migrate().await?;
     let _ = store.local_scope().await?;
 
-    let addr: SocketAddr = std::env::var("ORCINUS_BIND_ADDR")
+    let addr: SocketAddr = std::env::var("UGGLA_BIND_ADDR")
         .unwrap_or_else(|_| "127.0.0.1:8081".to_string())
         .parse()?;
     let vault_passphrase = passphrase_for_vault.filter(|_| db_salt_path.exists());
     // The vault key comes from wherever the database key does, so adding or removing
-    // ORCINUS_DB_PASSPHRASE later cannot silently change it.
+    // UGGLA_DB_PASSPHRASE later cannot silently change it.
     let vault_kek = resolve_db_key(
         &SqliteKeySource::KeychainOrPassphrase {
-            service: "orcinusbot".to_string(),
+            service: "uggla".to_string(),
             account: "vault-kek".to_string(),
             passphrase: vault_passphrase,
             salt_path: vault_salt_path.clone(),
         },
         vault_salt_path.exists(),
     )?;
-    let mut keys = orcinus_agent::runtime::local_keys(vault_kek)?;
+    let mut keys = uggla_agent::runtime::local_keys(vault_kek)?;
     keys.tombstone_file = Some(tombstone_file);
     keys.sandbox_dir = Some(sandbox_dir);
     keys.credentials_file = Some(credentials_file);
     keys.model_file = Some(model_file);
-    let app = orcinus_agent::build_runtime_router(store, Edition::Local, keys).await?;
-    tracing::info!(%addr, sandbox = orcinus_sandbox::CORE_CRATE, "server-local listening");
+    let app = uggla_agent::build_runtime_router(store, Edition::Local, keys).await?;
+    tracing::info!(%addr, sandbox = uggla_sandbox::CORE_CRATE, "server-local listening");
     let listener = tokio::net::TcpListener::bind(addr).await?;
     // The peer address is how the starting password is limited to this computer.
     axum::serve(
@@ -118,9 +118,9 @@ mod tests {
     use super::*;
     use core::future::Future;
     use core::pin::Pin;
-    use orcinus_core::{OrgId, OrgResidency};
-    use orcinus_store::{OrgScope, OrganizationRecord, StoreError};
     use tokio::io::{AsyncReadExt, AsyncWriteExt};
+    use uggla_core::{OrgId, OrgResidency};
+    use uggla_store::{OrgScope, OrganizationRecord, StoreError};
 
     struct MockStore {
         healthy: bool,

@@ -1,14 +1,14 @@
 use std::net::SocketAddr;
 use std::path::PathBuf;
 
-use orcinus_core::SandboxId;
-use orcinus_guest::GuestConfig;
-use orcinus_sandbox::driver::{SandboxQuota, SandboxSpec};
-use orcinus_sandbox::egress::EgressPolicyConfig;
-use orcinus_store::audit::AuditKeyWrapper;
-use orcinus_store_pg::PgStoreConfig;
-use orcinus_store_sqlite::{SqliteKeySource, SqliteStoreConfig};
 use secrecy::SecretString;
+use uggla_core::SandboxId;
+use uggla_guest::GuestConfig;
+use uggla_sandbox::driver::{SandboxQuota, SandboxSpec};
+use uggla_sandbox::egress::EgressPolicyConfig;
+use uggla_store::audit::AuditKeyWrapper;
+use uggla_store_pg::PgStoreConfig;
+use uggla_store_sqlite::{SqliteKeySource, SqliteStoreConfig};
 use uuid::Uuid;
 use zeroize::{Zeroize, Zeroizing};
 
@@ -24,9 +24,9 @@ fn secret_bearing_configs_redact_debug_and_zeroize_buffers() {
     assert!(!wrapper_dbg.contains("222"));
 
     let pg_cfg = PgStoreConfig {
-        app_url: format!("postgres://orcinus_app:{canary_pg_pw}@localhost:5432/orcinus"),
+        app_url: format!("postgres://uggla_app:{canary_pg_pw}@localhost:5432/uggla"),
         provisioning_url: Some(format!(
-            "postgres://orcinus_owner:{canary_pg_pw}@localhost:5432/orcinus"
+            "postgres://uggla_owner:{canary_pg_pw}@localhost:5432/uggla"
         )),
         ca_pem: None,
         audit_kek: [0xDEu8; 32],

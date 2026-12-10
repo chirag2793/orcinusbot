@@ -8,18 +8,18 @@
 //! is `#[ignore]`d in the default run:
 //!
 //! ```text
-//! ORCINUS_GUEST_IMAGE=orcinusbot/guest:013 \
-//!   cargo test -p orcinus-tests --test integration browser_live_013 -- --ignored --nocapture
+//! UGGLA_GUEST_IMAGE=uggla/guest:013 \
+//!   cargo test -p uggla-tests --test integration browser_live_013 -- --ignored --nocapture
 //! ```
 
 use std::sync::{Arc, Mutex};
 use std::time::Duration;
 
-use orcinus_core::SandboxId;
-use orcinus_sandbox::cdp::CdpActionKind;
-use orcinus_sandbox::container::ContainerDriver;
-use orcinus_sandbox::driver::{SandboxDriver, SandboxQuota, SandboxSpec};
-use orcinus_sandbox::egress::{EgressDecision, EgressLogEntry, EgressPolicyConfig};
+use uggla_core::SandboxId;
+use uggla_sandbox::cdp::CdpActionKind;
+use uggla_sandbox::container::ContainerDriver;
+use uggla_sandbox::driver::{SandboxDriver, SandboxQuota, SandboxSpec};
+use uggla_sandbox::egress::{EgressDecision, EgressLogEntry, EgressPolicyConfig};
 use uuid::Uuid;
 
 fn png_dimensions(png: &[u8]) -> (u32, u32) {
@@ -39,8 +39,7 @@ struct Booted {
 
 /// Creates and starts a real browser computer whose egress is limited to `allowed`.
 async fn boot(allowed: &[&str]) -> Booted {
-    let image =
-        std::env::var("ORCINUS_GUEST_IMAGE").unwrap_or_else(|_| "orcinusbot/guest:013".into());
+    let image = std::env::var("UGGLA_GUEST_IMAGE").unwrap_or_else(|_| "uggla/guest:013".into());
     let dir = tempfile::tempdir().unwrap();
     let ws = dir.path().join("ws");
     let ch = dir.path().join("ch");
@@ -287,7 +286,7 @@ async fn real_chromium_browses_acts_and_is_confined_013() {
 
     // --- The profile seals as a real directory tree.
     let sealed = driver.profile_seal(sbx).await.unwrap();
-    let files = orcinus_guest::profile_archive::list(&sealed).unwrap();
+    let files = uggla_guest::profile_archive::list(&sealed).unwrap();
     assert!(
         files.iter().any(|k| k.starts_with("Default/")),
         "profile archive should contain the browser's Default/ tree: {files:?}"
@@ -310,7 +309,7 @@ async fn real_chromium_browses_acts_and_is_confined_013() {
     );
     let resealed = driver.profile_seal(sbx).await.unwrap();
     assert!(
-        orcinus_guest::profile_archive::list(&resealed)
+        uggla_guest::profile_archive::list(&resealed)
             .unwrap()
             .iter()
             .any(|k| k.starts_with("Default/"))
@@ -363,7 +362,7 @@ async fn real_chromium_types_and_fills_secrets_only_on_the_bound_origin_013() {
         .unwrap();
     assert!(page.ok, "open failed: {}", page.message);
 
-    let textbox = |snap: &orcinus_sandbox::cdp::AxSnapshot| {
+    let textbox = |snap: &uggla_sandbox::cdp::AxSnapshot| {
         snap.nodes
             .iter()
             .find(|n| n.interactive && n.element_ref.role == "textbox")
@@ -555,7 +554,7 @@ async fn the_shell_installs_things_through_the_filtered_proxy_and_cannot_reach_p
 
 /// Runs one desktop tool call the way the agent does: its script, with the screen's address set.
 async fn desktop(b: &Booted, tool: &str, args: serde_json::Value) -> (i32, String) {
-    let script = orcinus_agent::desktop::script_for(tool, &args).unwrap();
+    let script = uggla_agent::desktop::script_for(tool, &args).unwrap();
     let out = b
         .driver
         .exec(
@@ -564,7 +563,7 @@ async fn desktop(b: &Booted, tool: &str, args: serde_json::Value) -> (i32, Strin
             &["-c".to_string(), script],
             std::collections::BTreeMap::from([(
                 "DISPLAY".to_string(),
-                orcinus_agent::desktop::DISPLAY.to_string(),
+                uggla_agent::desktop::DISPLAY.to_string(),
             )]),
             None,
             60_000,

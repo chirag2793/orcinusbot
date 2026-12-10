@@ -3,7 +3,7 @@ import { fireEvent, render, screen, waitFor, within } from "@testing-library/rea
 import { createApiClient } from "../../api/client";
 import type { BackgroundTask, RunActivity } from "../../api/types";
 import { AppIntlProvider } from "../../i18n";
-import { OrcinusAppProvider } from "../../state/sessionStore";
+import { UgglaAppProvider } from "../../state/sessionStore";
 import { ActivityTimeline } from "./ActivityTimeline";
 import { BackgroundTasks, isTaskActive } from "./BackgroundTasks";
 
@@ -23,6 +23,10 @@ function task(over: Partial<BackgroundTask> = {}): BackgroundTask {
     finished_at: null,
     task_session_id: "44444444-4444-4444-8444-444444444444",
     waiting: false,
+    paused: false,
+    stalled: false,
+    last_progress_at: new Date(Date.now() - 5_000).toISOString(),
+    cost_micro_eur: 0,
     ...over,
   };
 }
@@ -32,6 +36,8 @@ const activity: RunActivity = {
   state: "running",
   tainted: false,
   created_at: task().created_at,
+  outputs: [],
+  links: [],
   steps: [
     { kind: "note", text: "Found the compose file." },
     {
@@ -55,7 +61,7 @@ function mount(
   const onTasks = vi.fn();
   const node = (refreshKey: string) => (
     <AppIntlProvider>
-      <OrcinusAppProvider apiClient={api} initialSession={null} initialPolicyLock={null}>
+      <UgglaAppProvider apiClient={api} initialSession={null} initialPolicyLock={null}>
         <BackgroundTasks
           sessionId={SESSION}
           refreshKey={refreshKey}
@@ -63,7 +69,7 @@ function mount(
           onTasks={onTasks}
           {...props}
         />
-      </OrcinusAppProvider>
+      </UgglaAppProvider>
     </AppIntlProvider>
   );
   const view = render(node("a"));
@@ -258,9 +264,9 @@ describe("undoing a file write", () => {
   function renderTimeline(api: ReturnType<typeof createApiClient>, botId?: string) {
     return render(
       <AppIntlProvider>
-        <OrcinusAppProvider apiClient={api}>
+        <UgglaAppProvider apiClient={api}>
           <ActivityTimeline steps={[write]} {...(botId ? { botId } : {})} />
-        </OrcinusAppProvider>
+        </UgglaAppProvider>
       </AppIntlProvider>,
     );
   }

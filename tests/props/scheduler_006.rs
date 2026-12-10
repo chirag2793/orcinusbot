@@ -1,6 +1,6 @@
 use chrono::{Duration, TimeZone, Utc};
-use orcinus_scheduler::cron::CronSchedule;
 use proptest::prelude::*;
+use uggla_scheduler::cron::CronSchedule;
 
 const TZS: [&str; 4] = ["UTC", "America/New_York", "Europe/Berlin", "Asia/Kolkata"];
 

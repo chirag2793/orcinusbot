@@ -178,29 +178,96 @@
   color: var(--text-primary);
 }
 
-/* The bot looks up from the edge of the box while you type. */
+/* The owl peeks in from the right edge of the box while you type. The box clips it, so it
+ * slides out from behind the edge instead of across the page. */
 .composer {
   position: relative;
 }
 
 .composer__peek {
   position: absolute;
-  top: -1.6rem;
+  top: -2.35rem;
   right: var(--space-4);
-  opacity: 0;
+  width: 2.75rem;
+  height: 2.6rem;
+  overflow: hidden;
   pointer-events: none;
-  transform: translateY(0.75rem);
 }
 
-.composer__peek[data-visible="true"] {
+.peek-owl {
+  display: block;
+  width: 2.75rem;
+  height: 2.75rem;
+  opacity: 0;
+  transform: translateX(105%);
+}
+
+.peek-owl svg {
+  display: block;
+  width: 100%;
+  height: 100%;
+  transform-origin: 50% 85%;
+}
+
+.composer__peek[data-visible="true"] .peek-owl {
   opacity: 1;
   transform: none;
 }
 
+/* Watching the text: head tilts towards it, pupils glance left and down. */
+.composer__peek[data-typing="true"] .peek-owl svg {
+  transform: rotate(-7deg);
+}
+
+.composer__peek[data-typing="true"] .peek-owl__pupil {
+  transform: translate(-14px, 6px);
+}
+
 @media (prefers-reduced-motion: no-preference) {
-  .composer__peek {
+  /* Leaving: quick and quiet. */
+  .peek-owl {
     transition:
-      opacity 160ms ease,
-      transform 160ms ease;
+      transform 220ms cubic-bezier(0.4, 0, 1, 1),
+      opacity 160ms ease 60ms;
+  }
+
+  /* Arriving: a springy hop with a little overshoot. */
+  .composer__peek[data-visible="true"] .peek-owl {
+    transition:
+      transform 560ms var(--ease-spring),
+      opacity 140ms ease;
+  }
+
+  .peek-owl svg {
+    transition: transform 260ms var(--ease-spring);
+  }
+
+  .peek-owl__pupil {
+    transition: transform 180ms var(--ease-out);
+  }
+
+  /* A curious double take right after arriving. */
+  .composer__peek[data-visible="true"] .peek-owl svg {
+    animation: ug-owl-arrive 900ms var(--ease-out) 1;
+  }
+
+  .composer__peek[data-visible="true"] .owl-eye {
+    animation: ug-owl-blink 6s ease-in-out 420ms infinite;
+  }
+}
+
+@keyframes ug-owl-arrive {
+  0%,
+  45% {
+    rotate: 0deg;
+  }
+  60% {
+    rotate: 9deg;
+  }
+  78% {
+    rotate: -4deg;
+  }
+  100% {
+    rotate: 0deg;
   }
 }

@@ -14,11 +14,11 @@ I Pass (extension never reads cookies; local-PC no secrets to model). II Pass (a
 
 ## Project Structure
 ```text
-crates/orcinus-sandbox/        # gpu.rs (GpuDevice, GpuClass, placement), drivers/hyperv_windows.rs, drivers/vz_macos.rs
-crates/orcinus-guest-windows/  # sandboxd-windows (UIA, Win32 input, screenshot)
-crates/orcinus-guest-macos/    # sandboxd-macos (Accessibility, CGEvent)
-crates/orcinus-localpc/        # roots.rs (canonicalise), fs.rs (confined ops), consent.rs, revoke.rs
-crates/orcinus-extdriver/      # native_host.rs, protocol.rs, pairing.rs
+crates/uggla-sandbox/        # gpu.rs (GpuDevice, GpuClass, placement), drivers/hyperv_windows.rs, drivers/vz_macos.rs
+crates/uggla-guest-windows/  # sandboxd-windows (UIA, Win32 input, screenshot)
+crates/uggla-guest-macos/    # sandboxd-macos (Accessibility, CGEvent)
+crates/uggla-localpc/        # roots.rs (canonicalise), fs.rs (confined ops), consent.rs, revoke.rs
+crates/uggla-extdriver/      # native_host.rs, protocol.rs, pairing.rs
 apps/chrome-extension/         # manifest.json (MV3), background.ts, content.ts, pairing UI
 images/{windows,macos}/        # build + sign scripts
 ```
@@ -36,7 +36,7 @@ images/{windows,macos}/        # build + sign scripts
 `SandboxDriver::capabilities()->{gpu: bool,…}`; `Scheduler::place(job{gpu_class})->HostId|Refusal`; local-PC API `grant_root(path)`, `revoke_root`, ops via tool `fs.*` with approvals; extension native-messaging JSON protocol v1 (`hello`, `act`, `result`, `revoke`).
 
 ## 5. Quickstart
-`cargo test -p orcinus-localpc` (fuzz corpus); load unpacked extension in Chrome dev, pair via desktop dev build; GPU placement tests with mock hosts: `cargo test -p orcinus-sandbox gpu`.
+`cargo test -p uggla-localpc` (fuzz corpus); load unpacked extension in Chrome dev, pair via desktop dev build; GPU placement tests with mock hosts: `cargo test -p uggla-sandbox gpu`.
 
 ## 6. Test Strategy (delta)
 Path-escape fuzzing (symlinks, junctions, `..`, case folding, Unicode normalisation, TOCTOU races); extension permission audit and pairing/revoke tests; GPU placement property tests; guest conformance suites; policy-lock enforcement tests across all four surfaces.

@@ -2,7 +2,7 @@ import * as React from "react";
 import { FormattedMessage, useIntl } from "react-intl";
 import { Badge, Banner, Button } from "../../components/ui";
 import type { LocalBrowserStatus } from "../../api/types";
-import { useOrcinusApp } from "../../state/sessionStore";
+import { useUgglaApp } from "../../state/sessionStore";
 
 const DEFAULT_MINUTES = 60;
 
@@ -16,7 +16,7 @@ export interface LocalBrowserControlProps {
  */
 export function LocalBrowserControl({ botId }: LocalBrowserControlProps): React.ReactElement {
   const intl = useIntl();
-  const { api, timeZone } = useOrcinusApp();
+  const { api, timeZone } = useUgglaApp();
   const [status, setStatus] = React.useState<LocalBrowserStatus | null>(null);
   const [busy, setBusy] = React.useState(false);
   const [error, setError] = React.useState<string | null>(null);
@@ -74,7 +74,7 @@ export function LocalBrowserControl({ botId }: LocalBrowserControlProps): React.
         <p style={{ margin: 0 }}>
           <FormattedMessage
             id="localBrowser.unavailable"
-            defaultMessage="No Chrome, Chromium, Brave or Edge was found on this computer. Install one, or set ORCINUS_LOCAL_BROWSER_BIN to its path."
+            defaultMessage="No Chrome, Chromium, Brave or Edge was found on this computer. Install one, or set UGGLA_LOCAL_BROWSER_BIN to its path."
           />
         </p>
       ) : status.active ? (

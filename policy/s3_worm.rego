@@ -1,4 +1,4 @@
-package orcinus.s3_worm
+package uggla.s3_worm
 
 import rego.v1
 

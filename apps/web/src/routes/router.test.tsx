@@ -7,8 +7,8 @@ import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { App } from "../App";
 import { createApiClient, type FetchLike } from "../api/client";
 import type { PolicyLockState, UiSession } from "../api/types";
-import { OrcinusWsClient, type WebSocketFactory, type WebSocketLike } from "../api/wsClient";
-import { OrcinusAppProvider, useOrcinusApp } from "../state/sessionStore";
+import { UgglaWsClient, type WebSocketFactory, type WebSocketLike } from "../api/wsClient";
+import { UgglaAppProvider, useUgglaApp } from "../state/sessionStore";
 import { createAppRouter } from "./router";
 
 const UNAUTHENTICATED_SESSION: UiSession = {
@@ -75,7 +75,7 @@ class MockWsSocket implements WebSocketLike {
 }
 
 function createControllableWsClient(): {
-  wsClient: OrcinusWsClient;
+  wsClient: UgglaWsClient;
   getSockets: () => MockWsSocket[];
 } {
   const sockets: MockWsSocket[] = [];
@@ -84,7 +84,7 @@ function createControllableWsClient(): {
     sockets.push(sock);
     return sock;
   };
-  const wsClient = new OrcinusWsClient({
+  const wsClient = new UgglaWsClient({
     url: "ws://localhost/v1/ws",
     baseDelayMs: 60_000,
     webSocketFactory,
@@ -200,7 +200,7 @@ describe("AppShell and createAppRouter", () => {
     );
 
     expect(await screen.findByText("Signed out")).toBeInTheDocument();
-    expect(screen.getByRole("heading", { name: /sign in to orcinusbot/i })).toBeInTheDocument();
+    expect(screen.getByRole("heading", { name: /sign in to uggla/i })).toBeInTheDocument();
     expect(screen.queryByTestId("sign-out-button")).not.toBeInTheDocument();
   });
 
@@ -275,7 +275,7 @@ describe("AppShell and createAppRouter", () => {
     // Clicking brand link also closes mobile menu
     await user.click(menuButton);
     expect(menuButton).toHaveAttribute("aria-expanded", "true");
-    await user.click(screen.getByRole("link", { name: "OrcinusBot" }));
+    await user.click(screen.getByRole("link", { name: "Uggla" }));
     expect(menuButton).toHaveAttribute("aria-expanded", "false");
 
     // Sign out
@@ -291,7 +291,7 @@ describe("AppShell and createAppRouter", () => {
     const router = createAppRouter(createMemoryHistory({ initialEntries: ["/bots"] }));
 
     function NotificationHarness(): React.ReactElement {
-      const { pushNotification } = useOrcinusApp();
+      const { pushNotification } = useUgglaApp();
       return (
         <button
           type="button"
@@ -316,7 +316,7 @@ describe("AppShell and createAppRouter", () => {
     }
 
     render(
-      <OrcinusAppProvider
+      <UgglaAppProvider
         apiClient={apiClient}
         wsClient={wsClient}
         initialSession={ADMIN_SESSION}
@@ -325,7 +325,7 @@ describe("AppShell and createAppRouter", () => {
       >
         <RouterProvider router={router} />
         <NotificationHarness />
-      </OrcinusAppProvider>,
+      </UgglaAppProvider>,
     );
 
     const toggleBtn = await screen.findByRole("button", { name: /notifications \(0\)/i });
@@ -373,7 +373,7 @@ describe("AppShell and createAppRouter", () => {
     const router = createAppRouter(createMemoryHistory({ initialEntries: ["/settings"] }));
 
     function ExpireTrigger(): React.ReactElement {
-      const { api } = useOrcinusApp();
+      const { api } = useUgglaApp();
       return (
         <button
           type="button"
@@ -388,7 +388,7 @@ describe("AppShell and createAppRouter", () => {
     }
 
     render(
-      <OrcinusAppProvider
+      <UgglaAppProvider
         apiClient={apiClient}
         wsClient={wsClient}
         initialSession={ADMIN_SESSION}
@@ -397,7 +397,7 @@ describe("AppShell and createAppRouter", () => {
       >
         <RouterProvider router={router} />
         <ExpireTrigger />
-      </OrcinusAppProvider>,
+      </UgglaAppProvider>,
     );
 
     // The sidebar loads bots on mount, so the 401 can land before the click.
@@ -407,7 +407,7 @@ describe("AppShell and createAppRouter", () => {
     expect(banners[0]).toHaveTextContent(/your session has expired/i);
 
     // Navigating to /auth via the banner link hides the AppShell session-expired banner
-    await user.click(screen.getByRole("link", { name: /sign in to orcinusbot/i }));
+    await user.click(screen.getByRole("link", { name: /sign in to uggla/i }));
     await waitFor(() => {
       expect(screen.getAllByTestId("session-expired-banner")).toHaveLength(1);
     });
@@ -505,7 +505,7 @@ describe("AppShell and createAppRouter", () => {
     const router = createAppRouter(createMemoryHistory({ initialEntries: ["/settings"] }));
 
     render(
-      <OrcinusAppProvider
+      <UgglaAppProvider
         apiClient={apiClient}
         wsClient={wsClient}
         initialSession={ADMIN_SESSION}
@@ -513,7 +513,7 @@ describe("AppShell and createAppRouter", () => {
         loginEnabled
       >
         <RouterProvider router={router} />
-      </OrcinusAppProvider>,
+      </UgglaAppProvider>,
     );
 
     const routesToVisit: Array<{ path: string; testId: string }> = [

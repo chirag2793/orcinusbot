@@ -32,6 +32,15 @@ export type RunRecord = Schemas["RunRecord"];
 export type ActivityStep = Schemas["ActivityStep"];
 export type RunActivity = Schemas["RunActivity"];
 export type BackgroundTask = Schemas["BackgroundTask"];
+export type JobOutput = Schemas["JobOutput"];
+export type PauseState = Schemas["PauseState"];
+export type RestartState = Schemas["RestartState"];
+export type RunProgress = Schemas["RunProgress"];
+export type BudgetUse = Schemas["BudgetUse"];
+export type JobForecast = Schemas["JobForecast"];
+export type SessionMemory = Schemas["SessionMemory"];
+export type SearchHit = Schemas["SearchHit"];
+export type TimelineEntry = Schemas["TimelineEntry"];
 export type PageSummary = Schemas["PageSummary"];
 export type PageView = Schemas["PageView"];
 
@@ -85,7 +94,7 @@ export type EnterprisePolicyLock = Schemas["EnterprisePolicyLock"];
 export type LocalSurfaceSettings = Schemas["LocalSurfaceSettings"];
 export type PolicyLockState = Schemas["PolicyLockState"];
 
-/** Mirrors `crates/orcinus-agent/src/ws.rs::WsClientFrame`. */
+/** Mirrors `crates/uggla-agent/src/ws.rs::WsClientFrame`. */
 export type WsClientFrame =
   | { type: "subscribe"; session_id: string; last_seq: number }
   | { type: "message"; session_id: string; content: string }
@@ -138,7 +147,7 @@ export interface AgentEventErrorPayload {
 }
 
 /**
- * Mirrors `crates/orcinus-agent/src/context.rs::AgentEvent`
+ * Mirrors `crates/uggla-agent/src/context.rs::AgentEvent`
  * (externally tagged serde enum with `snake_case` variant keys).
  */
 export type AgentEvent =
@@ -150,13 +159,13 @@ export type AgentEvent =
   | { usage: AgentEventUsagePayload }
   | { error: AgentEventErrorPayload };
 
-/** Mirrors `crates/orcinus-agent/src/ws.rs::WsServerFrame` (`#[serde(flatten)]` on `event`). */
+/** Mirrors `crates/uggla-agent/src/ws.rs::WsServerFrame` (`#[serde(flatten)]` on `event`). */
 export type WsServerFrame = {
   event_seq: number;
   session_id: string;
 } & AgentEvent;
 
-/** Mirrors `crates/orcinus-sandbox/src/stream.rs::StreamClientMessage`. */
+/** Mirrors `crates/uggla-sandbox/src/stream.rs::StreamClientMessage`. */
 export type StreamClientMessage =
   | { type: "ping" }
   | { type: "pointer"; x: number; y: number; button: number }
@@ -165,7 +174,7 @@ export type StreamClientMessage =
   | { type: "terminal_input"; session_id: string; data: number[] }
   | { type: "close" };
 
-/** Mirrors `crates/orcinus-sandbox/src/stream.rs::StreamServerMessage`. */
+/** Mirrors `crates/uggla-sandbox/src/stream.rs::StreamServerMessage`. */
 export type StreamServerMessage =
   | { type: "pong" }
   | { type: "screen_png"; png: number[] }

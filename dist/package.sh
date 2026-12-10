@@ -1,8 +1,8 @@
 #!/usr/bin/env bash
 # Builds the headless Linux tarball from release binaries and signs it (FR-009).
 #
-#   cargo build --release -p server-local -p orcinus-receipts
-#   ORCINUS_SIGN_KEY=release.key dist/package.sh [OUT_DIR]
+#   cargo build --release -p server-local -p uggla-receipts
+#   UGGLA_SIGN_KEY=release.key dist/package.sh [OUT_DIR]
 #
 # The key is an RSA or EC private key kept outside the repository. `--unsigned` makes a
 # test bundle, which the installer refuses unless told `--allow-unsigned`.
@@ -18,13 +18,13 @@ for arg in "$@"; do
     *) OUT_DIR="$arg" ;;
   esac
 done
-VERSION="${ORCINUS_VERSION:-0.1.0}"
-BIN_SOURCE="${ORCINUS_BIN_SOURCE:-$ROOT_DIR/target/release}"
-WEB_SOURCE="${ORCINUS_WEB_DIST:-}"
-SIGN_KEY="${ORCINUS_SIGN_KEY:-}"
+VERSION="${UGGLA_VERSION:-0.1.0}"
+BIN_SOURCE="${UGGLA_BIN_SOURCE:-$ROOT_DIR/target/release}"
+WEB_SOURCE="${UGGLA_WEB_DIST:-}"
+SIGN_KEY="${UGGLA_SIGN_KEY:-}"
 
 if [[ "$UNSIGNED" != "1" && ! -f "$SIGN_KEY" ]]; then
-  echo "ERROR: set ORCINUS_SIGN_KEY to the release signing key, or pass --unsigned" >&2
+  echo "ERROR: set UGGLA_SIGN_KEY to the release signing key, or pass --unsigned" >&2
   exit 1
 fi
 for bin in server-local receipt-verify; do
@@ -36,12 +36,12 @@ done
 
 STAGE="$(mktemp -d)"
 trap 'rm -rf "$STAGE"' EXIT
-BUNDLE="$STAGE/orcinus-${VERSION}"
+BUNDLE="$STAGE/uggla-${VERSION}"
 mkdir -p "$OUT_DIR" "$BUNDLE"
 
-install -m 0755 "$BIN_SOURCE/server-local" "$BUNDLE/orcinus-server"
+install -m 0755 "$BIN_SOURCE/server-local" "$BUNDLE/uggla-server"
 install -m 0755 "$BIN_SOURCE/receipt-verify" "$BUNDLE/receipt-verify"
-install -m 0644 "$ROOT_DIR/dist/orcinus.service" "$BUNDLE/orcinus.service"
+install -m 0644 "$ROOT_DIR/dist/uggla.service" "$BUNDLE/uggla.service"
 install -m 0755 "$ROOT_DIR/dist/install.sh" "$BUNDLE/install.sh"
 # The web app is built here with sign-in on: a plain development build has it off, and
 # nobody could sign in to the installed server.
@@ -52,7 +52,7 @@ fi
 if [[ -f "$WEB_SOURCE/index.html" ]]; then
   cp -R "$WEB_SOURCE" "$BUNDLE/web"
 else
-  echo "NOTE: no web build (install pnpm or set ORCINUS_WEB_DIST); the bundle serves the API only" >&2
+  echo "NOTE: no web build (install pnpm or set UGGLA_WEB_DIST); the bundle serves the API only" >&2
 fi
 
 (
@@ -65,8 +65,8 @@ fi
   fi
 )
 
-TARBALL="$OUT_DIR/orcinus-local-${VERSION}-linux-$(uname -m).tar.gz"
-tar -C "$STAGE" -czf "$TARBALL" "orcinus-${VERSION}"
+TARBALL="$OUT_DIR/uggla-local-${VERSION}-linux-$(uname -m).tar.gz"
+tar -C "$STAGE" -czf "$TARBALL" "uggla-${VERSION}"
 (cd "$OUT_DIR" && sha256sum "$(basename "$TARBALL")" > "$(basename "$TARBALL").sha256")
 if [[ "$UNSIGNED" != "1" ]]; then
   openssl dgst -sha256 -sign "$SIGN_KEY" -out "$TARBALL.sig" "$TARBALL"

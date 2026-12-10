@@ -3,16 +3,16 @@ use std::fmt;
 use std::sync::{Arc, Mutex};
 
 use chrono::Utc;
-use orcinus_core::SandboxId;
-use orcinus_sandbox::protocol::TelemetrySpan;
-use orcinus_sandbox::telemetry::{TelemetryConfig, TelemetryScrubber};
-use orcinus_store::{Store, audit};
-use orcinus_store_sqlite::{SqliteKeySource, SqliteStore, SqliteStoreConfig};
 use secrecy::SecretString;
 use tempfile::tempdir;
 use tracing::Subscriber;
 use tracing_subscriber::Layer;
 use tracing_subscriber::layer::{Context, SubscriberExt};
+use uggla_core::SandboxId;
+use uggla_sandbox::protocol::TelemetrySpan;
+use uggla_sandbox::telemetry::{TelemetryConfig, TelemetryScrubber};
+use uggla_store::{Store, audit};
+use uggla_store_sqlite::{SqliteKeySource, SqliteStore, SqliteStoreConfig};
 
 #[derive(Clone, Default)]
 struct CaptureLayer(Arc<Mutex<String>>);

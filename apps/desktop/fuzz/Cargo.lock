@@ -1224,7 +1224,7 @@ source = "registry+https://github.com/rust-lang/crates.io-index"
 checksum = "c08d65885ee38876c4f86fa503fb49d7b507c2b62552df7c70b2fce627e06381"
 
 [[package]]
-name = "orcinus-core"
+name = "uggla-core"
 version = "0.1.0"
 dependencies = [
  "chrono",
@@ -1236,14 +1236,14 @@ dependencies = [
 ]
 
 [[package]]
-name = "orcinus-desktop"
+name = "uggla-desktop"
 version = "0.1.0"
 dependencies = [
  "chrono",
  "ed25519-dalek",
  "hex",
- "orcinus-core",
- "orcinus-store",
+ "uggla-core",
+ "uggla-store",
  "rand 0.8.8",
  "serde",
  "serde_json",
@@ -1258,25 +1258,25 @@ dependencies = [
 ]
 
 [[package]]
-name = "orcinus-desktop-fuzz"
+name = "uggla-desktop-fuzz"
 version = "0.0.0"
 dependencies = [
  "ed25519-dalek",
  "libfuzzer-sys",
- "orcinus-core",
- "orcinus-desktop",
- "orcinus-import",
- "orcinus-sandbox",
+ "uggla-core",
+ "uggla-desktop",
+ "uggla-import",
+ "uggla-sandbox",
  "serde_json",
 ]
 
 [[package]]
-name = "orcinus-import"
+name = "uggla-import"
 version = "0.1.0"
 dependencies = [
  "chrono",
- "orcinus-core",
- "orcinus-store",
+ "uggla-core",
+ "uggla-store",
  "serde",
  "serde_json",
  "thiserror 2.0.21",
@@ -1284,7 +1284,7 @@ dependencies = [
 ]
 
 [[package]]
-name = "orcinus-sandbox"
+name = "uggla-sandbox"
 version = "0.1.0"
 dependencies = [
  "async-trait",
@@ -1296,7 +1296,7 @@ dependencies = [
  "hex",
  "hickory-resolver",
  "hmac",
- "orcinus-core",
+ "uggla-core",
  "portable-pty",
  "regex",
  "rustls",
@@ -1313,7 +1313,7 @@ dependencies = [
 ]
 
 [[package]]
-name = "orcinus-store"
+name = "uggla-store"
 version = "0.1.0"
 dependencies = [
  "async-trait",
@@ -1321,7 +1321,7 @@ dependencies = [
  "chrono",
  "ciborium",
  "hmac",
- "orcinus-core",
+ "uggla-core",
  "rand 0.8.8",
  "secrecy",
  "serde",

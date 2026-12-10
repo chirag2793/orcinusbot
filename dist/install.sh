@@ -11,15 +11,15 @@ set -euo pipefail
 
 ACTION="install"
 BUNDLE_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
-PREFIX="${ORCINUS_PREFIX:-/usr/local}"
-BIN_DIR="${ORCINUS_BIN_DIR:-}"
-DATA_DIR="${ORCINUS_DATA_DIR:-/var/lib/orcinus}"
-CONF_DIR="${ORCINUS_CONF_DIR:-/etc/orcinus}"
-SYSTEMD_DIR="${ORCINUS_SYSTEMD_DIR:-/etc/systemd/system}"
-PUBKEY_FILE="${ORCINUS_PUBKEY_FILE:-}"
+PREFIX="${UGGLA_PREFIX:-/usr/local}"
+BIN_DIR="${UGGLA_BIN_DIR:-}"
+DATA_DIR="${UGGLA_DATA_DIR:-/var/lib/uggla}"
+CONF_DIR="${UGGLA_CONF_DIR:-/etc/uggla}"
+SYSTEMD_DIR="${UGGLA_SYSTEMD_DIR:-/etc/systemd/system}"
+PUBKEY_FILE="${UGGLA_PUBKEY_FILE:-}"
 ALLOW_UNSIGNED=0
-DRY_RUN="${ORCINUS_DRY_RUN:-0}"
-SERVICE_USER="orcinus"
+DRY_RUN="${UGGLA_DRY_RUN:-0}"
+SERVICE_USER="uggla"
 
 while [[ $# -gt 0 ]]; do
   case "$1" in
@@ -36,8 +36,8 @@ while [[ $# -gt 0 ]]; do
   esac
 done
 BIN_DIR="${BIN_DIR:-$PREFIX/bin}"
-SHARE_DIR="$PREFIX/share/orcinus"
-BINARIES=(orcinus-server receipt-verify)
+SHARE_DIR="$PREFIX/share/uggla"
+BINARIES=(uggla-server receipt-verify)
 
 die() {
   echo "ERROR: $*" >&2
@@ -61,7 +61,7 @@ verify_bundle() {
     awk -v want="$file" '{ sub(/^[0-9a-f]+  /, ""); if ($0 == want) found = 1 }
       END { exit !found }' SHA256SUMS || die "$file is not listed in SHA256SUMS"
   done < <(find . \( -type f -o -type l \) ! -name SHA256SUMS ! -name SHA256SUMS.sig -printf '%P\0')
-  for file in "${BINARIES[@]}" orcinus.service; do
+  for file in "${BINARIES[@]}" uggla.service; do
     [[ -f "$file" ]] || die "the bundle has no $file"
   done
   cd - >/dev/null
@@ -84,32 +84,32 @@ configure() {
   credential db-passphrase 32
   credential api-token 32
   credential llm-api-key 0
-  if [[ ! -e "$CONF_DIR/orcinus.env" ]]; then
+  if [[ ! -e "$CONF_DIR/uggla.env" ]]; then
     {
       echo "# Settings only. Secrets go in the files under $CONF_DIR/credentials."
-      echo "#ORCINUS_LLM_PROVIDER=openai-compat"
-      echo "#ORCINUS_LLM_BASE_URL=http://127.0.0.1:11434/v1"
-      echo "#ORCINUS_BIND_ADDR=127.0.0.1:8081"
+      echo "#UGGLA_LLM_PROVIDER=openai-compat"
+      echo "#UGGLA_LLM_BASE_URL=http://127.0.0.1:11434/v1"
+      echo "#UGGLA_BIND_ADDR=127.0.0.1:8081"
       echo "# Residency is EU unless set to other; an EU organisation also needs the region."
-      echo "#ORCINUS_ORG_RESIDENCY=eu"
-      echo "#ORCINUS_LLM_REGION=eu-central-1"
+      echo "#UGGLA_ORG_RESIDENCY=eu"
+      echo "#UGGLA_LLM_REGION=eu-central-1"
       if [[ -d "$BUNDLE_DIR/web" ]]; then
-        echo "ORCINUS_WEB_DIR=$SHARE_DIR/web"
+        echo "UGGLA_WEB_DIR=$SHARE_DIR/web"
       fi
-    } > "$CONF_DIR/orcinus.env"
+    } > "$CONF_DIR/uggla.env"
   fi
 }
 
 systemctl_if_live() {
   [[ "$DRY_RUN" == "1" ]] && return 0
   command -v systemctl >/dev/null 2>&1 && [[ -d /run/systemd/system ]] || {
-    echo "NOTE: systemd is not running; start orcinus.service yourself" >&2
+    echo "NOTE: systemd is not running; start uggla.service yourself" >&2
     return 0
   }
   systemctl daemon-reload
-  systemctl enable orcinus.service
-  systemctl restart orcinus.service ||
-    die "installed, but the service did not start: journalctl -u orcinus"
+  systemctl enable uggla.service
+  systemctl restart uggla.service ||
+    die "installed, but the service did not start: journalctl -u uggla"
 }
 
 if [[ "$DRY_RUN" != "1" && "$(id -u)" != "0" ]]; then
@@ -139,10 +139,10 @@ case "$ACTION" in
       chmod -R u=rwX,go=rX "$SHARE_DIR/web"
     fi
     sed -e "s|/usr/local/bin/|$BIN_DIR/|g" \
-      -e "s|/etc/orcinus/|$CONF_DIR/|g" \
-      -e "s|/var/lib/orcinus|$DATA_DIR|g" \
-      "$BUNDLE_DIR/orcinus.service" > "$SYSTEMD_DIR/orcinus.service"
-    chmod 0644 "$SYSTEMD_DIR/orcinus.service"
+      -e "s|/etc/uggla/|$CONF_DIR/|g" \
+      -e "s|/var/lib/uggla|$DATA_DIR|g" \
+      "$BUNDLE_DIR/uggla.service" > "$SYSTEMD_DIR/uggla.service"
+    chmod 0644 "$SYSTEMD_DIR/uggla.service"
     systemctl_if_live
     echo "OK: $ACTION completed (data in $DATA_DIR, settings in $CONF_DIR)"
     echo "Sign in with the token in $CONF_DIR/credentials/api-token"

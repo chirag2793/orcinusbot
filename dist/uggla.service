@@ -1,0 +1,50 @@
+[Unit]
+Description=Uggla Headless Local Runtime
+After=network-online.target
+Wants=network-online.target
+
+[Service]
+Type=simple
+User=uggla
+Group=uggla
+StateDirectory=uggla
+StateDirectoryMode=0700
+WorkingDirectory=/var/lib/uggla
+Environment=UGGLA_DB_PATH=/var/lib/uggla/uggla.db
+Environment=RUST_LOG=info
+# Settings that are not secret: model provider, bind address.
+EnvironmentFile=-/etc/uggla/uggla.env
+# Secrets are root-only files that systemd hands to this service alone. None is ever
+# put in the environment.
+LoadCredential=db-passphrase:/etc/uggla/credentials/db-passphrase
+LoadCredential=api-token:/etc/uggla/credentials/api-token
+LoadCredential=llm-api-key:/etc/uggla/credentials/llm-api-key
+Environment=UGGLA_DB_PASSPHRASE_FILE=%d/db-passphrase
+Environment=UGGLA_API_TOKEN_FILE=%d/api-token
+Environment=UGGLA_LLM_API_KEY_FILE=%d/llm-api-key
+ExecStart=/usr/local/bin/uggla-server
+Restart=on-failure
+RestartSec=5s
+
+# Hardening (R10 / FR-009)
+NoNewPrivileges=yes
+ProtectSystem=strict
+ProtectHome=yes
+PrivateTmp=yes
+PrivateDevices=yes
+ProtectKernelTunables=yes
+ProtectKernelModules=yes
+ProtectControlGroups=yes
+RestrictSUIDSGID=yes
+RestrictNamespaces=yes
+LockPersonality=yes
+MemoryDenyWriteExecute=yes
+CapabilityBoundingSet=
+AmbientCapabilities=
+SystemCallFilter=@system-service
+RestrictAddressFamilies=AF_INET AF_INET6 AF_UNIX
+ReadWritePaths=/var/lib/uggla
+UMask=0077
+
+[Install]
+WantedBy=multi-user.target

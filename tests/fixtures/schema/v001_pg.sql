@@ -1,6 +1,6 @@
 -- Roles are created by scripts/pg-bootstrap.sql:
---   orcinus_owner (NOLOGIN or provisioning role, owns tables)
---   orcinus_app   (LOGIN, NOSUPERUSER, NOCREATEDB, NOCREATEROLE, NOBYPASSRLS)
+--   uggla_owner (NOLOGIN or provisioning role, owns tables)
+--   uggla_app   (LOGIN, NOSUPERUSER, NOCREATEDB, NOCREATEROLE, NOBYPASSRLS)
 
 CREATE TABLE schema_migrations (
   version     INT PRIMARY KEY,
@@ -94,6 +94,6 @@ CREATE POLICY tenant_isolation ON organizations
   USING (id = nullif(current_setting('app.org_id', true), '')::uuid)
   WITH CHECK (id = nullif(current_setting('app.org_id', true), '')::uuid);
 
-GRANT SELECT, INSERT ON audit, org_audit_keys TO orcinus_app;
-GRANT SELECT, INSERT, UPDATE, DELETE ON subject_keys, provider_zdr_policies, retention_policies TO orcinus_app;
-GRANT SELECT ON organizations TO orcinus_app;
+GRANT SELECT, INSERT ON audit, org_audit_keys TO uggla_app;
+GRANT SELECT, INSERT, UPDATE, DELETE ON subject_keys, provider_zdr_policies, retention_policies TO uggla_app;
+GRANT SELECT ON organizations TO uggla_app;

@@ -2,12 +2,12 @@ use std::sync::Arc;
 use std::sync::atomic::{AtomicUsize, Ordering};
 
 use chrono::Utc;
-use orcinus_core::{OrgId, OrgResidency, SubjectId};
-use orcinus_llm::budget::{BudgetService, ReserveOutcome};
-use orcinus_store::{BotRecord, BotState, BudgetRecord, RunRecord, RunState, SessionRecord, Store};
-use orcinus_store_sqlite::{SqliteKeySource, SqliteStore, SqliteStoreConfig};
-use orcinus_tests::PgTestHarness;
 use tempfile::tempdir;
+use uggla_core::{OrgId, OrgResidency, SubjectId};
+use uggla_llm::budget::{BudgetService, ReserveOutcome};
+use uggla_store::{BotRecord, BotState, BudgetRecord, RunRecord, RunState, SessionRecord, Store};
+use uggla_store_sqlite::{SqliteKeySource, SqliteStore, SqliteStoreConfig};
+use uggla_tests::PgTestHarness;
 use uuid::Uuid;
 use zeroize::Zeroizing;
 

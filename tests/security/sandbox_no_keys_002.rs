@@ -3,18 +3,18 @@ use std::net::SocketAddr;
 use std::path::PathBuf;
 use std::sync::Arc;
 
-use orcinus_core::{OrgId, OrgResidency, SandboxId};
-use orcinus_guest::{GuestConfig, serve_channel};
-use orcinus_sandbox::container::ContainerDriver;
-use orcinus_sandbox::derived_creds::{DerivedCredentialAuthority, DerivedCredentialClaims};
-use orcinus_sandbox::driver::{SandboxQuota, SandboxSpec};
-use orcinus_sandbox::egress::EgressPolicyConfig;
-use orcinus_sandbox::protocol::{
+use secrecy::SecretString;
+use uggla_core::{OrgId, OrgResidency, SandboxId};
+use uggla_guest::{GuestConfig, serve_channel};
+use uggla_sandbox::container::ContainerDriver;
+use uggla_sandbox::derived_creds::{DerivedCredentialAuthority, DerivedCredentialClaims};
+use uggla_sandbox::driver::{SandboxQuota, SandboxSpec};
+use uggla_sandbox::egress::EgressPolicyConfig;
+use uggla_sandbox::protocol::{
     Frame, Message, PROTO_VERSION, read_frame, verify_hello_mac, write_frame,
 };
-use orcinus_store::Store;
-use orcinus_store_sqlite::{SqliteKeySource, SqliteStore, SqliteStoreConfig};
-use secrecy::SecretString;
+use uggla_store::Store;
+use uggla_store_sqlite::{SqliteKeySource, SqliteStore, SqliteStoreConfig};
 use uuid::Uuid;
 use zeroize::Zeroizing;
 
@@ -38,7 +38,7 @@ async fn sc007_no_provider_keys_in_sandbox_filesystem_env_or_derived_creds() {
         .unwrap(),
     );
     store.migrate().await.unwrap();
-    let org_id = orcinus_core::LOCAL_ORG_ID;
+    let org_id = uggla_core::LOCAL_ORG_ID;
     store.ensure_org(org_id, OrgResidency::Eu).await.unwrap();
     let scope = store.scope(org_id).await.unwrap();
 
@@ -85,7 +85,7 @@ async fn sc007_no_provider_keys_in_sandbox_filesystem_env_or_derived_creds() {
     let spec = SandboxSpec {
         sandbox_id,
         bot_id: Uuid::new_v4(),
-        image: "orcinusbot/guest:s1".into(),
+        image: "uggla/guest:s1".into(),
         workspace_dir: sandbox_ws.clone(),
         channel_dir: dir.path().join("chan"),
         egress_proxy_addr: SocketAddr::from(([127, 0, 0, 1], 8888)),

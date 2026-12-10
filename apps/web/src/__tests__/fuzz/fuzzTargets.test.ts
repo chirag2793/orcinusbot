@@ -228,7 +228,7 @@ describe("Fuzz targets with checked-in corpora and fast-check mutations", () => 
           // URL parsing never throws uncaught exceptions when wrapped cleanly.
           expect(() => {
             try {
-              return new URL(rawParam, "https://orcinus.invalid").pathname;
+              return new URL(rawParam, "https://uggla.invalid").pathname;
             } catch {
               return null;
             }
@@ -240,7 +240,7 @@ describe("Fuzz targets with checked-in corpora and fast-check mutations", () => 
             createAppRouter(createMemoryHistory({ initialEntries: [sanitizedPath] })),
           ).not.toThrow();
 
-          // encodeSegment inside OrcinusApiClient fails closed on blank input or escapes segment delimiters.
+          // encodeSegment inside UgglaApiClient fails closed on blank input or escapes segment delimiters.
           const captured: { url: string | null } = { url: null };
           const api = createApiClient({
             fetchImpl: (input) => {

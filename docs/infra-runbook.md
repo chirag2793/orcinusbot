@@ -5,7 +5,7 @@ Addresses Infrastructure Checklist open items (`CHK007`–`CHK010`, `CHK012`).
 ## 1. RDS TLS 1.3 Parameter Fallback (`CHK007`)
 
 - `infra/terraform/modules/rds/main.tf` configures `rds.force_ssl = 1` and `ssl_min_protocol_version = "TLSv1.3"` (`enforce_server_tls_min_version = true`).
-- During the first dev-account `terraform apply` (and RDS Postgres 16 validation), verify RDS accepts `ssl_min_protocol_version = "TLSv1.3"`. If rejected by the RDS parameter family, set `enforce_server_tls_min_version = false`; client-side enforcement in `orcinus-store-pg` (`rustls` TLS 1.3 preflight + `pg_stat_ssl` assertion) plus `rds.force_ssl = 1` and data-tier SG isolation remain mandatory.
+- During the first dev-account `terraform apply` (and RDS Postgres 16 validation), verify RDS accepts `ssl_min_protocol_version = "TLSv1.3"`. If rejected by the RDS parameter family, set `enforce_server_tls_min_version = false`; client-side enforcement in `uggla-store-pg` (`rustls` TLS 1.3 preflight + `pg_stat_ssl` assertion) plus `rds.force_ssl = 1` and data-tier SG isolation remain mandatory.
 
 ## 2. Per-Environment Cost Ceilings (`CHK008`)
 
@@ -20,10 +20,10 @@ Addresses Infrastructure Checklist open items (`CHK007`–`CHK010`, `CHK012`).
 
 ## 4. Terraform State Protection (`CHK010`)
 
-- Each environment (`dev`, `staging`, `prod`) uses a dedicated S3 state bucket and DynamoDB lock table inside its own AWS account (`111111111111`, `222222222222`, `333333333333` placeholders), encrypted (`encrypt = true`), versioned, public-access blocked, and restricted to the account's `OrcinusTerraformDeploy` role.
+- Each environment (`dev`, `staging`, `prod`) uses a dedicated S3 state bucket and DynamoDB lock table inside its own AWS account (`111111111111`, `222222222222`, `333333333333` placeholders), encrypted (`encrypt = true`), versioned, public-access blocked, and restricted to the account's `UgglaTerraformDeploy` role.
 
 ## 5. Tagging, Naming, and Drift Detection (`CHK012`)
 
-- **Naming**: `orcinus-<env>-<resource>` across VPC, KMS aliases, RDS, and S3 buckets.
-- **Tagging**: `providers.tf` enforces `default_tags` (`Project = "OrcinusBot"`, `Environment`, `ManagedBy = "Terraform"`).
+- **Naming**: `uggla-<env>-<resource>` across VPC, KMS aliases, RDS, and S3 buckets.
+- **Tagging**: `providers.tf` enforces `default_tags` (`Project = "Uggla"`, `Environment`, `ManagedBy = "Terraform"`).
 - **Drift Detection**: Scheduled nightly `terraform plan -detailed-exitcode` against non-prod sandbox accounts alerts `@chirag2793` via `.github/workflows/nightly.yml` if out-of-band console changes occur.

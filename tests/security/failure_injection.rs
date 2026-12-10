@@ -1,9 +1,9 @@
 use std::fs;
 
-use orcinus_store::{Store, StoreError};
-use orcinus_store_sqlite::{SqliteKeySource, SqliteStore, SqliteStoreConfig};
 use secrecy::SecretString;
 use tempfile::tempdir;
+use uggla_store::{Store, StoreError};
+use uggla_store_sqlite::{SqliteKeySource, SqliteStore, SqliteStoreConfig};
 
 #[tokio::test]
 async fn sqlite_keying_fault_injection_never_falls_back_to_plaintext() {
@@ -65,7 +65,7 @@ async fn sqlite_keying_fault_injection_never_falls_back_to_plaintext() {
     let err_no_key = SqliteStore::open(SqliteStoreConfig {
         db_path: dir.path().join("fresh_locked.db"),
         key_source: SqliteKeySource::KeychainOrPassphrase {
-            service: "orcinusbot-nonexistent-test-service".into(),
+            service: "uggla-nonexistent-test-service".into(),
             account: "nonexistent-account".into(),
             passphrase: None,
             salt_path: dir.path().join("fresh_locked.salt"),

@@ -18,7 +18,7 @@ import {
   TabsTrigger,
 } from "../../components/ui";
 import { formatExplicitTimestamp } from "../../i18n";
-import { useOrcinusApp } from "../../state/sessionStore";
+import { useUgglaApp } from "../../state/sessionStore";
 
 export type LiveViewTransportKind = "ws-png" | "novnc" | "webrtc";
 
@@ -322,7 +322,7 @@ export function LiveViewPanel({
 }: LiveViewPanelProps): React.ReactElement {
   const intl = useIntl();
   const Heading = embedded ? "h2" : "h1";
-  const { api, ws, session, timeZone } = useOrcinusApp();
+  const { api, ws, session, timeZone } = useUgglaApp();
 
   const [sandboxId, setSandboxId] = React.useState<string>(initialSandboxId ?? DEFAULT_SANDBOX_ID);
   const [transport, setTransport] = React.useState<LiveViewTransportKind>(defaultTransport);

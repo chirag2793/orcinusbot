@@ -25,7 +25,7 @@ import {
   Switch,
 } from "../../components/ui";
 import { formatExplicitTimestamp } from "../../i18n";
-import { useOrcinusApp } from "../../state/sessionStore";
+import { useUgglaApp } from "../../state/sessionStore";
 import {
   CONNECTOR_CATEGORIES,
   type ConnectorCategory,
@@ -78,7 +78,7 @@ function badgeVariantForInstallState(state: ConnectorInstallState): BadgeVariant
 }
 
 export function ConnectorsView(): React.ReactElement {
-  const { api, policyLock, timeZone } = useOrcinusApp();
+  const { api, policyLock, timeZone } = useUgglaApp();
   const intl = useIntl();
 
   const connectorsQuery = useQuery({
@@ -398,7 +398,7 @@ export function ConnectorsView(): React.ReactElement {
                 <ShieldAlert size={14} aria-hidden="true" />{" "}
                 <FormattedMessage
                   id="connectors.unverifiedWarning"
-                  defaultMessage="This connector is not verified by Orcinus. Review requested scopes before enabling."
+                  defaultMessage="This connector is not verified by Uggla. Review requested scopes before enabling."
                 />
               </Banner>
             ) : null}

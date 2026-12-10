@@ -16,7 +16,7 @@ Tests first. Depends on 002 (runs, lease), 003 (approvals, vault), 004 (computer
 ## Phase B — The bot uses the browser (US1)
 - [x] T006 Tests: stale and foreign refs, write classification, injection pages, taint propagation
 - [x] T007 Launch, snapshot and action commands in the guest; connect `cdp.rs`
-  - _Status (2026-12-09 audit):_ Real. `crates/orcinus-guest/src/browser/chromium.rs` launches Chromium and drives it over DevTools (navigate, accessibility tree, screenshot, click/type/focus, key, scroll, fill). The earlier HTTP-fetch simulation remains only as `BrowserEngine::TestDouble` for in-process tests, and the `sandboxd` binary refuses to use it unless `ORCINUS_BROWSER_TEST_DOUBLE=1`.
+  - _Status (2026-12-09 audit):_ Real. `crates/uggla-guest/src/browser/chromium.rs` launches Chromium and drives it over DevTools (navigate, accessibility tree, screenshot, click/type/focus, key, scroll, fill). The earlier HTTP-fetch simulation remains only as `BrowserEngine::TestDouble` for in-process tests, and the `sandboxd` binary refuses to use it unless `UGGLA_BROWSER_TEST_DOUBLE=1`.
 - [x] T008 Browser tools with risk classes in the agent loop
 - [x] T009 Resolve FR-013 (vision) with owner
 - **Gate B**: a bot completes a browsing task in the shipped server.
@@ -41,7 +41,7 @@ Tests first. Depends on 002 (runs, lease), 003 (approvals, vault), 004 (computer
 - [x] T017 Scripted 20-task suite (SC-001)
   - _Status (2026-12-09 audit):_ The 20-task suite (SC-001) runs against `TestDouble` on a local site, so it measures the tool plumbing, not browsing. SC-001 on real pages is **not measured**; the live tests are two smoke scenarios, not 20 tasks.
 - [ ] T018 Walk-through in a real browser against `server-local` (SC-006); update `docs/running-the-server.md`
-  - _Status (2026-12-09):_ **Partly done.** Done: `server-local` now defaults to browser mode with the 013 image (`ORCINUS_SANDBOX_BROWSER`), egress rules load fail-closed, and the full chain (container, tunnel, Chromium, stream, input, fill, seal) is exercised live through `ContainerDriver` (`browser_live_013`). **Not done:** a person driving `server-local` through the web Live View with a model-driven bot (needs an LLM key and a sign-in page), and the web canvas scaling check.
+  - _Status (2026-12-09):_ **Partly done.** Done: `server-local` now defaults to browser mode with the 013 image (`UGGLA_SANDBOX_BROWSER`), egress rules load fail-closed, and the full chain (container, tunnel, Chromium, stream, input, fill, seal) is exercised live through `ContainerDriver` (`browser_live_013`). **Not done:** a person driving `server-local` through the web Live View with a model-driven bot (needs an LLM key and a sign-in page), and the web canvas scaling check.
 - [x] T019 Failure injection: browser crash, guest kill, proxy loss
 - [x] T020 Threat model `docs/threat-models/013-bot-computer.md`
 - [ ] T021 Coverage and mutation thresholds

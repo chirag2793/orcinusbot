@@ -1,9 +1,9 @@
 use std::path::PathBuf;
 
-use orcinus_desktop::ipc::{IpcTransportConfig, bind_ipc_listener};
-use orcinus_desktop::tray::{TrayController, TrayStatus};
 use rand::RngCore;
 use tracing::info;
+use uggla_desktop::ipc::{IpcTransportConfig, bind_ipc_listener};
+use uggla_desktop::tray::{TrayController, TrayStatus};
 
 #[tokio::main]
 async fn main() {
@@ -18,7 +18,7 @@ async fn main() {
     let runtime_dir = std::env::var_os("XDG_RUNTIME_DIR")
         .map(PathBuf::from)
         .unwrap_or_else(std::env::temp_dir);
-    let sock_path = runtime_dir.join("orcinus-desktop.sock");
+    let sock_path = runtime_dir.join("uggla-desktop.sock");
 
     #[cfg(unix)]
     {

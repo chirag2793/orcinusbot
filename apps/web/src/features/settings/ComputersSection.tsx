@@ -3,7 +3,7 @@ import { ChevronDown } from "lucide-react";
 import { FormattedMessage, useIntl } from "react-intl";
 import type { BotRecord } from "../../api/types";
 import { Badge, Banner, Card, Skeleton } from "../../components/ui";
-import { useOrcinusApp } from "../../state/sessionStore";
+import { useUgglaApp } from "../../state/sessionStore";
 import { BotAvatar } from "../chat/BotAvatar";
 import { BlockedSites } from "../liveview/BlockedSites";
 import { LocalBrowserControl } from "../liveview/LocalBrowserControl";
@@ -16,7 +16,7 @@ function modelOf(bot: BotRecord): string {
 /** Where the bots run: this computer, the bots on it, and what each may reach. */
 export function ComputersSection(): React.ReactElement {
   const intl = useIntl();
-  const { api } = useOrcinusApp();
+  const { api } = useUgglaApp();
   const [bots, setBots] = React.useState<readonly BotRecord[] | null>(null);
   const [failed, setFailed] = React.useState(false);
 

@@ -11,15 +11,15 @@ workspace = true
 [features]
 default = ["edition-local"]
 edition-hosted = []
-edition-local = ["dep:orcinus-store-sqlite"]
+edition-local = ["dep:uggla-store-sqlite"]
 
 [dependencies]
 axum.workspace = true
-orcinus-agent.workspace = true
-orcinus-core.workspace = true
-orcinus-sandbox.workspace = true
-orcinus-store.workspace = true
-orcinus-store-sqlite = { workspace = true, optional = true }
+uggla-agent.workspace = true
+uggla-core.workspace = true
+uggla-sandbox.workspace = true
+uggla-store.workspace = true
+uggla-store-sqlite = { workspace = true, optional = true }
 secrecy.workspace = true
 serde_json.workspace = true
 tokio.workspace = true

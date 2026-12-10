@@ -24,7 +24,7 @@ export interface WebSocketLike {
 
 export type WebSocketFactory = (url: string) => WebSocketLike;
 
-export interface OrcinusWsClientOptions {
+export interface UgglaWsClientOptions {
   url?: string | undefined;
   webSocketFactory?: WebSocketFactory | undefined;
   baseDelayMs?: number | undefined;
@@ -352,7 +352,7 @@ function resolveDefaultWsUrl(path = "/v1/ws"): string {
   return `ws://127.0.0.1:8080${path}`;
 }
 
-export class OrcinusWsClient {
+export class UgglaWsClient {
   private readonly url: string;
   private readonly webSocketFactory: WebSocketFactory;
   private readonly baseDelayMs: number;
@@ -372,7 +372,7 @@ export class OrcinusWsClient {
   private readonly frameListeners = new Set<(frame: WsServerFrame) => void>();
   private readonly stateListeners = new Set<(state: WsConnectionState) => void>();
 
-  constructor(options: OrcinusWsClientOptions = {}) {
+  constructor(options: UgglaWsClientOptions = {}) {
     this.url = options.url ?? resolveDefaultWsUrl("/v1/ws");
     this.webSocketFactory =
       options.webSocketFactory ??

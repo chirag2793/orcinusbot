@@ -5,30 +5,30 @@ This directory implements **Bot Computer** (browser runtime in an isolated netwo
 ## Key Implemented Modules & Tests
 
 - **Database Migration v8 (`browser_profiles`, `help_requests`, `bot_files`, `bot_egress_rules`)**:
-  - `crates/orcinus-store/src/schema/{pg,sqlite}/013_bot_computer.sql` (PG forced RLS + grants)
-  - `crates/orcinus-store/src/models.rs`, `crates/orcinus-store/src/lib.rs` (`ComputerRepo`)
-  - `crates/orcinus-store-pg/src/repo_013.rs`, `crates/orcinus-store-sqlite/src/repo_013.rs`
+  - `crates/uggla-store/src/schema/{pg,sqlite}/013_bot_computer.sql` (PG forced RLS + grants)
+  - `crates/uggla-store/src/models.rs`, `crates/uggla-store/src/lib.rs` (`ComputerRepo`)
+  - `crates/uggla-store-pg/src/repo_013.rs`, `crates/uggla-store-sqlite/src/repo_013.rs`
   - `tests/contract/migrations_013.rs`
 - **Container Hardening, Seccomp & Egress Proxy Tunnel**:
   - `infra/docker/guest/Dockerfile`, `infra/docker/guest/LICENSES.txt`, `scripts/build-guest-image.sh`
-  - `crates/orcinus-sandbox/src/seccomp_chromium.rs` & `ContainerDriver::build_browser_container_config`
-  - `crates/orcinus-guest/src/proxy_bridge.rs` & `crates/orcinus-sandbox/src/egress.rs` (`domain_permitted`, redirect validation, rebinding + `peer_addr` checks, destination log)
+  - `crates/uggla-sandbox/src/seccomp_chromium.rs` & `ContainerDriver::build_browser_container_config`
+  - `crates/uggla-guest/src/proxy_bridge.rs` & `crates/uggla-sandbox/src/egress.rs` (`domain_permitted`, redirect validation, rebinding + `peer_addr` checks, destination log)
   - `tests/security/egress_escape_013.rs`
 - **Guest Browser Runtime, CDP & Agent Tools**:
-  - `crates/orcinus-guest/src/browser/{mod,launch,devtools,snapshot,input,screencast,files}.rs`
-  - `crates/orcinus-agent/src/sandbox.rs` (`classify_browser_tool_risk`, `browser_*`, `ask_human`, Vault fill, DEK profile seal/restore)
-  - `crates/orcinus-agent/src/agent_loop.rs` (`ask_human` durable `NeedsAttention` pause & checkpointed resume)
+  - `crates/uggla-guest/src/browser/{mod,launch,devtools,snapshot,input,screencast,files}.rs`
+  - `crates/uggla-agent/src/sandbox.rs` (`classify_browser_tool_risk`, `browser_*`, `ask_human`, Vault fill, DEK profile seal/restore)
+  - `crates/uggla-agent/src/agent_loop.rs` (`ask_human` durable `NeedsAttention` pause & checkpointed resume)
   - `tests/security/browser_cdp_013.rs`, `tests/security/leak_canaries_013.rs`, `tests/security/failure_injection_013.rs`
 - **Live Screen Stream, Control Lease, Help, Files, Egress & UI**:
-  - `crates/orcinus-sandbox/src/stream.rs` (`Scroll`, `StatusLine`, lease gating)
-  - `crates/orcinus-agent/src/computer_api.rs` & `api.rs` (`/v1/runs/{id}/help*`, `/v1/bots/{id}/files*`, `/v1/bots/{id}/profile`, `/v1/bots/{id}/egress*`, `/v1/sandboxes/{id}/stream`)
+  - `crates/uggla-sandbox/src/stream.rs` (`Scroll`, `StatusLine`, lease gating)
+  - `crates/uggla-agent/src/computer_api.rs` & `api.rs` (`/v1/runs/{id}/help*`, `/v1/bots/{id}/files*`, `/v1/bots/{id}/profile`, `/v1/bots/{id}/egress*`, `/v1/sandboxes/{id}/stream`)
   - `apps/web/src/features/liveview/LiveViewPanel.tsx` & `apps/web/src/features/liveview/liveview.test.tsx`
   - `tests/integration/bot_computer_013.rs` (WS live stream, zero frame persistence, durable `ask_human` resume, DEK profile erasure, files, origin-bound Vault fill, 20-task test-site benchmark)
 - **Phase Z Hardening**:
   - `docs/threat-models/013-bot-computer.md`, `docs/running-the-server.md`
-  - `crates/orcinus-sandbox/fuzz/fuzz_targets/{cdp_ax_tree,proxy_request_line,download_filename,host_guest_frame}.rs`
+  - `crates/uggla-sandbox/fuzz/fuzz_targets/{cdp_ax_tree,proxy_request_line,download_filename,host_guest_frame}.rs`
   - `tests/security/fuzz_013.rs`, `tests/props/bot_computer_013.rs`, `tests/supplychain/bot_computer_013_gates.rs`
-  - `crates/orcinus-agent/benches/bot_computer_013_bench.rs` + `tests/bench/baselines.json`
+  - `crates/uggla-agent/benches/bot_computer_013_bench.rs` + `tests/bench/baselines.json`
   - `.github/workflows/{ci,nightly}.yml`, `scripts/check-traceability.sh`
 
 ## What is real, and what is not (audit 2026-12-09)

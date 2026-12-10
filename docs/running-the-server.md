@@ -1,6 +1,6 @@
 # Running the server
 
-OrcinusBot is under development. This is the current setup for trying it, not a production guide.
+Uggla is under development. This is the current setup for trying it, not a production guide.
 
 ## Local edition
 
@@ -8,14 +8,24 @@ OrcinusBot is under development. This is the current setup for trying it, not a 
 # Web app with the sign-in page switched on. `npx` fetches pnpm, so it need not be installed.
 (cd apps/web && npx --yes pnpm@10 install && VITE_LOGIN_ENABLED=1 npx --yes pnpm@10 build)
 
-export ORCINUS_WEB_DIR=apps/web/dist
-export ORCINUS_LLM_PROVIDER=anthropic
-export ORCINUS_LLM_API_KEY=...                       # your own key
-export ORCINUS_ORG_RESIDENCY=other                   # see "Residency" below
+export UGGLA_WEB_DIR=apps/web/dist
+export UGGLA_LLM_PROVIDER=anthropic
+export UGGLA_LLM_API_KEY=...                       # your own key
+export UGGLA_ORG_RESIDENCY=other                   # see "Residency" below
 cargo run -p server-local
 ```
 
 Open <http://127.0.0.1:8081>. Set each bot's model to one your provider offers.
+
+For development, one script builds the backend and runs it together with the Vite dev server
+(<http://localhost:5173>). It reads settings from `~/.config/uggla/env` (format:
+`.config/uggla/env-example`) and prints a sign-in token. Ctrl-C stops both.
+
+- Linux and macOS: `./scripts/start.sh`
+- Windows (PowerShell): `pwsh -File scripts\windows\start.ps1`. Bot computers need Docker Desktop
+  and the `uggla/guest:013` image, which has to be built from WSL or Linux with
+  `scripts/build-guest-image.sh`. If neither is available and `UGGLA_SANDBOX` is unset, the script
+  starts without bot computers.
 
 ### Signing in
 
@@ -30,37 +40,37 @@ and keeps it (as an Argon2id hash, mode 0600) in `<database>.credentials.json`.
 - Five wrong attempts lock sign-in for a minute.
 - Forgot it? Delete `<database>.credentials.json` and restart: `admin` / `admin` is back, with the
   same forced change.
-- `ORCINUS_API_TOKEN` still works as an alternative ("Use the install token instead" on the page).
+- `UGGLA_API_TOKEN` still works as an alternative ("Use the install token instead" on the page).
   You only need it for scripts that call the API directly.
 
 ## Settings
 
 | Variable | Default | Meaning |
 | --- | --- | --- |
-| `ORCINUS_API_TOKEN` | none | Optional install token, for scripts and as a recovery sign-in. Hosted edition requires it. |
-| `ORCINUS_BIND_ADDR` | `127.0.0.1:8081` (hosted `:8080`) | Listen address. |
-| `ORCINUS_ALLOWED_ORIGINS` | the listen address | Browser origins allowed to open a WebSocket. |
-| `ORCINUS_WEB_DIR` | none | Built web app to serve. |
-| `ORCINUS_DB_PATH` | see `server-local` | Local database file. |
-| `ORCINUS_DB_PASSPHRASE` | none | Derives the local keys from a passphrase. Without it they live in the OS keychain. |
-| `ORCINUS_LLM_PROVIDER` | none | `anthropic`, `openai`, `gemini`, `deepseek` or `openai-compat`. Unset: every run fails. |
-| `ORCINUS_LLM_API_KEY` | none | Provider key. |
-| `ORCINUS_LLM_BASE_URL` | vendor address | Required for `openai-compat`. Plain `http` is accepted on localhost only. |
-| `ORCINUS_LLM_REGION` | unknown | Region of the provider endpoint. |
-| `ORCINUS_ORG_RESIDENCY` | `eu` | `eu` or `other`. |
-| `ORCINUS_SANDBOX` | off | `docker` gives each bot its own computer (local edition only). |
-| `ORCINUS_SANDBOX_IMAGE` | `orcinusbot/guest:013` (`s1` when browser mode is off) | Guest image. |
-| `ORCINUS_SANDBOX_BROWSER` | on | `0` runs terminal-only computers: the `s1` image and the plain container profile, with no browser. |
-| `ORCINUS_TAVILY_API_KEY`, `ORCINUS_BRAVE_API_KEY`, `ORCINUS_EXA_API_KEY`, `ORCINUS_YOUCOM_API_KEY`, `ORCINUS_FIRECRAWL_API_KEY` | unset | Enables that provider for the `web_search` tool and makes it the default. Without any key, search uses DuckDuckGo's free instant-answer endpoint, which returns nothing for general queries. |
-| `ORCINUS_SEARCH_PROVIDER` | first keyed provider | Picks the default provider (`tavily`, `brave`, `exa`, `youcom`, `firecrawl`, `duckduckgo`). Ignored if not configured. |
-| `ORCINUS_SANDBOX_CPUS`, `ORCINUS_SANDBOX_MEMORY_MB`, `ORCINUS_SANDBOX_PIDS`, `ORCINUS_SANDBOX_DISK_MB` | `2`, `2048`, `512`, `4096` | What one computer may use. Installing and building software needs more than browsing. |
-| `ORCINUS_LOCAL_BROWSER_BIN` | first of `google-chrome`, `chromium`, `brave-browser`, `microsoft-edge` on `PATH` | The browser used for the local browser (spec 016). The bot can use it only after you turn it on in the chat for that bot. |
-| `ORCINUS_LOCAL_BROWSER_HEADLESS` | off | `1` hides the window (tests, machines without a display). |
-| `ORCINUS_SANDBOX_MAX` | `4` | Most computers running at once. |
-| `ORCINUS_SANDBOX_IDLE_SECS` | `900` | A computer unused this long is removed. Its files are kept. |
-| `ORCINUS_EVENT_POLL_SECS` | `60` | How often connected apps are checked for new events. |
+| `UGGLA_API_TOKEN` | none | Optional install token, for scripts and as a recovery sign-in. Hosted edition requires it. |
+| `UGGLA_BIND_ADDR` | `127.0.0.1:8081` (hosted `:8080`) | Listen address. |
+| `UGGLA_ALLOWED_ORIGINS` | the listen address | Browser origins allowed to open a WebSocket. |
+| `UGGLA_WEB_DIR` | none | Built web app to serve. |
+| `UGGLA_DB_PATH` | see `server-local` | Local database file. |
+| `UGGLA_DB_PASSPHRASE` | none | Derives the local keys from a passphrase. Without it they live in the OS keychain. |
+| `UGGLA_LLM_PROVIDER` | none | `anthropic`, `openai`, `gemini`, `deepseek`, `nvidia` or `openai-compat`. Unset: every run fails. |
+| `UGGLA_LLM_API_KEY` | none | Provider key. |
+| `UGGLA_LLM_BASE_URL` | vendor address | Required for `openai-compat`. `nvidia` defaults to `https://integrate.api.nvidia.com/v1`; set it to use a self-hosted NIM instead. Plain `http` is accepted on localhost only. |
+| `UGGLA_LLM_REGION` | unknown | Region of the provider endpoint. |
+| `UGGLA_ORG_RESIDENCY` | `eu` | `eu` or `other`. |
+| `UGGLA_SANDBOX` | off | `docker` gives each bot its own computer (local edition only). |
+| `UGGLA_SANDBOX_IMAGE` | `uggla/guest:013` (`s1` when browser mode is off) | Guest image. |
+| `UGGLA_SANDBOX_BROWSER` | on | `0` runs terminal-only computers: the `s1` image and the plain container profile, with no browser. |
+| `UGGLA_TAVILY_API_KEY`, `UGGLA_BRAVE_API_KEY`, `UGGLA_EXA_API_KEY`, `UGGLA_YOUCOM_API_KEY`, `UGGLA_FIRECRAWL_API_KEY` | unset | Enables that provider for the `web_search` tool and makes it the default. Without any key, search uses DuckDuckGo's free instant-answer endpoint, which returns nothing for general queries. |
+| `UGGLA_SEARCH_PROVIDER` | first keyed provider | Picks the default provider (`tavily`, `brave`, `exa`, `youcom`, `firecrawl`, `duckduckgo`). Ignored if not configured. |
+| `UGGLA_SANDBOX_CPUS`, `UGGLA_SANDBOX_MEMORY_MB`, `UGGLA_SANDBOX_PIDS`, `UGGLA_SANDBOX_DISK_MB` | `2`, `2048`, `512`, `4096` | What one computer may use. Installing and building software needs more than browsing. |
+| `UGGLA_LOCAL_BROWSER_BIN` | first of `google-chrome`, `chromium`, `brave-browser`, `microsoft-edge` on `PATH` | The browser used for the local browser (spec 016). The bot can use it only after you turn it on in the chat for that bot. |
+| `UGGLA_LOCAL_BROWSER_HEADLESS` | off | `1` hides the window (tests, machines without a display). |
+| `UGGLA_SANDBOX_MAX` | `4` | Most computers running at once. |
+| `UGGLA_SANDBOX_IDLE_SECS` | `900` | A computer unused this long is removed. Its files are kept. |
+| `UGGLA_EVENT_POLL_SECS` | `60` | How often connected apps are checked for new events. |
 
-`ORCINUS_API_TOKEN`, `ORCINUS_LLM_API_KEY` and `ORCINUS_DB_PASSPHRASE` can instead be read from a
+`UGGLA_API_TOKEN`, `UGGLA_LLM_API_KEY` and `UGGLA_DB_PASSPHRASE` can instead be read from a
 file named by `<NAME>_FILE`.
 
 ## Residency
@@ -78,7 +88,7 @@ rustup target add x86_64-unknown-linux-musl
 ./scripts/build-guest-image.sh
 ```
 
-Then start the server with `ORCINUS_SANDBOX=docker`. Bots get `shell_exec`, `read_file` and
+Then start the server with `UGGLA_SANDBOX=docker`. Bots get `shell_exec`, `read_file` and
 `write_file`, and the Computer panel gets a terminal. Commands that write ask for your approval.
 The container has no network interface of its own; the internet is reachable only through the filtered
 proxy (see below). Each computer also has a real browser and a graphical desktop. Files are in the
@@ -101,15 +111,15 @@ Bots are offered `web_search`, which sends the query to DuckDuckGo.
 The server runs your bots' replies itself. `cargo run -p worker` is optional: it takes over runs
 abandoned by a stopped server, using the same settings.
 
-Also needs `ORCINUS_PG_URL`, `ORCINUS_AUDIT_KEK_HEX`, `ORCINUS_KMS_KEY_ID`,
-`ORCINUS_APPROVAL_SEED_HEX` (64 hex characters), `AWS_REGION`, `AWS_ACCESS_KEY_ID` and
-`AWS_SECRET_ACCESS_KEY`. Set `ORCINUS_TOMBSTONE_BUCKET` (with Object Lock) to enable erasure.
+Also needs `UGGLA_PG_URL`, `UGGLA_AUDIT_KEK_HEX`, `UGGLA_KMS_KEY_ID`,
+`UGGLA_APPROVAL_SEED_HEX` (64 hex characters), `AWS_REGION`, `AWS_ACCESS_KEY_ID` and
+`AWS_SECRET_ACCESS_KEY`. Set `UGGLA_TOMBSTONE_BUCKET` (with Object Lock) to enable erasure.
 There is no browser sign-in for the hosted edition yet. It has not been run against real AWS.
 
 ## Routines, memory, skills and receipts
 
 There is no screen for creating these yet. Use the API with `Authorization: Bearer <token>`; the
-full list is in `apps/web/openapi/orcinus-api.openapi.json`.
+full list is in `apps/web/openapi/uggla-api.openapi.json`.
 
 | Path | Purpose |
 | --- | --- |
@@ -129,9 +139,9 @@ missed time once (default), run the latest few, or skip.
 
 `GET /v1/routines/{id}/webhook` returns the secret. Send `POST /v1/hooks/{id}` with:
 
-- `x-orcinus-timestamp`: Unix time in seconds.
-- `x-orcinus-delivery`: a unique id; repeats are ignored.
-- `x-orcinus-signature`: `sha256=` followed by the hex HMAC-SHA256 of `v1:{timestamp}:{body}`.
+- `x-uggla-timestamp`: Unix time in seconds.
+- `x-uggla-delivery`: a unique id; repeats are ignored.
+- `x-uggla-signature`: `sha256=` followed by the hex HMAC-SHA256 of `v1:{timestamp}:{body}`.
 
 The body may be at most 256 KiB.
 
@@ -141,19 +151,19 @@ The body may be at most 256 KiB.
 openssl genpkey -algorithm RSA -pkeyopt rsa_keygen_bits:3072 -out sign.key   # keep private
 openssl pkey -in sign.key -pubout -out sign.pub
 
-cargo build --release --locked -p server-local -p orcinus-receipts
-ORCINUS_SIGN_KEY=sign.key dist/package.sh                                     # writes to target/dist
+cargo build --release --locked -p server-local -p uggla-receipts
+UGGLA_SIGN_KEY=sign.key dist/package.sh                                     # writes to target/dist
 ```
 
 The web app is included only if pnpm is installed and `apps/web` dependencies are in place.
 
 On the target machine, unpack the tarball and run `sudo ./install.sh install --pubkey sign.pub`
-(later, `upgrade` or `rollback`). Settings go in `/etc/orcinus/orcinus.env`; secrets are separate
+(later, `upgrade` or `rollback`). Settings go in `/etc/uggla/uggla.env`; secrets are separate
 root-only files that the installer creates.
 
 ## Bot Computer (Browser, Live Screen & Take Control)
 
-With `ORCINUS_SANDBOX=docker`, each bot gets its own computer with a real Chromium. The browser's own process sandbox stays on; there is no `--no-sandbox`.
+With `UGGLA_SANDBOX=docker`, each bot gets its own computer with a real Chromium. The browser's own process sandbox stays on; there is no `--no-sandbox`.
 
 **Host requirements**
 
@@ -163,7 +173,7 @@ With `ORCINUS_SANDBOX=docker`, each bot gets its own computer with a real Chromi
 **Set up**
 
 1. Build the guest image: `./scripts/build-guest-image.sh`. It builds a static `sandboxd`, then an Alpine image with Chromium (the Chromium version is whatever Alpine ships; it is not pinned yet).
-2. Start `server-local` with `ORCINUS_SANDBOX=docker`. Browser mode and the `orcinusbot/guest:013` image are the defaults; set `ORCINUS_SANDBOX_BROWSER=0` for terminal-only computers.
+2. Start `server-local` with `UGGLA_SANDBOX=docker`. Browser mode and the `uggla/guest:013` image are the defaults; set `UGGLA_SANDBOX_BROWSER=0` for terminal-only computers.
 3. Open **Live View** for the running sandbox (`/v1/sandboxes/{id}/stream`, defaulting to **View-only**): you watch live PNG screen updates, which are never written to disk or the database.
 4. When the bot pauses at a sign-in, OTP, or CAPTCHA (`ask_human` -> `NeedsAttention`), click **Take control** (`POST /v1/sandboxes/{id}/lease`), use the pointer, keyboard and scroll, then **Done — Hand back** (`POST /v1/runs/{id}/help/resolve` + lease release). The run resumes from its saved step.
 5. Manage per-bot files (`/v1/bots/{id}/files`, 10 MiB cap), clear the encrypted profile (`DELETE /v1/bots/{id}/profile`), or set per-bot egress rules (`PUT /v1/bots/{id}/egress`).
@@ -175,7 +185,7 @@ With `ORCINUS_SANDBOX=docker`, each bot gets its own computer with a real Chromi
 **Checking your setup against a real browser** (needs Docker, the image above and internet):
 
 ```text
-cargo test -p orcinus-tests --test integration browser_live_013 -- --ignored --nocapture --test-threads=1
+cargo test -p uggla-tests --test integration browser_live_013 -- --ignored --nocapture --test-threads=1
 ```
 
 
@@ -247,8 +257,13 @@ A bot's shell reaches the internet through the same filtered proxy as its browse
 
 When you create or configure a bot, the model list comes from your provider: the server asks it which
 models your key can use (`GET /v1/models`, cached for five minutes) and new bots start on
-`ORCINUS_LLM_MODEL` if set, otherwise the provider's first model. If the provider can't list models,
+`UGGLA_LLM_MODEL` if set, otherwise the provider's first model. If the provider can't list models,
 the field becomes a text box for a model ID. OpenAI's list is narrowed to chat models.
+
+NVIDIA (`UGGLA_LLM_PROVIDER=nvidia`, key from <https://build.nvidia.com>, starts with `nvapi-`)
+lists its whole catalogue, embedding and reward models included, so set `UGGLA_LLM_MODEL` to a chat
+model that supports tool calls, or pick one per bot. Its free tier is rate-limited and meant for
+trying things out; check NVIDIA's terms before relying on it.
 
 ## Interface
 
@@ -265,14 +280,40 @@ chat header.
   listed under its bot (threads and delegations); otherwise it opens the task's activity window.
 - When three tasks are already running, or the target bot is still answering your earlier
   message, a new handoff **waits** instead of being rejected. Up to five can wait per
-  conversation; each starts when a slot frees. Waiting handoffs are remembered in memory, so
-  after a server restart they start only once their 24-hour hold expires.
+  conversation; each starts when a slot frees. After a server restart, waiting handoffs start
+  again within about five minutes.
 
 ## Undoing a file write
 
 Bots write files without asking. Each write shows **Undo** beside it in the conversation: it puts the
-file back as it was, or removes it if the write created it. The last 20 writes per bot are kept in
-memory (files over 1 MiB are written without an undo), so undo stops working after a server restart.
+file back as it was, or removes it if the write created it. The last 20 writes per bot are kept on
+disk under `workspaces/.undo/`, readable only by the server's own user, so undo still works after a
+server restart. Files over 1 MiB are written without an undo.
+
+## Long jobs and long conversations
+
+- **Pause and resume.** Each running task in the task panel has **Pause**. A job stops at its next
+  step and stays paused through restarts until you press **Resume**. **Cancel** clears a pause.
+- **Temporary model errors.** A rate limit, overload or 5xx is retried up to three times (2, 4 and 8
+  seconds, or the provider's `Retry-After`, at most 60 seconds) before the job fails.
+- **Stuck jobs.** A job with no step for `UGGLA_STALL_MINUTES` (default 10) shows "No progress for
+  N min" and a **Restart from last step** button. Steps already done are not run again.
+- **Approvals that nobody answers.** When every approval a job is waiting on passes its deadline,
+  the job stops with a reason. It does not wait forever.
+- **Cost.** The task panel shows each job's cost so far. A warning appears at 80% of the budget.
+  The conversation panel (history button in the chat header) shows what a job with this bot
+  typically costs and how long it takes.
+- **Notifications.** Settings → **Notify me about background jobs** lets the browser tell you when
+  a job finishes, fails or needs approval while the tab is in the background.
+- **Summary and notes.** After 60 messages, older messages are summarised. The model then gets the
+  summary plus the latest 20 messages. The bot can also keep short notes for the conversation. You
+  can read and edit both in the conversation panel.
+- **Branch, hand over, export, search.** The conversation panel can:
+  - branch a copy, or branch from before any job;
+  - hand the conversation to another bot;
+  - export it as Markdown;
+  - search your conversations;
+  - show a timeline of the jobs in this conversation.
 
 ## When a bot asks first
 

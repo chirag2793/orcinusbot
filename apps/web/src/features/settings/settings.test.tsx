@@ -5,8 +5,8 @@ import axe from "axe-core";
 import { beforeAll, beforeEach, describe, expect, it, vi } from "vitest";
 import { createApiClient, type FetchLike } from "../../api/client";
 import type { PolicyLockState, UiSession } from "../../api/types";
-import { OrcinusWsClient, type WebSocketFactory, type WebSocketLike } from "../../api/wsClient";
-import { OrcinusAppProvider, useOrcinusApp } from "../../state/sessionStore";
+import { UgglaWsClient, type WebSocketFactory, type WebSocketLike } from "../../api/wsClient";
+import { UgglaAppProvider, useUgglaApp } from "../../state/sessionStore";
 import { SettingsView } from "./SettingsView";
 
 const AUTHENTICATED_SESSION: UiSession = {
@@ -50,7 +50,7 @@ const LOCKED_POLICY: PolicyLockState = {
   },
 };
 
-function createStubWsClient(): OrcinusWsClient {
+function createStubWsClient(): UgglaWsClient {
   const socket: WebSocketLike = {
     readyState: 3,
     send: vi.fn(),
@@ -61,11 +61,11 @@ function createStubWsClient(): OrcinusWsClient {
     onmessage: null,
   };
   const webSocketFactory: WebSocketFactory = () => socket;
-  return new OrcinusWsClient({ url: "ws://localhost/ws", webSocketFactory });
+  return new UgglaWsClient({ url: "ws://localhost/ws", webSocketFactory });
 }
 
 function SettingsStateProbe(): React.ReactElement {
-  const { theme, density, timeZone } = useOrcinusApp();
+  const { theme, density, timeZone } = useUgglaApp();
   return (
     <div data-testid="settings-probe">
       <span data-testid="probe-theme">{theme}</span>
@@ -114,14 +114,14 @@ describe("SettingsView (T018)", () => {
     const user = userEvent.setup();
 
     const { container } = render(
-      <OrcinusAppProvider
+      <UgglaAppProvider
         wsClient={createStubWsClient()}
         initialSession={AUTHENTICATED_SESSION}
         initialPolicyLock={UNLOCKED_POLICY}
       >
         <SettingsView />
         <SettingsStateProbe />
-      </OrcinusAppProvider>,
+      </UgglaAppProvider>,
     );
 
     expect(screen.getByTestId("probe-theme")).toHaveTextContent("light");
@@ -165,13 +165,13 @@ describe("SettingsView (T018)", () => {
     const user = userEvent.setup();
 
     render(
-      <OrcinusAppProvider
+      <UgglaAppProvider
         wsClient={createStubWsClient()}
         initialSession={AUTHENTICATED_SESSION}
         initialPolicyLock={UNLOCKED_POLICY}
       >
         <SettingsView />
-      </OrcinusAppProvider>,
+      </UgglaAppProvider>,
     );
 
     await user.click(screen.getByRole("button", { name: /surfaces/i }));
@@ -214,13 +214,13 @@ describe("SettingsView (T018)", () => {
     const api = createApiClient({ fetchImpl: fetchMock });
 
     const { container } = render(
-      <OrcinusAppProvider
+      <UgglaAppProvider
         apiClient={api}
         wsClient={createStubWsClient()}
         initialSession={AUTHENTICATED_SESSION}
       >
         <SettingsView />
-      </OrcinusAppProvider>,
+      </UgglaAppProvider>,
     );
 
     await user.click(screen.getByRole("button", { name: /surfaces/i }));
@@ -286,14 +286,14 @@ describe("SettingsView (T018)", () => {
     const api = createApiClient({ fetchImpl: fetchMock });
 
     render(
-      <OrcinusAppProvider
+      <UgglaAppProvider
         apiClient={api}
         wsClient={createStubWsClient()}
         initialSession={AUTHENTICATED_SESSION}
         initialPolicyLock={UNLOCKED_POLICY}
       >
         <SettingsView />
-      </OrcinusAppProvider>,
+      </UgglaAppProvider>,
     );
 
     expect(screen.queryByRole("switch", { name: /local pc/i })).not.toBeInTheDocument();

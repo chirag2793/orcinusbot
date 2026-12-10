@@ -4,7 +4,7 @@ import { FormattedMessage, useIntl } from "react-intl";
 import { ApiError } from "../../api/client";
 import { BrandMark } from "../../components/BrandMark";
 import { Banner, Button, Input } from "../../components/ui";
-import { useOrcinusApp } from "../../state/sessionStore";
+import { useUgglaApp } from "../../state/sessionStore";
 
 /** Shown instead of the app until the starting password has been replaced. */
 export function ChangePasswordView(): React.ReactElement {
@@ -13,7 +13,7 @@ export function ChangePasswordView(): React.ReactElement {
       <section className="login__panel">
         <div className="login__brand">
           <BrandMark size={32} />
-          <span>OrcinusBot</span>
+          <span>Uggla</span>
         </div>
         <h1 className="login__title">
           <ShieldCheck size={20} aria-hidden="true" />
@@ -37,7 +37,7 @@ export function ChangePasswordForm({
   readonly onDone?: () => void;
 }): React.ReactElement {
   const intl = useIntl();
-  const { api, setSession } = useOrcinusApp();
+  const { api, setSession } = useUgglaApp();
   const [current, setCurrent] = React.useState("");
   const [next, setNext] = React.useState("");
   const [again, setAgain] = React.useState("");

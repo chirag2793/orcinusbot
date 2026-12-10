@@ -2,13 +2,13 @@ use std::collections::BTreeMap;
 use std::fs;
 use std::path::Path;
 
-use orcinus_core::SandboxId;
-use orcinus_guest::{GuestConfig, confine_path, run_guest};
-use orcinus_sandbox::driver::DriverError;
-use orcinus_sandbox::host_channel::HostChannelListener;
-use orcinus_sandbox::protocol::{Frame, Message, PROTO_VERSION, ProtocolErrorCode, write_frame};
 use tempfile::tempdir;
 use tokio::net::UnixStream;
+use uggla_core::SandboxId;
+use uggla_guest::{GuestConfig, confine_path, run_guest};
+use uggla_sandbox::driver::DriverError;
+use uggla_sandbox::host_channel::HostChannelListener;
+use uggla_sandbox::protocol::{Frame, Message, PROTO_VERSION, ProtocolErrorCode, write_frame};
 
 #[tokio::test]
 async fn channel_rejects_bad_mac_bad_version_symlink_escape_and_timeout() {

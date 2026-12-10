@@ -3,7 +3,7 @@ import { render, screen, waitFor, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import axe from "axe-core";
 import { beforeAll, describe, expect, it, vi } from "vitest";
-import { OrcinusApiClient } from "../../api/client";
+import { UgglaApiClient } from "../../api/client";
 import type {
   ApprovalView,
   BotRecord,
@@ -12,7 +12,7 @@ import type {
   SecretMetadataRecord,
   UiSession,
 } from "../../api/types";
-import { OrcinusAppProvider } from "../../state/sessionStore";
+import { UgglaAppProvider } from "../../state/sessionStore";
 import { VaultView } from "./VaultView";
 
 beforeAll(() => {
@@ -108,7 +108,7 @@ const SAMPLE_APPROVALS: ApprovalView[] = [
   },
 ];
 
-function renderVaultView(apiClient: OrcinusApiClient): ReturnType<typeof render> {
+function renderVaultView(apiClient: UgglaApiClient): ReturnType<typeof render> {
   const queryClient = new QueryClient({
     defaultOptions: {
       queries: { retry: false },
@@ -116,20 +116,20 @@ function renderVaultView(apiClient: OrcinusApiClient): ReturnType<typeof render>
   });
 
   return render(
-    <OrcinusAppProvider
+    <UgglaAppProvider
       apiClient={apiClient}
       initialSession={TEST_SESSION}
       initialPolicyLock={TEST_POLICY_LOCK}
       queryClient={queryClient}
     >
       <VaultView />
-    </OrcinusAppProvider>,
+    </UgglaAppProvider>,
   );
 }
 
 describe("VaultView", () => {
   it("lists only secret handle metadata without any secret value or reveal flow, and links pending secret_use approvals", async () => {
-    const api = new OrcinusApiClient({ csrfToken: "csrf-test" });
+    const api = new UgglaApiClient({ csrfToken: "csrf-test" });
     vi.spyOn(api, "listSecrets").mockResolvedValue(SAMPLE_SECRETS);
     vi.spyOn(api, "listBots").mockResolvedValue(SAMPLE_BOTS);
     vi.spyOn(api, "listApprovals").mockResolvedValue(SAMPLE_APPROVALS);
@@ -158,7 +158,7 @@ describe("VaultView", () => {
   });
 
   it("submits write-only secret via type=password input and clears the value immediately", async () => {
-    const api = new OrcinusApiClient({ csrfToken: "csrf-test" });
+    const api = new UgglaApiClient({ csrfToken: "csrf-test" });
     const currentSecrets = [...SAMPLE_SECRETS];
     vi.spyOn(api, "listSecrets").mockImplementation(() => Promise.resolve(currentSecrets));
     vi.spyOn(api, "listBots").mockResolvedValue(SAMPLE_BOTS);
@@ -216,7 +216,7 @@ describe("VaultView", () => {
   });
 
   it("grants secret access and revokes via ConfirmDialog with an audit confirmation banner", async () => {
-    const api = new OrcinusApiClient({ csrfToken: "csrf-test" });
+    const api = new UgglaApiClient({ csrfToken: "csrf-test" });
     vi.spyOn(api, "listSecrets").mockResolvedValue(SAMPLE_SECRETS);
     vi.spyOn(api, "listBots").mockResolvedValue(SAMPLE_BOTS);
     vi.spyOn(api, "listApprovals").mockResolvedValue([]);

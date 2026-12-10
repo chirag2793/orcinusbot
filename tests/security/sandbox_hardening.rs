@@ -1,12 +1,12 @@
 use std::net::SocketAddr;
 use std::path::PathBuf;
 
-use orcinus_core::SandboxId;
-use orcinus_sandbox::container::ContainerDriver;
-use orcinus_sandbox::driver::{
+use uggla_core::SandboxId;
+use uggla_sandbox::container::ContainerDriver;
+use uggla_sandbox::driver::{
     IsolationKind, SandboxQuota, SandboxSpec, TenantTrustTier, check_driver_admission,
 };
-use orcinus_sandbox::egress::EgressPolicyConfig;
+use uggla_sandbox::egress::EgressPolicyConfig;
 use uuid::Uuid;
 
 #[test]
@@ -28,9 +28,9 @@ fn container_driver_config_enforces_hardening_and_admission_rule() {
     let spec = SandboxSpec {
         sandbox_id: SandboxId::new(),
         bot_id: Uuid::new_v4(),
-        image: "orcinusbot/guest:s1".into(),
-        workspace_dir: PathBuf::from("/var/lib/orcinus/ws"),
-        channel_dir: PathBuf::from("/run/orcinus/sbx/1"),
+        image: "uggla/guest:s1".into(),
+        workspace_dir: PathBuf::from("/var/lib/uggla/ws"),
+        channel_dir: PathBuf::from("/run/uggla/sbx/1"),
         egress_proxy_addr: SocketAddr::from(([127, 0, 0, 1], 9000)),
         egress_policy: EgressPolicyConfig::default(),
         start_token: [0x55u8; 32],
@@ -57,7 +57,7 @@ fn container_driver_config_enforces_hardening_and_admission_rule() {
     for m in &mounts {
         let target = m.target.as_deref().unwrap_or_default();
         assert!(
-            target == "/run/orcinus-chan" || target == "/workspace",
+            target == "/run/uggla-chan" || target == "/workspace",
             "unexpected host mount target: {target}"
         );
         let source = m.source.as_deref().unwrap_or_default();

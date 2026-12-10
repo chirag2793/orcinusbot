@@ -3,12 +3,12 @@ use std::sync::Arc;
 use std::sync::atomic::{AtomicUsize, Ordering};
 
 use async_trait::async_trait;
-use orcinus_core::SandboxId;
-use orcinus_sandbox::egress::{
-    DnsResolver, EgressError, EgressPolicyConfig, EgressProxy, is_denied_ip,
-};
 use tokio::io::{AsyncReadExt, AsyncWriteExt};
 use tokio::net::{TcpListener, TcpStream};
+use uggla_core::SandboxId;
+use uggla_sandbox::egress::{
+    DnsResolver, EgressError, EgressPolicyConfig, EgressProxy, is_denied_ip,
+};
 
 struct RebindingResolver {
     calls: AtomicUsize,

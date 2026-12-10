@@ -7,10 +7,10 @@ Research, contracts, quickstart, test strategy: §3–§6.
 Put a browser in the guest image, give it a filtered route to the network, connect the existing snapshot and egress code to the shipped servers, and stream the screen with take-control input.
 
 ## What already exists (checked 2026-12-08)
-- `crates/orcinus-sandbox/src/cdp.rs`: accessibility tree parsing, element refs, ref validation, origin-checked secret fill. Not driving a browser.
-- `crates/orcinus-sandbox/src/egress.rs`: filtering proxy with DNS checks. Containers run with `network_mode: none`, so nothing can reach it.
-- `crates/orcinus-sandbox/src/stream.rs`: stream gateway with lease-checked input.
-- `crates/orcinus-agent/src/sandbox.rs`: computer lifecycle and terminal tools.
+- `crates/uggla-sandbox/src/cdp.rs`: accessibility tree parsing, element refs, ref validation, origin-checked secret fill. Not driving a browser.
+- `crates/uggla-sandbox/src/egress.rs`: filtering proxy with DNS checks. Containers run with `network_mode: none`, so nothing can reach it.
+- `crates/uggla-sandbox/src/stream.rs`: stream gateway with lease-checked input.
+- `crates/uggla-agent/src/sandbox.rs`: computer lifecycle and terminal tools.
 - `infra/docker/guest/Dockerfile`: no browser.
 
 ## Technical Context
@@ -22,16 +22,16 @@ I Pass (fills only, values never in model context). II Pass (taint, writes ask).
 ## Project Structure
 ```text
 infra/docker/guest/            # browser, fonts, non-root profile dir
-crates/orcinus-guest/src/      # browser/{launch,devtools,snapshot,input,screencast,files}.rs, proxy_bridge.rs
-crates/orcinus-sandbox/src/    # cdp.rs, egress.rs, stream.rs (extend), protocol.rs (new frames)
-crates/orcinus-agent/src/      # sandbox.rs (browser tools, help requests), api.rs (stream, files)
+crates/uggla-guest/src/      # browser/{launch,devtools,snapshot,input,screencast,files}.rs, proxy_bridge.rs
+crates/uggla-sandbox/src/    # cdp.rs, egress.rs, stream.rs (extend), protocol.rs (new frames)
+crates/uggla-agent/src/      # sandbox.rs (browser tools, help requests), api.rs (stream, files)
 apps/web/src/                  # computer panel: screen canvas, take-control (UI polish in 014)
 ```
 
 ## 3. Research Decisions
 - **R1 Screen source**: headless Chromium with DevTools screencast, sent over the existing host-guest channel. No X server or VNC. Full desktop streaming is left to 011.
 - **R2 Network**: the container keeps `network_mode: none`. A small bridge in the guest listens on loopback and tunnels proxy connections over the host channel to the egress proxy, so there is no second route out.
-- **R3 Browser sandbox [resolved and re-verified live — 2026-12-09]**: Probed on this Linux Docker Engine (`cap_drop: ALL`, `no-new-privileges:true`, `--user 65534:65534`, read-only rootfs). Findings: (1) Docker's default seccomp profile blocks the user-namespace calls Chromium's own sandbox needs, so the browser aborts at start ("Failed to move to new namespace ... Operation not permitted"). (2) With seccomp lifted, Chromium's sandbox runs. (3) The first hand-written allowlist profile was wrong: it lacked `bind`/`listen`/`accept4` and more, so even the guest daemon died at start-up with `EPERM`; it had never been run. It is replaced by Docker's maintained default profile plus exactly `clone`, `unshare`, `setns`, `chroot`, minus the default's unconditional `ptrace` (`crates/orcinus-sandbox/src/seccomp_chromium.json`, derivation in `seccomp_chromium.rs`). Verified live (`tests/integration/browser_live_013.rs`): renderers run in their own user and pid namespaces under `Seccomp: 2`, and no process carries `--no-sandbox`. **Host requirement**: the host kernel must permit unprivileged user namespaces (on Ubuntu 24.04+ set `kernel.apparmor_restrict_unprivileged_userns=0`); otherwise the browser cannot start and the guest reports why. The residual risk of allowing user namespaces in the guest is documented in `seccomp_chromium.rs`.
+- **R3 Browser sandbox [resolved and re-verified live — 2026-12-09]**: Probed on this Linux Docker Engine (`cap_drop: ALL`, `no-new-privileges:true`, `--user 65534:65534`, read-only rootfs). Findings: (1) Docker's default seccomp profile blocks the user-namespace calls Chromium's own sandbox needs, so the browser aborts at start ("Failed to move to new namespace ... Operation not permitted"). (2) With seccomp lifted, Chromium's sandbox runs. (3) The first hand-written allowlist profile was wrong: it lacked `bind`/`listen`/`accept4` and more, so even the guest daemon died at start-up with `EPERM`; it had never been run. It is replaced by Docker's maintained default profile plus exactly `clone`, `unshare`, `setns`, `chroot`, minus the default's unconditional `ptrace` (`crates/uggla-sandbox/src/seccomp_chromium.json`, derivation in `seccomp_chromium.rs`). Verified live (`tests/integration/browser_live_013.rs`): renderers run in their own user and pid namespaces under `Seccomp: 2`, and no process carries `--no-sandbox`. **Host requirement**: the host kernel must permit unprivileged user namespaces (on Ubuntu 24.04+ set `kernel.apparmor_restrict_unprivileged_userns=0`); otherwise the browser cannot start and the guest reports why. The residual risk of allowing user namespaces in the guest is documented in `seccomp_chromium.rs`.
 - **R4 Classifying clicks**: form submits, non-GET navigations and elements with action-like roles are writes. Unknown is write.
 - **R5 Help request**: a run state like the approval wait, with no model calls while waiting.
 - **R6 Profile encryption**: profile directory encrypted when the computer is stopped, key from the vault; running state is plaintext inside the guest, stated as residual risk `RR-013-01`.
@@ -48,7 +48,7 @@ See [docs/threat-models/013-bot-computer.md](../../docs/threat-models/013-bot-co
 Tools `browser_open`, `browser_snapshot`, `browser_click`, `browser_type`, `browser_back`, `ask_human`; host-guest frames for screen, input, files and proxy tunnel; REST `/v1/bots/{id}/files`; stream messages `screen_frame`, `pointer`, `key`, `scroll`.
 
 ## 5. Quickstart
-`./scripts/build-guest-image.sh`, then `ORCINUS_SANDBOX=docker cargo run -p server-local` and ask a bot to open a website.
+`./scripts/build-guest-image.sh`, then `UGGLA_SANDBOX=docker cargo run -p server-local` and ask a bot to open a website.
 
 ## 6. Test Strategy (delta)
 A local test site served inside the test network; egress escape and DNS-rebinding suite; injection pages; lease races; browser crash and restart.

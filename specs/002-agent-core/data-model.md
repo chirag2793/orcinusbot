@@ -1,6 +1,6 @@
 # Data Model: Agent Core (migration 002)
 
-Conventions as 001: Postgres DDL below with RLS identical to 001 (`org_id = nullif(current_setting('app.org_id', true),'')::uuid`, ENABLE+FORCE, grants to `orcinus_app`); SQLite uses the same type mappings, no RLS.
+Conventions as 001: Postgres DDL below with RLS identical to 001 (`org_id = nullif(current_setting('app.org_id', true),'')::uuid`, ENABLE+FORCE, grants to `uggla_app`); SQLite uses the same type mappings, no RLS.
 
 ```sql
 CREATE TABLE bots (

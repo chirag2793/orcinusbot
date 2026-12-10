@@ -40,12 +40,12 @@ variable "enforce_server_tls_min_version" {
 }
 
 resource "aws_db_subnet_group" "main" {
-  name       = "orcinus-${var.environment}-db-subnets"
+  name       = "uggla-${var.environment}-db-subnets"
   subnet_ids = var.subnet_ids
 }
 
 resource "aws_db_parameter_group" "pg16" {
-  name   = "orcinus-${var.environment}-pg16-tls13"
+  name   = "uggla-${var.environment}-pg16-tls13"
   family = "postgres16"
 
   parameter {
@@ -63,7 +63,7 @@ resource "aws_db_parameter_group" "pg16" {
 }
 
 resource "aws_iam_role" "rds_monitoring" {
-  name = "orcinus-${var.environment}-rds-monitoring"
+  name = "uggla-${var.environment}-rds-monitoring"
   assume_role_policy = jsonencode({
     Version = "2012-10-17"
     Statement = [{
@@ -81,7 +81,7 @@ resource "aws_iam_role_policy_attachment" "rds_monitoring" {
 
 resource "aws_db_instance" "postgres" {
   #checkov:skip=CKV2_AWS_69:Enforced via rds.force_ssl=1 parameter group and client-side TLS 1.3 verify-full
-  identifier                          = "orcinus-${var.environment}-pg"
+  identifier                          = "uggla-${var.environment}-pg"
   engine                              = "postgres"
   engine_version                      = "16"
   instance_class                      = var.instance_class
@@ -90,8 +90,8 @@ resource "aws_db_instance" "postgres" {
   storage_type                        = "gp3"
   storage_encrypted                   = true
   kms_key_id                          = var.rds_kms_key_arn
-  db_name                             = "orcinus"
-  username                            = "orcinus_owner"
+  db_name                             = "uggla"
+  username                            = "uggla_owner"
   manage_master_user_password         = true
   iam_database_authentication_enabled = true
   db_subnet_group_name                = aws_db_subnet_group.main.name
@@ -109,7 +109,7 @@ resource "aws_db_instance" "postgres" {
   maintenance_window                  = "sun:03:30-sun:04:30"
   deletion_protection                 = var.environment != "dev"
   skip_final_snapshot                 = var.environment == "dev"
-  final_snapshot_identifier           = var.environment == "dev" ? null : "orcinus-${var.environment}-final"
+  final_snapshot_identifier           = var.environment == "dev" ? null : "uggla-${var.environment}-final"
   copy_tags_to_snapshot               = true
   enabled_cloudwatch_logs_exports     = ["postgresql", "upgrade"]
 

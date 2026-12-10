@@ -1,15 +1,15 @@
 import * as React from "react";
 import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
-import { createApiClient, type OrcinusApiClient } from "../api/client";
-import { OrcinusWsClient, type WsConnectionState } from "../api/wsClient";
+import { createApiClient, type UgglaApiClient } from "../api/client";
+import { UgglaWsClient, type WsConnectionState } from "../api/wsClient";
 import type { PolicyLockState, UiSession } from "../api/types";
 import { AppIntlProvider, DEFAULT_TIMEZONE, resolveTimeZone } from "../i18n";
 import { LOGIN_ENABLED } from "../features/auth/flags";
 import { applyTheme, getSystemPreferredTheme, isThemeName, type ThemeName } from "../tokens/themes";
 
-export const PREF_THEME_KEY = "orcinus.theme";
-export const PREF_TIMEZONE_KEY = "orcinus.timezone";
-export const PREF_DENSITY_KEY = "orcinus.density";
+export const PREF_THEME_KEY = "uggla.theme";
+export const PREF_TIMEZONE_KEY = "uggla.timezone";
+export const PREF_DENSITY_KEY = "uggla.density";
 
 export type UiDensity = "comfortable" | "compact";
 
@@ -22,9 +22,9 @@ export interface InAppNotification {
   readonly route?: string;
 }
 
-export interface OrcinusAppContextValue {
-  readonly api: OrcinusApiClient;
-  readonly ws: OrcinusWsClient;
+export interface UgglaAppContextValue {
+  readonly api: UgglaApiClient;
+  readonly ws: UgglaWsClient;
   readonly loginEnabled: boolean;
   readonly session: UiSession | null;
   readonly sessionLoading: boolean;
@@ -47,7 +47,7 @@ export interface OrcinusAppContextValue {
   readonly hasRole: (allowedRoles: readonly string[]) => boolean;
 }
 
-const OrcinusAppContext = React.createContext<OrcinusAppContextValue | null>(null);
+const UgglaAppContext = React.createContext<UgglaAppContextValue | null>(null);
 
 function safeReadStorage(key: string): string | null {
   try {
@@ -67,10 +67,10 @@ function safeWriteStorage(key: string, value: string): void {
   }
 }
 
-export interface OrcinusAppProviderProps {
+export interface UgglaAppProviderProps {
   readonly children?: React.ReactNode;
-  readonly apiClient?: OrcinusApiClient;
-  readonly wsClient?: OrcinusWsClient;
+  readonly apiClient?: UgglaApiClient;
+  readonly wsClient?: UgglaWsClient;
   readonly initialSession?: UiSession | null;
   readonly initialPolicyLock?: PolicyLockState | null;
   readonly loginEnabled?: boolean;
@@ -91,7 +91,7 @@ const TESTING_SESSION: UiSession = {
   expires_at: null,
 };
 
-export function OrcinusAppProvider({
+export function UgglaAppProvider({
   children,
   apiClient,
   wsClient,
@@ -99,7 +99,7 @@ export function OrcinusAppProvider({
   initialPolicyLock,
   loginEnabled = LOGIN_ENABLED,
   queryClient: externalQueryClient,
-}: OrcinusAppProviderProps): React.ReactElement {
+}: UgglaAppProviderProps): React.ReactElement {
   const [queryClient] = React.useState(
     () =>
       externalQueryClient ??
@@ -113,7 +113,7 @@ export function OrcinusAppProvider({
       }),
   );
 
-  const [api] = React.useState<OrcinusApiClient>(
+  const [api] = React.useState<UgglaApiClient>(
     () =>
       apiClient ??
       createApiClient({
@@ -122,7 +122,7 @@ export function OrcinusAppProvider({
         },
       }),
   );
-  const [ws] = React.useState<OrcinusWsClient>(() => wsClient ?? new OrcinusWsClient());
+  const [ws] = React.useState<UgglaWsClient>(() => wsClient ?? new UgglaWsClient());
 
   const [session, setSessionState] = React.useState<UiSession | null>(
     initialSession !== undefined ? initialSession : loginEnabled ? null : TESTING_SESSION,
@@ -345,7 +345,7 @@ export function OrcinusAppProvider({
     [session],
   );
 
-  const value = React.useMemo<OrcinusAppContextValue>(
+  const value = React.useMemo<UgglaAppContextValue>(
     () => ({
       api,
       ws,
@@ -399,16 +399,16 @@ export function OrcinusAppProvider({
   return (
     <QueryClientProvider client={queryClient}>
       <AppIntlProvider locale="en" timeZone={timeZone}>
-        <OrcinusAppContext.Provider value={value}>{children}</OrcinusAppContext.Provider>
+        <UgglaAppContext.Provider value={value}>{children}</UgglaAppContext.Provider>
       </AppIntlProvider>
     </QueryClientProvider>
   );
 }
 
-export function useOrcinusApp(): OrcinusAppContextValue {
-  const ctx = React.useContext(OrcinusAppContext);
+export function useUgglaApp(): UgglaAppContextValue {
+  const ctx = React.useContext(UgglaAppContext);
   if (!ctx) {
-    throw new Error("useOrcinusApp must be used inside OrcinusAppProvider");
+    throw new Error("useUgglaApp must be used inside UgglaAppProvider");
   }
   return ctx;
 }

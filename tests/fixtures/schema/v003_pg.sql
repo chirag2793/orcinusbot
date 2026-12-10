@@ -174,4 +174,4 @@ CREATE POLICY tenant_isolation ON budget_reservations
 GRANT SELECT, INSERT, UPDATE, DELETE ON
   dek_envelopes, secrets, secret_grants, policy_rules, approvals,
   token_maps, budgets, budget_reservations, erasure_requests, media_artifacts
-  TO orcinus_app;
+  TO uggla_app;
