@@ -66,6 +66,38 @@ function themeColour(el: Element, name: string, fallback: string): string {
   return value === "" ? fallback : value;
 }
 
+/**
+ * A ring size that fits the window: at most `share` of its width, and no taller than the height
+ * left after `reserve` pixels for what sits around it (title, message box, banners). Kept between
+ * `min` and `max`, and updated when the window is resized.
+ */
+export function useFitSize(min: number, max: number, reserve = 480, share = 0.35): number {
+  const measure = React.useCallback((): number => {
+    if (typeof window === "undefined") {
+      return min;
+    }
+    const fit = Math.min(window.innerWidth * share, window.innerHeight - reserve);
+    return Math.round(Math.min(max, Math.max(min, fit)));
+  }, [min, max, reserve, share]);
+  const [size, setSize] = React.useState(measure);
+  React.useEffect(() => {
+    let frame = 0;
+    const onResize = (): void => {
+      cancelAnimationFrame(frame);
+      frame = requestAnimationFrame(() => {
+        setSize(measure());
+      });
+    };
+    onResize();
+    window.addEventListener("resize", onResize);
+    return () => {
+      cancelAnimationFrame(frame);
+      window.removeEventListener("resize", onResize);
+    };
+  }, [measure]);
+  return size;
+}
+
 export function Constellation({
   size,
   points = 90,

@@ -24,7 +24,7 @@ import {
 } from "../../api/eventReducer";
 import type { ActivityStep, MessageView, RunActivity } from "../../api/types";
 import { BrandMark } from "../../components/BrandMark";
-import { Constellation } from "../../components/Constellation";
+import { Constellation, useFitSize } from "../../components/Constellation";
 import { SafeMarkdown } from "../../components/SafeMarkdown";
 import { Badge, Banner, Button } from "../../components/ui";
 import { formatExplicitTimestamp } from "../../i18n";
@@ -886,6 +886,8 @@ export function BotsAndChatView(): React.ReactElement {
   };
 
   const empty = totalCount === 0;
+  // The welcome ring grows with the window (200px to 520px) and leaves room for the message box.
+  const ringSize = useFitSize(200, 520);
   // Ideas for a first message; a click puts one in the message box to edit, never sends it.
   const starters = [
     intl.formatMessage({
@@ -1003,14 +1005,18 @@ export function BotsAndChatView(): React.ReactElement {
 
         {empty ? (
           <div className="chat-hero">
-            <Constellation size={240} points={110} className="chat-hero__ring">
+            <Constellation size={ringSize} points={140} className="chat-hero__ring">
               {selectedBot ? (
                 <span className="chat-hero__avatar">
-                  <BotAvatar name={botName} config={selectedBot.config} size={72} />
+                  <BotAvatar
+                    name={botName}
+                    config={selectedBot.config}
+                    size={Math.round(ringSize * 0.3)}
+                  />
                 </span>
               ) : (
                 <span className="chat-hero__avatar">
-                  <BrandMark size={56} />
+                  <BrandMark size={Math.round(ringSize * 0.26)} />
                 </span>
               )}
             </Constellation>
