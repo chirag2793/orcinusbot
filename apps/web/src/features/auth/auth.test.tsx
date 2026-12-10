@@ -21,6 +21,8 @@ const UNAUTHENTICATED_SESSION: UiSession = {
   device_bound: false,
   csrf_token: null,
   expires_at: null,
+  // A server that signs in with the install token only.
+  password_sign_in: false,
 };
 
 const AUTHENTICATED_ADMIN_SESSION: UiSession = {
@@ -113,7 +115,7 @@ describe("AuthView & RoleGate (T006)", () => {
       </UgglaAppProvider>,
     );
 
-    expect(screen.getByLabelText(/install token/i)).toBeInTheDocument();
+    expect(screen.getByLabelText("Install token")).toBeInTheDocument();
     expect(screen.queryByRole("button", { name: /sso/i })).not.toBeInTheDocument();
   });
 
@@ -225,18 +227,18 @@ describe("AuthView & RoleGate (T006)", () => {
       </UgglaAppProvider>,
     );
 
-    const tokenInput = screen.getByLabelText(/install token/i);
+    const tokenInput = screen.getByLabelText("Install token");
     expect(tokenInput).toHaveAttribute("type", "password");
 
     // Submitting empty token displays validation error and avoids network request
-    await user.click(screen.getByRole("button", { name: /sign in as local owner/i }));
+    await user.click(screen.getByRole("button", { name: /^sign in$/i }));
     expect(screen.getByRole("alert")).toBeInTheDocument();
     // Only the server-status check may have gone out; no sign-in request.
     const calls = fetchMock.mock.calls.map(([input]) => getRequestUrl(input));
     expect(calls.every((url) => url.endsWith("/healthz"))).toBe(true);
 
     await user.type(tokenInput, installToken);
-    await user.click(screen.getByRole("button", { name: /sign in as local owner/i }));
+    await user.click(screen.getByRole("button", { name: /^sign in$/i }));
 
     await waitFor(() => {
       expect(screen.getByText(/device-bound session active/i)).toBeInTheDocument();
@@ -296,7 +298,7 @@ describe("AuthView & RoleGate (T006)", () => {
     await user.click(signOutBtn);
 
     await waitFor(() => {
-      expect(screen.getByLabelText(/install token/i)).toBeInTheDocument();
+      expect(screen.getByRole("heading", { level: 1, name: /^sign in/i })).toBeInTheDocument();
     });
     expect(fetchMock).toHaveBeenCalledWith(
       "/auth/logout",

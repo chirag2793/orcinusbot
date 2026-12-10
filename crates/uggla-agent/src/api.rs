@@ -1184,13 +1184,12 @@ pub async fn build_runtime_router(
                     residency: crate::runtime::residency_from_env(),
                 },
             });
-            if store.must_change().await {
-                tracing::warn!(
-                    "sign in at the web app with admin / admin from this computer; \
-                     you will be asked to choose a new password"
-                );
-            }
-            Some(crate::web::PasswordSignIn { store, bearer })
+            let setup_token = first_run_notice(edition, store.account_exists().await);
+            Some(crate::web::PasswordSignIn {
+                store,
+                bearer,
+                setup_token,
+            })
         }
         _ => None,
     };
@@ -1205,6 +1204,32 @@ pub async fn build_runtime_router(
     let web_dir = std::env::var_os("UGGLA_WEB_DIR").map(std::path::PathBuf::from);
     Ok(crate::web::with_web(api, auth, edition, web_dir, password)
         .layer(TraceLayer::new_for_http()))
+}
+
+/// On a fresh install, says in the terminal how to create the owner's account. Without an
+/// install token, makes a one-time setup token and prints it, so only whoever runs the server
+/// can create the account.
+fn first_run_notice(edition: Edition, account_exists: bool) -> Option<String> {
+    if account_exists {
+        return None;
+    }
+    // Name the address only when this server serves the web app itself.
+    let place = if std::env::var_os("UGGLA_WEB_DIR").is_some() {
+        format!("http://{}", bind_addr(edition))
+    } else {
+        "the Uggla web app".to_string()
+    };
+    if crate::runtime::secret_env("UGGLA_API_TOKEN").is_some() {
+        eprintln!(
+            "\nUggla first run: open {place} and create your account with the install token.\n"
+        );
+        return None;
+    }
+    let mut bytes = [0u8; 16];
+    rand::RngCore::fill_bytes(&mut rand::thread_rng(), &mut bytes);
+    let token = hex::encode(bytes);
+    eprintln!("\nUggla first run: open {place} and create your account.\n  Setup token: {token}\n");
+    Some(token)
 }
 
 /// The `worker` process: runs due routines and recovers abandoned runs until stopped. The server does the
@@ -1241,19 +1266,27 @@ fn allowed_origins_from_env() -> Vec<String> {
         })
 }
 
+/// Where the server listens: `UGGLA_BIND_ADDR`, or this computer only by default.
+pub fn bind_addr(edition: Edition) -> String {
+    std::env::var("UGGLA_BIND_ADDR")
+        .ok()
+        .map(|v| v.trim().to_string())
+        .filter(|v| !v.is_empty())
+        .unwrap_or_else(|| match edition {
+            Edition::Local => "127.0.0.1:8081".into(),
+            Edition::Hosted => "127.0.0.1:8080".into(),
+        })
+}
+
 /// Origins allowed to open a WebSocket: `UGGLA_ALLOWED_ORIGINS` when set, otherwise the
 /// address this server listens on, so the web app it serves can connect.
 fn runtime_origins(edition: Edition) -> Vec<String> {
     let mut origins = allowed_origins_from_env();
-    if std::env::var_os("UGGLA_ALLOWED_ORIGINS").is_none() {
-        let bind = std::env::var("UGGLA_BIND_ADDR").unwrap_or_else(|_| match edition {
-            Edition::Local => "127.0.0.1:8081".into(),
-            Edition::Hosted => "127.0.0.1:8080".into(),
-        });
-        if let Ok(addr) = bind.parse::<std::net::SocketAddr>() {
-            origins.push(format!("http://{addr}"));
-            origins.push(format!("http://localhost:{}", addr.port()));
-        }
+    if std::env::var_os("UGGLA_ALLOWED_ORIGINS").is_none()
+        && let Ok(addr) = bind_addr(edition).parse::<std::net::SocketAddr>()
+    {
+        origins.push(format!("http://{addr}"));
+        origins.push(format!("http://localhost:{}", addr.port()));
     }
     origins
 }

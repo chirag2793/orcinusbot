@@ -199,7 +199,7 @@ describe("AppShell and createAppRouter", () => {
       />,
     );
 
-    expect(await screen.findByRole("heading", { name: /sign in to uggla/i })).toBeInTheDocument();
+    expect(await screen.findByRole("heading", { name: /^sign in$/i })).toBeInTheDocument();
     expect(screen.queryByText("Signed out")).not.toBeInTheDocument();
     expect(screen.queryByTestId("sign-out-button")).not.toBeInTheDocument();
   });
@@ -281,7 +281,7 @@ describe("AppShell and createAppRouter", () => {
     // Sign out
     const signOutBtn = screen.getByTestId("sign-out-button");
     await user.click(signOutBtn);
-    expect(await screen.findByRole("heading", { name: /sign in to uggla/i })).toBeInTheDocument();
+    expect(await screen.findByRole("heading", { name: /^sign in$/i })).toBeInTheDocument();
   });
 
   it("opens notifications panel, displays pushed notifications, navigates via route, and dismisses", async () => {
@@ -407,7 +407,7 @@ describe("AppShell and createAppRouter", () => {
     expect(banners[0]).toHaveTextContent(/your session has expired/i);
 
     // Navigating to /auth via the banner link hides the AppShell session-expired banner
-    await user.click(screen.getByRole("link", { name: /sign in to uggla/i }));
+    await user.click(screen.getByRole("link", { name: /^sign in$/i }));
     await waitFor(() => {
       expect(screen.getAllByTestId("session-expired-banner")).toHaveLength(1);
     });

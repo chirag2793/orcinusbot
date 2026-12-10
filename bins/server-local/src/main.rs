@@ -62,9 +62,7 @@ async fn run() -> Result<(), Box<dyn std::error::Error>> {
     store.migrate().await?;
     let _ = store.local_scope().await?;
 
-    let addr: SocketAddr = std::env::var("UGGLA_BIND_ADDR")
-        .unwrap_or_else(|_| "127.0.0.1:8081".to_string())
-        .parse()?;
+    let addr: SocketAddr = uggla_agent::bind_addr(Edition::Local).parse()?;
     let vault_passphrase = passphrase_for_vault.filter(|_| db_salt_path.exists());
     // The vault key comes from wherever the database key does, so adding or removing
     // UGGLA_DB_PASSPHRASE later cannot silently change it.
@@ -85,7 +83,7 @@ async fn run() -> Result<(), Box<dyn std::error::Error>> {
     let app = uggla_agent::build_runtime_router(store, Edition::Local, keys).await?;
     tracing::info!(%addr, sandbox = uggla_sandbox::CORE_CRATE, "server-local listening");
     let listener = tokio::net::TcpListener::bind(addr).await?;
-    // The peer address is how the starting password is limited to this computer.
+    // The peer address is what failed sign-ins are counted against.
     axum::serve(
         listener,
         app.into_make_service_with_connect_info::<SocketAddr>(),

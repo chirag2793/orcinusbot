@@ -31,7 +31,7 @@ test.describe("US1: Authentication & Session Security (T005)", () => {
   test("opens straight into chat with no login page", async ({ page }) => {
     await openApp(page);
     await expect(page.getByRole("textbox", { name: /message input/i })).toBeVisible();
-    await expect(page.getByLabel(/install token/i)).toHaveCount(0);
+    await expect(page.getByLabel("Install token")).toHaveCount(0);
     await expect(page.getByRole("button", { name: /sign out/i })).toHaveCount(0);
   });
 
@@ -73,9 +73,9 @@ test.describe("US1: Authentication & Session Security (T005)", () => {
     const seeded = await resetE2eServer(request, { edition: "local" });
 
     await page.goto("/");
-    const tokenInput = page.getByLabel(/install token/i);
+    const tokenInput = page.getByLabel("Install token");
     await tokenInput.fill("wrong-install-token");
-    await page.getByRole("button", { name: /sign in as local owner/i }).click();
+    await page.getByRole("button", { name: "Sign in", exact: true }).click();
 
     await expect(page.getByRole("alert")).toBeVisible();
     await expect(
@@ -97,7 +97,7 @@ test.describe("US1: Authentication & Session Security (T005)", () => {
     await expect(signOutBtn).toBeVisible();
     await signOutBtn.click();
 
-    await expect(page.getByLabel(/install token/i)).toBeVisible();
+    await expect(page.getByLabel("Install token")).toBeVisible();
     await expect(page.getByRole("button", { name: /sso/i })).toHaveCount(0);
 
     const cookies = await context.cookies();
@@ -129,8 +129,8 @@ test.describe("US1: Authentication & Session Security (T005)", () => {
     ).toBeVisible();
 
     // Re-authenticate as local owner and confirm the app becomes usable again.
-    await page.getByLabel(/install token/i).fill(seeded.localInstallToken);
-    await page.getByRole("button", { name: /sign in as local owner/i }).click();
+    await page.getByLabel("Install token").fill(seeded.localInstallToken);
+    await page.getByRole("button", { name: "Sign in", exact: true }).click();
 
     await expect(page.getByTestId("app-nav")).toBeVisible();
   });

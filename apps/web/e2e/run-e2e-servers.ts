@@ -60,6 +60,11 @@ const DEFAULT_PORT = Number(process.env["E2E_PORT"] ?? 4173);
 const HOST = "127.0.0.1";
 const SESSION_COOKIE_NAME = "uggla_session";
 const DEFAULT_LOCAL_INSTALL_TOKEN = process.env["E2E_INSTALL_TOKEN"] ?? "uggla-local-install-token";
+// Sign-in the mock offers: the install token only (default), or username and password, with
+// no account yet when E2E_FIRST_RUN=1. E2E_LISTEN_ADDR pretends a different bind address.
+const PASSWORD_SIGN_IN = process.env["E2E_PASSWORD_SIGNIN"] === "1";
+const E2E_OWNER = { username: "owner", password: "correct-horse-battery" };
+const LISTEN_ADDR = process.env["E2E_LISTEN_ADDR"] ?? "127.0.0.1:8081";
 
 const ORG_ID = "11111111-1111-4111-8111-111111111111";
 const USER_SUBJECT_ID = "22222222-2222-4222-8222-222222222222";
@@ -146,6 +151,7 @@ interface SandboxWsClient {
 interface ServerState {
   edition: Edition;
   localInstallToken: string;
+  accountExists: boolean;
   sessions: Map<string, ServerSessionEntry>;
   pendingOidc: Map<string, PendingOidcFlow>;
   bots: Map<string, BotRecord>;
@@ -390,6 +396,7 @@ function createInitialState(overrides?: {
   return {
     edition: overrides?.edition ?? "hosted",
     localInstallToken: DEFAULT_LOCAL_INSTALL_TOKEN,
+    accountExists: process.env["E2E_FIRST_RUN"] !== "1",
     sessions: new Map(),
     pendingOidc: new Map(),
     bots,
@@ -530,6 +537,11 @@ function createUnauthenticatedSession(): UiSession {
     device_bound: false,
     csrf_token: null,
     expires_at: null,
+    password_sign_in: PASSWORD_SIGN_IN,
+    account_exists: PASSWORD_SIGN_IN ? state.accountExists : null,
+    listen_addr: LISTEN_ADDR,
+    listen_exposed: !/^(127\.|\[::1\]|localhost)/.test(LISTEN_ADDR),
+    server_version: "0.1.0",
   };
 }
 
@@ -1462,6 +1474,53 @@ async function handleApiRequest(
     const entry = createAuthenticatedSession({
       edition: "local",
       displayName: "Local Owner",
+      roles: ["owner"],
+    });
+    sendJson(res, 200, entry.session, {
+      "Set-Cookie": `${SESSION_COOKIE_NAME}=${encodeURIComponent(entry.cookieId)}; Path=/; HttpOnly; SameSite=Lax; Max-Age=3600`,
+    });
+    return true;
+  }
+
+  if (PASSWORD_SIGN_IN && method === "POST" && pathname === "/auth/password/login") {
+    const body = await readJsonBody<{ username?: string; password?: string }>(req);
+    if (
+      !state.accountExists ||
+      body?.username !== E2E_OWNER.username ||
+      body.password !== E2E_OWNER.password
+    ) {
+      sendError(res, 401, "Wrong username or password.", "INVALID_CREDENTIALS");
+      return true;
+    }
+    const entry = createAuthenticatedSession({
+      edition: "local",
+      displayName: E2E_OWNER.username,
+      roles: ["owner"],
+    });
+    sendJson(res, 200, entry.session, {
+      "Set-Cookie": `${SESSION_COOKIE_NAME}=${encodeURIComponent(entry.cookieId)}; Path=/; HttpOnly; SameSite=Lax; Max-Age=3600`,
+    });
+    return true;
+  }
+
+  if (PASSWORD_SIGN_IN && method === "POST" && pathname === "/auth/setup") {
+    const body = await readJsonBody<{ token?: string; username?: string; password?: string }>(req);
+    if (state.accountExists) {
+      sendError(res, 409, "An account already exists. Sign in instead.", "CONFLICT");
+      return true;
+    }
+    if (body?.token?.trim() !== state.localInstallToken) {
+      sendError(res, 401, "That install token is not right.", "INVALID_CREDENTIALS");
+      return true;
+    }
+    if ((body.password ?? "").length < 10) {
+      sendError(res, 422, "Use at least 10 characters.", "WEAK_PASSWORD");
+      return true;
+    }
+    state.accountExists = true;
+    const entry = createAuthenticatedSession({
+      edition: "local",
+      displayName: body.username ?? "owner",
       roles: ["owner"],
     });
     sendJson(res, 200, entry.session, {

@@ -806,8 +806,7 @@ body {
 }
 
 .chat-head__title .ug-avatar[data-mood="idle"] > svg,
-.bot-dialog__hero .ug-avatar[data-mood="idle"] > svg,
-.login__crew .ug-avatar[data-mood="idle"] > svg {
+.bot-dialog__hero .ug-avatar[data-mood="idle"] > svg {
   --ug-blink-state: running;
 }
 

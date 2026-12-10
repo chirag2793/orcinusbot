@@ -11,6 +11,7 @@ export type OidcStartReq = Schemas["OidcStartReq"];
 export type OidcStartResp = Schemas["OidcStartResp"];
 export type LocalLoginReq = Schemas["LocalLoginReq"];
 export type PasswordLoginReq = Schemas["PasswordLoginReq"];
+export type SetupOwnerReq = Schemas["SetupOwnerReq"];
 export type PasswordChangeReq = Schemas["PasswordChangeReq"];
 export type LogoutResp = Schemas["LogoutResp"];
 

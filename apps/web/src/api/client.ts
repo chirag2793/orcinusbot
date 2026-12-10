@@ -62,12 +62,20 @@ import type {
   UiSession,
   PasswordLoginReq,
   PasswordChangeReq,
+  SetupOwnerReq,
   UpdateBotReq,
   UploadBotFileReq,
   UpsertBudgetReq,
   UsageLimitsView,
   UsageRecord,
 } from "./types";
+
+const SIGN_IN_PATHS = new Set([
+  "/auth/session",
+  "/auth/local/login",
+  "/auth/password/login",
+  "/auth/setup",
+]);
 
 export class ApiError extends Error {
   readonly status: number;
@@ -225,11 +233,8 @@ export class UgglaApiClient {
         // Fail closed with HTTP status message when error payload is non-JSON.
       }
       const normalizedPath = path.startsWith("/") ? path : `/${path}`;
-      if (
-        response.status === 401 &&
-        normalizedPath !== "/auth/local/login" &&
-        normalizedPath !== "/auth/session"
-      ) {
+      // A wrong password or token on a sign-in route is not an expired session.
+      if (response.status === 401 && !SIGN_IN_PATHS.has(normalizedPath)) {
         this.onUnauthorizedCallback?.();
       }
       throw new ApiError(response.status, message, code);
@@ -325,6 +330,17 @@ export class UgglaApiClient {
 
   async passwordLogin(req: PasswordLoginReq): Promise<UiSession> {
     const session = await this.request<UiSession>("POST", "/auth/password/login", {
+      body: req,
+    });
+    if (session.csrf_token) {
+      this.setCsrfToken(session.csrf_token);
+    }
+    return session;
+  }
+
+  /** Creates the owner's account on a fresh install, then signs in. */
+  async setupOwner(req: SetupOwnerReq): Promise<UiSession> {
+    const session = await this.request<UiSession>("POST", "/auth/setup", {
       body: req,
     });
     if (session.csrf_token) {

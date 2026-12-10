@@ -50,9 +50,7 @@ async fn run() -> Result<(), Box<dyn std::error::Error>> {
     );
     store.migrate().await?;
 
-    let addr: SocketAddr = std::env::var("UGGLA_BIND_ADDR")
-        .unwrap_or_else(|_| "127.0.0.1:8080".to_string())
-        .parse()?;
+    let addr: SocketAddr = uggla_agent::bind_addr(Edition::Hosted).parse()?;
     uggla_agent::runtime::install_crypto_provider();
     let app = uggla_agent::build_runtime_router(
         store,

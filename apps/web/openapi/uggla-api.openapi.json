@@ -141,6 +141,9 @@
           },
           "401": {
             "$ref": "#/components/responses/ApiError"
+          },
+          "429": {
+            "$ref": "#/components/responses/ApiError"
           }
         }
       }
@@ -1956,9 +1959,6 @@
           "401": {
             "$ref": "#/components/responses/ApiError"
           },
-          "403": {
-            "$ref": "#/components/responses/ApiError"
-          },
           "429": {
             "$ref": "#/components/responses/ApiError"
           }
@@ -1995,6 +1995,47 @@
             "$ref": "#/components/responses/ApiError"
           },
           "403": {
+            "$ref": "#/components/responses/ApiError"
+          },
+          "422": {
+            "$ref": "#/components/responses/ApiError"
+          },
+          "429": {
+            "$ref": "#/components/responses/ApiError"
+          }
+        }
+      }
+    },
+    "/auth/setup": {
+      "post": {
+        "operationId": "setupOwner",
+        "summary": "Create the owner's account on a fresh install (local edition). Needs the install token or the setup token printed at start; refused once an account exists.",
+        "security": [],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/SetupOwnerReq"
+              }
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "description": "Account created and signed in",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/UiSession"
+                }
+              }
+            }
+          },
+          "401": {
+            "$ref": "#/components/responses/ApiError"
+          },
+          "409": {
             "$ref": "#/components/responses/ApiError"
           },
           "422": {
@@ -2805,13 +2846,25 @@
             "type": ["string", "null"],
             "format": "date-time"
           },
-          "password_change_required": {
-            "type": "boolean",
-            "description": "True while the starting password must be replaced before anything else works."
-          },
           "password_sign_in": {
             "type": "boolean",
             "description": "True when this server signs in with a username and password."
+          },
+          "account_exists": {
+            "type": ["boolean", "null"],
+            "description": "Local edition with password sign-in: false until the owner has created their account, which shows the first-run screen. Null when password sign-in is off."
+          },
+          "listen_addr": {
+            "type": "string",
+            "description": "The address the server listens on, such as 127.0.0.1:8081."
+          },
+          "listen_exposed": {
+            "type": "boolean",
+            "description": "True when the server is reachable from other devices, not only this computer."
+          },
+          "server_version": {
+            "type": "string",
+            "description": "The server's version."
           }
         }
       },
@@ -4483,6 +4536,22 @@
         "type": "object",
         "required": ["username", "password"],
         "properties": {
+          "username": {
+            "type": "string"
+          },
+          "password": {
+            "type": "string"
+          }
+        }
+      },
+      "SetupOwnerReq": {
+        "type": "object",
+        "required": ["token", "username", "password"],
+        "properties": {
+          "token": {
+            "type": "string",
+            "description": "The install token, or the setup token printed in the terminal at start."
+          },
           "username": {
             "type": "string"
           },

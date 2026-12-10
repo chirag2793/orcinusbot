@@ -33,7 +33,8 @@ if [[ "${UGGLA_LLM_API_KEY}" == *...* ]]; then
   exit 1
 fi
 
-# A fresh sign-in token each start unless you set one. You paste it into the sign-in page.
+# A fresh install token each start unless you set one. The sign-in page asks for it to create
+# the first account, and accepts it if you are locked out.
 if [[ -z "${UGGLA_API_TOKEN:-}" ]]; then
   UGGLA_API_TOKEN="$(openssl rand -hex 32)"
 fi
@@ -91,7 +92,7 @@ pids+=($!)
 echo
 echo "  Backend : http://$BIND_ADDR"
 echo "  Frontend: http://localhost:$WEB_PORT"
-echo "  Sign-in token: $UGGLA_API_TOKEN"
+echo "  Install token: $UGGLA_API_TOKEN  (first-run setup, or if you are locked out)"
 echo "  Ctrl-C stops both."
 echo
 

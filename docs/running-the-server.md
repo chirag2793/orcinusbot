@@ -19,7 +19,7 @@ Open <http://127.0.0.1:8081>. Set each bot's model to one your provider offers.
 
 For development, one script builds the backend and runs it together with the Vite dev server
 (<http://localhost:5173>). It reads settings from `~/.config/uggla/env` (format:
-`.config/uggla/env-example`) and prints a sign-in token. Ctrl-C stops both.
+`.config/uggla/env-example`) and prints the install token. Ctrl-C stops both.
 
 - Linux and macOS: `./scripts/start.sh`
 - Windows (PowerShell): `pwsh -File scripts\windows\start.ps1`. Bot computers need Docker Desktop
@@ -29,26 +29,52 @@ For development, one script builds the backend and runs it together with the Vit
 
 ### Signing in
 
-The first time the server starts it creates an owner account, username `admin` and password `admin`,
-and keeps it (as an Argon2id hash, mode 0600) in `<database>.credentials.json`.
+There is no default account. The first time you open the web app it shows **Create your admin
+account**: choose a username and a password (at least 10 characters, not the username, not an
+obvious guess). The account is kept as an Argon2id hash, mode 0600, in
+`<database>.credentials.json`.
 
-- The starting password only works from the computer the server runs on. From anywhere else it is
-  refused until you have chosen your own.
-- The first sign-in goes straight to a "Choose a new password" page. Nothing else in the app, and no
-  API call, works until you have done that. New passwords need at least 10 characters and cannot be
-  `admin`, the username or the current password. Changing it signs out other browsers.
-- Five wrong attempts lock sign-in for a minute.
-- Forgot it? Delete `<database>.credentials.json` and restart: `admin` / `admin` is back, with the
-  same forced change.
-- `UGGLA_API_TOKEN` still works as an alternative ("Use the install token instead" on the page).
-  You only need it for scripts that call the API directly.
+- Creating the account needs the **install token**, so someone else who can reach the server cannot
+  claim it first. It is `UGGLA_API_TOKEN` when set (`scripts/start.sh` makes one each start and
+  prints it). Without it, the server makes a one-time setup token and prints it in its terminal.
+- Once the account exists, the page only offers sign-in. A wrong username and a wrong password get
+  the same answer.
+- Failed sign-ins are limited per client: five wrong passwords, tokens or setup attempts and that
+  address waits a minute. Fifty failures from anywhere pause sign-in for everyone for a minute.
+- Change the password from the account page (`/auth`). Changing it signs out other browsers.
+- Locked out? "Locked out? Use the install token" (or "Forgot password?") signs you in with
+  `UGGLA_API_TOKEN`. To choose a new password without the old one, stop the server, delete
+  `<database>.credentials.json` and start it again: the first-run screen comes back, still gated by
+  the install token.
+- Installs from before this change that never replaced the old starting password are treated as
+  having no account: the first-run screen appears and the old starting password no longer works.
+- The server listens on `127.0.0.1` unless `UGGLA_BIND_ADDR` says otherwise, and the sign-in page
+  shows the address. Bound to anything else, such as `0.0.0.0`, the page warns that other devices
+  can reach it. The server speaks plain HTTP, so passwords and session cookies would cross your
+  network unencrypted: put TLS in front of it (a reverse proxy) before you do that.
+
+### Where your data lives
+
+Everything the local edition keeps is on this computer, next to the database
+(`UGGLA_DB_PATH`, default `./uggla-local.db`):
+
+| File | What it holds |
+| --- | --- |
+| `<database>` | Bots, chats, runs, approvals and the audit log, encrypted (SQLCipher). |
+| `<database>.credentials.json` | Your username and the Argon2id hash of your password. |
+| `<database>.model.json` | The model provider you chose, with its key sealed by the vault. |
+| `<database>.tombstones.json` | Records of erased data, so it stays erased. |
+| `<database>.sandboxes/` | Files in each bot's computer, when bot computers are on. |
+
+What leaves the computer is what a run needs: messages sent to the model provider you configured,
+and calls to the connectors and websites your bots use, subject to the approvals you give in the app.
 
 ## Settings
 
 | Variable | Default | Meaning |
 | --- | --- | --- |
-| `UGGLA_API_TOKEN` | none | Optional install token, for scripts and as a recovery sign-in. Hosted edition requires it. |
-| `UGGLA_BIND_ADDR` | `127.0.0.1:8081` (hosted `:8080`) | Listen address. |
+| `UGGLA_API_TOKEN` | none | Install token: creates the first account, signs in when locked out, and authorises scripts. Without it a one-time setup token is printed on first run. Hosted edition requires it. |
+| `UGGLA_BIND_ADDR` | `127.0.0.1:8081` (hosted `:8080`) | Listen address. Keep it on `127.0.0.1` unless you have put TLS in front; the sign-in page warns otherwise. |
 | `UGGLA_ALLOWED_ORIGINS` | the listen address | Browser origins allowed to open a WebSocket. |
 | `UGGLA_WEB_DIR` | none | Built web app to serve. |
 | `UGGLA_DB_PATH` | see `server-local` | Local database file. |

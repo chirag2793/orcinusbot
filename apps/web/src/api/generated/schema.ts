@@ -1132,6 +1132,23 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/auth/setup": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /** Create the owner's account on a fresh install (local edition). Needs the install token or the setup token printed at start; refused once an account exists. */
+        post: operations["setupOwner"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/v1/bots/{id}/computer": {
         parameters: {
             query?: never;
@@ -1503,10 +1520,16 @@ export interface components {
             csrf_token: string | null;
             /** Format: date-time */
             expires_at: string | null;
-            /** @description True while the starting password must be replaced before anything else works. */
-            password_change_required?: boolean;
             /** @description True when this server signs in with a username and password. */
             password_sign_in?: boolean;
+            /** @description Local edition with password sign-in: false until the owner has created their account, which shows the first-run screen. Null when password sign-in is off. */
+            account_exists?: boolean | null;
+            /** @description The address the server listens on, such as 127.0.0.1:8081. */
+            listen_addr?: string;
+            /** @description True when the server is reachable from other devices, not only this computer. */
+            listen_exposed?: boolean;
+            /** @description The server's version. */
+            server_version?: string;
         };
         OidcStartReq: {
             redirect_uri?: string | null;
@@ -2085,6 +2108,12 @@ export interface components {
             username: string;
             password: string;
         };
+        SetupOwnerReq: {
+            /** @description The install token, or the setup token printed in the terminal at start. */
+            token: string;
+            username: string;
+            password: string;
+        };
         PasswordChangeReq: {
             current_password: string;
             new_password: string;
@@ -2343,6 +2372,7 @@ export interface operations {
                 };
             };
             401: components["responses"]["ApiError"];
+            429: components["responses"]["ApiError"];
         };
     };
     logout: {
@@ -3881,7 +3911,6 @@ export interface operations {
                 };
             };
             401: components["responses"]["ApiError"];
-            403: components["responses"]["ApiError"];
             429: components["responses"]["ApiError"];
         };
     };
@@ -3909,6 +3938,34 @@ export interface operations {
             };
             400: components["responses"]["ApiError"];
             403: components["responses"]["ApiError"];
+            422: components["responses"]["ApiError"];
+            429: components["responses"]["ApiError"];
+        };
+    };
+    setupOwner: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["SetupOwnerReq"];
+            };
+        };
+        responses: {
+            /** @description Account created and signed in */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["UiSession"];
+                };
+            };
+            401: components["responses"]["ApiError"];
+            409: components["responses"]["ApiError"];
             422: components["responses"]["ApiError"];
             429: components["responses"]["ApiError"];
         };

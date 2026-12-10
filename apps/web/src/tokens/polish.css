@@ -1320,7 +1320,7 @@ body {
   /* A curious head tilt when you point at it. */
   a:hover > .brand-mark,
   button:hover > .brand-mark,
-  .login__brand:hover > .brand-mark {
+  .signin__brand:hover > .brand-mark {
     transform: rotate(-8deg);
   }
 }
