@@ -90,4 +90,14 @@ impl LlmProvider for OpenAiCompatAdapter {
     fn limits_of(&self, headers: &http::HeaderMap) -> Vec<LabelledFigure> {
         limits_of(ProviderKind::OpenAiCompat, headers)
     }
+
+    async fn list_models(&self) -> Result<Vec<crate::adapters::models::ModelInfo>, LlmError> {
+        crate::adapters::models::fetch_models(
+            &self.client,
+            &self.cfg,
+            &self.base_url,
+            ProviderKind::OpenAiCompat,
+        )
+        .await
+    }
 }

@@ -198,17 +198,20 @@ pub async fn exchange_authorization_code(
         client_secret_opt = Some(Zeroizing::new(s));
     }
 
-    let mut form_ser = url::form_urlencoded::Serializer::new(String::new());
-    form_ser
-        .append_pair("grant_type", "authorization_code")
-        .append_pair("code", callback.code.as_str())
-        .append_pair("redirect_uri", pending.redirect_uri.as_str())
-        .append_pair("client_id", client_id)
-        .append_pair("code_verifier", pending.pkce.verifier());
-    if let Some(ref sec) = client_secret_opt {
-        form_ser.append_pair("client_secret", sec.as_str());
-    }
-    let body = Zeroizing::new(form_ser.finish());
+    // Built in its own scope: the serializer is not `Send` and must not live across an await.
+    let body = {
+        let mut form_ser = url::form_urlencoded::Serializer::new(String::new());
+        form_ser
+            .append_pair("grant_type", "authorization_code")
+            .append_pair("code", callback.code.as_str())
+            .append_pair("redirect_uri", pending.redirect_uri.as_str())
+            .append_pair("client_id", client_id)
+            .append_pair("code_verifier", pending.pkce.verifier());
+        if let Some(ref sec) = client_secret_opt {
+            form_ser.append_pair("client_secret", sec.as_str());
+        }
+        Zeroizing::new(form_ser.finish())
+    };
 
     let resp = client
         .post(validated_url)

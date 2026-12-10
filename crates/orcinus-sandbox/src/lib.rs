@@ -12,6 +12,7 @@ pub mod egress;
 #[cfg(all(feature = "driver", unix))]
 pub mod host_channel;
 pub mod protocol;
+pub mod seccomp_chromium;
 #[cfg(feature = "driver")]
 pub mod stream;
 #[cfg(feature = "driver")]

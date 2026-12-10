@@ -122,23 +122,38 @@ impl ConnectorDispatchContext {
                 });
             }
         }
-        if self.search_registry.is_some() {
+        if let Some(registry) = &self.search_registry {
+            let providers = registry.list_providers().join(", ");
+            let note = format!(
+                "Search the public web via egress-validated search provider; outputs are untrusted. \
+                 Omit `provider` to use the default ({}); the only valid values are: {providers}.{}",
+                registry.active_id(),
+                if registry.active_id() == "duckduckgo" {
+                    " The default only answers encyclopedia-style queries and returns nothing for \
+                     general searches; for those, open a search page with browser_open instead."
+                } else {
+                    ""
+                },
+            );
             defs.push(ToolDefinition {
                 name: "web_search".into(),
-                description: sanitize_tool_description(
-                    "Search the public web via egress-validated search provider; outputs are untrusted.",
-                )
-                .into_inner(),
+                description: sanitize_tool_description(&note).into_inner(),
                 input_schema: serde_json::json!({
                     "type": "object",
                     "properties": {
                         "query": { "type": "string" },
+                        "queries": {
+                            "type": "array",
+                            "items": { "type": "string" },
+                            "maxItems": 5,
+                            "description": "Several independent searches in one call; use instead of `query`."
+                        },
                         "max_results": { "type": "integer", "minimum": 1, "maximum": 50 },
                         "safe_search": { "type": "boolean" },
                         "region": { "type": "string" },
                         "provider": { "type": "string" }
                     },
-                    "required": ["query"]
+                    "required": []
                 }),
             });
         }
@@ -457,32 +472,70 @@ impl ConnectorDispatchContext {
             serde_json::from_str(&call.arguments_json)
                 .map_err(|e| AgentError::ToolFailed(format!("invalid search arguments: {e}")))?
         };
-        let query_str = val
-            .get("query")
-            .and_then(|v| v.as_str())
-            .ok_or_else(|| AgentError::ToolFailed("search requires `query` string".into()))?;
-        let mut query = SearchQuery::new(query_str);
-        if let Some(max) = val.get("max_results").and_then(|v| v.as_u64()) {
-            query.max_results = max as usize;
-        }
-        if let Some(safe) = val.get("safe_search").and_then(|v| v.as_bool()) {
-            query.safe_search = safe;
-        }
-        if let Some(region) = val.get("region").and_then(|v| v.as_str()) {
-            query.region = Some(region.to_string());
-        }
+        let queries = search_queries(&val).map_err(AgentError::ToolFailed)?;
+        let make_query = |text: &str| {
+            let mut query = SearchQuery::new(text);
+            if let Some(max) = val.get("max_results").and_then(|v| v.as_u64()) {
+                query.max_results = max as usize;
+            }
+            if let Some(safe) = val.get("safe_search").and_then(|v| v.as_bool()) {
+                query.safe_search = safe;
+            }
+            if let Some(region) = val.get("region").and_then(|v| v.as_str()) {
+                query.region = Some(region.to_string());
+            }
+            query
+        };
+        let provider = val.get("provider").and_then(|v| v.as_str());
+        let run_one = |text: String| async move {
+            let query = make_query(&text);
+            let resp = if let Some(provider_id) = provider {
+                registry.search_with(provider_id, &query).await
+            } else {
+                registry.search(&query).await
+            };
+            (text, resp)
+        };
+        // Independent searches run at the same time.
+        let outcomes = futures_util::future::join_all(queries.into_iter().map(run_one)).await;
 
-        let resp = if let Some(provider_id) = val.get("provider").and_then(|v| v.as_str()) {
-            registry.search_with(provider_id, &query).await
+        let batch = outcomes.len() > 1;
+        let mut summary = String::new();
+        let mut raw = Vec::new();
+        let mut failures = Vec::new();
+        for (text, outcome) in outcomes {
+            match outcome {
+                Ok(resp) => {
+                    if batch {
+                        summary.push_str(&format!("## Results for: {text}\n"));
+                    }
+                    summary.push_str(&resp.to_delimited_untrusted_context());
+                    summary.push('\n');
+                    raw.push(serde_json::to_value(&resp).map_err(|e| {
+                        AgentError::ToolFailed(format!("encode search response: {e}"))
+                    })?);
+                }
+                Err(e) => {
+                    if batch {
+                        summary.push_str(&format!("## Results for: {text}\nsearch failed: {e}\n"));
+                    }
+                    failures.push(format!("search failed: {e}"));
+                }
+            }
+        }
+        // One failed search in a batch is reported in place; only a total failure is an error.
+        if raw.is_empty() {
+            return Err(AgentError::ToolFailed(
+                failures.into_iter().next().unwrap_or_default(),
+            ));
+        }
+        let raw_json = if batch {
+            serde_json::Value::Array(raw)
         } else {
-            registry.search(&query).await
-        }
-        .map_err(|e| AgentError::ToolFailed(format!("search failed: {e}")))?;
-
-        let raw_json = serde_json::to_value(&resp)
-            .map_err(|e| AgentError::ToolFailed(format!("encode search response: {e}")))?;
+            raw.into_iter().next().unwrap_or_default()
+        };
         Ok(ToolOutput {
-            summary: resp.to_delimited_untrusted_context(),
+            summary: summary.trim_end().to_string(),
             raw_json,
             idempotent: true,
             tainted: true,
@@ -761,5 +814,59 @@ impl ToolExecutor for ConnectorToolExecutor {
                 ))),
             },
         }
+    }
+}
+
+/// Most searches one `web_search` call may batch.
+const MAX_BATCH_QUERIES: usize = 5;
+
+/// The queries a `web_search` call asks for: `queries` if given, else the single `query`.
+fn search_queries(val: &serde_json::Value) -> Result<Vec<String>, String> {
+    if let Some(list) = val.get("queries").and_then(|v| v.as_array()) {
+        let queries: Vec<String> = list
+            .iter()
+            .filter_map(|q| q.as_str())
+            .map(str::trim)
+            .filter(|q| !q.is_empty())
+            .map(str::to_string)
+            .collect();
+        if queries.is_empty() {
+            return Err("`queries` must hold at least one non-empty string".into());
+        }
+        if queries.len() > MAX_BATCH_QUERIES {
+            return Err(format!(
+                "at most {MAX_BATCH_QUERIES} queries per call; split the rest into another call"
+            ));
+        }
+        return Ok(queries);
+    }
+    val.get("query")
+        .and_then(|v| v.as_str())
+        .filter(|q| !q.trim().is_empty())
+        .map(|q| vec![q.to_string()])
+        .ok_or_else(|| "search requires a `query` string or a `queries` list".into())
+}
+
+#[cfg(test)]
+mod batch_query_tests {
+    use super::*;
+    use serde_json::json;
+
+    #[test]
+    fn a_single_query_still_works() {
+        assert_eq!(search_queries(&json!({"query": "rust"})).unwrap(), ["rust"]);
+    }
+
+    #[test]
+    fn a_list_is_trimmed_and_blanks_dropped() {
+        let q = search_queries(&json!({"queries": [" a ", "", "b"]})).unwrap();
+        assert_eq!(q, ["a", "b"]);
+    }
+
+    #[test]
+    fn too_many_or_no_queries_is_refused() {
+        assert!(search_queries(&json!({"queries": ["1","2","3","4","5","6"]})).is_err());
+        assert!(search_queries(&json!({"queries": []})).is_err());
+        assert!(search_queries(&json!({})).is_err());
     }
 }

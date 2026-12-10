@@ -1,5 +1,6 @@
 import * as React from "react";
-import { ArrowUp, Monitor, Settings2, Square } from "lucide-react";
+import { ModelKeyNudge } from "../settings/ModelKeyNudge";
+import { ArrowDown, ArrowUp, ChevronDown, Monitor, Plus, Settings2, Square } from "lucide-react";
 import { FormattedMessage, useIntl } from "react-intl";
 import { ApiError } from "../../api/client";
 import { ActivityTimeline } from "../tasks/ActivityTimeline";
@@ -22,15 +23,34 @@ import { APPROVER_ROLES } from "../approvals/usePendingApprovals";
 import type { AvatarMood } from "../../avatars/avatar-types";
 import { BotAvatar } from "./BotAvatar";
 import { InlineApprovals } from "./InlineApprovals";
-import { getBotModel, useWorkspace } from "./workspace";
+import { BlockedSites } from "../liveview/BlockedSites";
+import { LocalBrowserControl } from "../liveview/LocalBrowserControl";
+import { reportBusy } from "../../state/busyBots";
+import { LiveStep } from "./LiveStep";
+import { useWorkspace } from "./workspace";
 
+/** Timeline items drawn at once; "show earlier" reveals this many more. */
+const TIMELINE_PAGE = 150;
 const LazyComputerPanel = React.lazy(() =>
   import("../liveview/LiveViewPanel").then((m) => ({ default: m.LiveViewPanel })),
 );
 
-const ITEM_HEIGHT_ESTIMATE = 72;
-const DEFAULT_VIEWPORT_HEIGHT = 600;
-const WINDOW_OVERSCAN = 6;
+/** Matches the server's upload cap, so an oversize file is refused before it is read. */
+const MAX_ATTACHMENT_BYTES = 10 * 1024 * 1024;
+
+function readFileAsBase64(file: File): Promise<string> {
+  return new Promise((resolve, reject) => {
+    const reader = new FileReader();
+    reader.onerror = () => {
+      reject(new Error("Could not read the file"));
+    };
+    reader.onload = () => {
+      const url = typeof reader.result === "string" ? reader.result : "";
+      resolve(url.slice(url.indexOf(",") + 1));
+    };
+    reader.readAsDataURL(file);
+  });
+}
 
 function getMessageTimestamp(
   msg: MessageView,
@@ -123,6 +143,57 @@ type TimelineItem =
       readonly timestamp: string;
     };
 
+/** The calendar day of a timestamp in the chosen time zone, for the date separators. */
+/** Only the newest rows carry a Copy button; older text can still be selected. */
+const RECENT_COPYABLE = 40;
+
+const dayFormatters = new Map<string, Intl.DateTimeFormat>();
+const dayKeys = new Map<string, string>();
+
+function dayKey(iso: string, timeZone: string): string {
+  // Remembered, because every streamed update redraws the whole visible list.
+  const cacheKey = `${timeZone}|${iso}`;
+  const known = dayKeys.get(cacheKey);
+  if (known !== undefined) {
+    return known;
+  }
+  const date = new Date(iso);
+  let key = iso;
+  if (!Number.isNaN(date.getTime())) {
+    let formatter = dayFormatters.get(timeZone);
+    if (!formatter) {
+      formatter = new Intl.DateTimeFormat("en-CA", { timeZone });
+      dayFormatters.set(timeZone, formatter);
+    }
+    key = formatter.format(date);
+  }
+  if (dayKeys.size > 20_000) {
+    dayKeys.clear();
+  }
+  dayKeys.set(cacheKey, key);
+  return key;
+}
+
+/** Memoised: a streamed update redraws the list, and this need not change with it. */
+const AuthorHeader = React.memo(function AuthorHeader({
+  name,
+  config,
+}: {
+  readonly name: string;
+  readonly config: Readonly<Record<string, unknown>>;
+}): React.ReactElement {
+  return (
+    <div className="chat-author">
+      <BotAvatar name={name} config={config} />
+      <strong>{name}</strong>
+    </div>
+  );
+});
+
+function isBotTurn(item: TimelineItem): boolean {
+  return item.kind === "run" || item.message.role === "assistant";
+}
+
 function Timestamp({
   iso,
   timeZone,
@@ -137,22 +208,113 @@ function Timestamp({
   );
 }
 
+/** Copies text, then says so for a moment. No state, so a long history stays cheap to draw. */
+interface CopyLabels {
+  readonly copy: string;
+  readonly copied: string;
+  readonly retry: string;
+  readonly more: string;
+  readonly less: string;
+}
+
+function CopyButton({
+  text,
+  labels,
+}: {
+  readonly text: string;
+  readonly labels: CopyLabels;
+}): React.ReactElement {
+  return (
+    <button
+      type="button"
+      className="turn__copy"
+      onClick={(event) => {
+        const button = event.currentTarget;
+        void navigator.clipboard.writeText(text).then(() => {
+          button.dataset["copied"] = "true";
+          window.setTimeout(() => {
+            delete button.dataset["copied"];
+          }, 1_500);
+        });
+      }}
+    >
+      <span className="turn__copy-idle">{labels.copy}</span>
+      <span className="turn__copy-done">{labels.copied}</span>
+    </button>
+  );
+}
+
 function TaintBadge(): React.ReactElement {
   return (
     <Badge variant="taint">
-      <FormattedMessage id="approvals.taintedBadge" defaultMessage="Tainted input" />
+      <FormattedMessage id="approvals.taintedBadge" defaultMessage="Untrusted content" />
     </Badge>
+  );
+}
+
+const CLAMP_CHARS = 700;
+const CLAMP_LINES = 12;
+
+/** A long message you sent folds to a few lines, so it does not push the conversation away. */
+function ClampedBody({
+  content,
+  labels,
+}: {
+  readonly content: string;
+  readonly labels: CopyLabels;
+}): React.ReactElement {
+  const long =
+    content.length > CLAMP_CHARS || content.split("\n", CLAMP_LINES + 1).length > CLAMP_LINES;
+  const [open, setOpen] = React.useState(false);
+  return (
+    <>
+      <div className="turn__body" data-clamped={long && !open}>
+        <SafeMarkdown content={content} />
+      </div>
+      {long ? (
+        <button
+          type="button"
+          className="turn__more"
+          aria-expanded={open}
+          onClick={() => {
+            setOpen((prev) => !prev);
+          }}
+        >
+          {open ? labels.less : labels.more}
+        </button>
+      ) : null}
+    </>
   );
 }
 
 const TimelineMessageRow = React.memo(function TimelineMessageRow({
   item,
   timeZone,
+  copyLabels,
+  onRetry,
 }: {
   readonly item: Extract<TimelineItem, { kind: "message" }>;
   readonly timeZone: string;
+  /** Left out for older rows, which keeps a long history light to draw. */
+  readonly copyLabels: CopyLabels | undefined;
+  /** Given to the newest message of the person, to send it again. */
+  readonly onRetry?: ((text: string) => void) | undefined;
 }): React.ReactElement {
   const { message, timestamp } = item;
+  // A reply from another bot arriving is not something the person typed.
+  const autoReply =
+    message.role === "user" ? /^\[Automatic: reply from ([^\]]+)\]/.exec(message.content) : null;
+  if (autoReply) {
+    return (
+      <article data-timeline-item="true" data-message-id={message.id} className="turn turn--note">
+        <FormattedMessage
+          id="chat.botReplyArrived"
+          defaultMessage="{botName} replied, so your bot is answering."
+          values={{ botName: autoReply[1] }}
+        />
+      </article>
+    );
+  }
   return (
     <article
       data-timeline-item="true"
@@ -160,12 +322,28 @@ const TimelineMessageRow = React.memo(function TimelineMessageRow({
       className={`turn turn--${message.role}`}
     >
       <span className="sr-only">{message.role}</span>
-      <div className="turn__body">
-        <SafeMarkdown content={message.content} />
-      </div>
+      {message.role === "user" && copyLabels ? (
+        <ClampedBody content={message.content} labels={copyLabels} />
+      ) : (
+        <div className="turn__body">
+          <SafeMarkdown content={message.content} />
+        </div>
+      )}
       <div className="turn__meta">
         {message.tainted ? <TaintBadge /> : null}
         <Timestamp iso={timestamp} timeZone={timeZone} />
+        {copyLabels ? <CopyButton text={message.content} labels={copyLabels} /> : null}
+        {copyLabels && onRetry ? (
+          <button
+            type="button"
+            className="turn__copy"
+            onClick={() => {
+              onRetry(message.content);
+            }}
+          >
+            {copyLabels.retry}
+          </button>
+        ) : null}
       </div>
     </article>
   );
@@ -186,24 +364,39 @@ function RunStatus({ state }: { readonly state: RunStreamState["state"] }): Reac
         <FormattedMessage id="chat.runPaused" defaultMessage="Paused while you have control" />
       );
     default:
-      return <FormattedMessage id="chat.runWorking" defaultMessage="Working…" />;
+      return (
+        <span className="shimmer-text">
+          <FormattedMessage id="chat.runWorking" defaultMessage="Working…" />
+        </span>
+      );
   }
 }
 
 const TimelineRunRow = React.memo(function TimelineRunRow({
   item,
   timeZone,
+  botId,
+  copyLabels,
 }: {
   readonly item: Extract<TimelineItem, { kind: "run" }>;
   readonly timeZone: string;
+  readonly copyLabels: CopyLabels | undefined;
+  readonly botId?: string | undefined;
 }): React.ReactElement {
   const { run, timestamp } = item;
   return (
     <article data-timeline-item="true" data-run-id={run.runId} className="turn turn--assistant">
       <span className="sr-only">assistant</span>
-      <ActivityTimeline steps={run.steps} />
+      {isRunActive(run.state) && run.steps.length === 0 && run.reply.length === 0 ? (
+        <span className="typing-dots" aria-hidden="true">
+          <span />
+          <span />
+          <span />
+        </span>
+      ) : null}
+      <ActivityTimeline steps={run.steps} {...(botId ? { botId } : {})} />
       {run.reply.length > 0 ? (
-        <div className="turn__body">
+        <div className={`turn__body${isRunActive(run.state) ? " turn__body--streaming" : ""}`}>
           <SafeMarkdown content={run.reply} />
         </div>
       ) : null}
@@ -213,6 +406,9 @@ const TimelineRunRow = React.memo(function TimelineRunRow({
           <RunStatus state={run.state} />
         </span>
         <Timestamp iso={timestamp} timeZone={timeZone} />
+        {copyLabels && run.reply.length > 0 && !isRunActive(run.state) ? (
+          <CopyButton text={run.reply} labels={copyLabels} />
+        ) : null}
       </div>
       {run.error !== null ? (
         <Banner variant="danger" role="alert">
@@ -235,8 +431,22 @@ export function BotsAndChatView(): React.ReactElement {
     setDialog,
     setError,
     createSession,
+    modelOf,
+    sessions,
+    selectSession,
   } = useWorkspace();
   const selectedSessionId = selectedSession?.id ?? null;
+  const openTaskSession = React.useCallback(
+    (id: string): boolean => {
+      const found = sessions.find((s) => s.id === id);
+      if (!found) {
+        return false;
+      }
+      selectSession(found);
+      return true;
+    },
+    [selectSession, sessions],
+  );
 
   const [wsState, setWsState] = React.useState(appWsState);
   React.useEffect(() => {
@@ -264,9 +474,12 @@ export function BotsAndChatView(): React.ReactElement {
   const composerRef = React.useRef<HTMLTextAreaElement | null>(null);
 
   const [timelineEl, setTimelineEl] = React.useState<HTMLDivElement | null>(null);
-  const [scrollTop, setScrollTop] = React.useState(0);
-  const [viewportHeight, setViewportHeight] = React.useState(DEFAULT_VIEWPORT_HEIGHT);
   const [pinnedToBottom, setPinnedToBottom] = React.useState(true);
+  // How many of the newest timeline items are drawn. Older ones are one click away.
+  const [shownCount, setShownCount] = React.useState(TIMELINE_PAGE);
+  React.useEffect(() => {
+    setShownCount(TIMELINE_PAGE);
+  }, [selectedSessionId]);
 
   // Connect WS & subscribe to incoming frames
   React.useEffect(() => {
@@ -370,30 +583,53 @@ export function BotsAndChatView(): React.ReactElement {
     });
   }, []);
 
-  // Measure timeline viewport height when available
-  React.useEffect(() => {
-    if (!timelineEl) {
+  const fileInputRef = React.useRef<HTMLInputElement>(null);
+  const [isUploading, setIsUploading] = React.useState(false);
+
+  // Uploads to the bot's workspace and notes the file in the draft. Never sends.
+  const handleAttach = async (event: React.ChangeEvent<HTMLInputElement>): Promise<void> => {
+    const file = event.target.files?.[0];
+    event.target.value = "";
+    if (!file || !selectedBot) {
       return;
     }
-    const updateHeight = (): void => {
-      if (timelineEl.clientHeight > 0) {
-        setViewportHeight(timelineEl.clientHeight);
-      }
-    };
-    updateHeight();
-    if (typeof ResizeObserver === "undefined") {
+    if (file.size > MAX_ATTACHMENT_BYTES) {
+      setError(
+        intl.formatMessage(
+          {
+            id: "chat.attachTooLarge",
+            defaultMessage: "{fileName} is too large. The limit is 10 MiB.",
+          },
+          { fileName: file.name },
+        ),
+      );
       return;
     }
-    const observer = new ResizeObserver(updateHeight);
-    observer.observe(timelineEl);
-    return () => {
-      observer.disconnect();
-    };
-  }, [timelineEl]);
+    setIsUploading(true);
+    setError(null);
+    try {
+      const saved = await api.uploadBotFile(selectedBot.id, {
+        filename: file.name,
+        content_base64: await readFileAsBase64(file),
+      });
+      const note = intl.formatMessage(
+        { id: "chat.attachedNote", defaultMessage: "[Attached file: {fileName}]" },
+        { fileName: saved.name },
+      );
+      setDraft((prev) => (prev.trim() ? `${prev.trimEnd()}\n${note}` : note));
+    } catch (err) {
+      setError(err instanceof Error ? err.message : "Failed to upload file");
+    } finally {
+      setIsUploading(false);
+    }
+  };
 
   const handleSendMessage = async (event: React.SyntheticEvent): Promise<void> => {
     event.preventDefault();
-    const trimmed = draft.trim();
+    await sendText(draft.trim(), true);
+  };
+
+  const sendText = async (trimmed: string, fromDraft: boolean): Promise<void> => {
     if (!trimmed || !selectedBot || isSending) {
       return;
     }
@@ -408,7 +644,7 @@ export function BotsAndChatView(): React.ReactElement {
       }
       const resp = await api.postMessage(sessionId, {
         content: trimmed,
-        model: getBotModel(selectedBot),
+        model: modelOf(selectedBot),
       });
       const nowIso = new Date().toISOString();
       capturedTimestampsRef.current.set(resp.message_id, nowIso);
@@ -428,7 +664,9 @@ export function BotsAndChatView(): React.ReactElement {
               },
             ],
       );
-      setDraft("");
+      if (fromDraft) {
+        setDraft("");
+      }
       setPinnedToBottom(true);
     } catch (err: unknown) {
       setError(
@@ -452,6 +690,9 @@ export function BotsAndChatView(): React.ReactElement {
   // Build unified timeline items (persisted messages + live streamed runs)
   const sessionEvents = selectedSessionId ? eventState.sessions[selectedSessionId] : undefined;
 
+  const messageItems = React.useRef(
+    new WeakMap<MessageView, Extract<TimelineItem, { kind: "message" }>>(),
+  );
   const timelineItems = React.useMemo<readonly TimelineItem[]>(() => {
     const live = (sessionEvents?.runOrder ?? []).flatMap((id) => sessionEvents?.runs[id] ?? []);
     const stored = storedRuns.session === selectedSessionId ? storedRuns.runs : [];
@@ -492,15 +733,39 @@ export function BotsAndChatView(): React.ReactElement {
     const items: TimelineItem[] = messages
       // Tool results are shown inside the run that produced them.
       .filter((m) => m.role !== "tool" && (m.role !== "assistant" || !shown.has(m.content)))
-      .map((message) => ({
-        kind: "message",
-        key: `msg-${message.id}`,
-        message,
-        timestamp: getMessageTimestamp(message, capturedTimestampsRef.current),
-      }));
+      .map((message): TimelineItem => {
+        const timestamp = getMessageTimestamp(message, capturedTimestampsRef.current);
+        // The same object for the same message, so its memoised row is not redrawn by every
+        // streamed update.
+        const known = messageItems.current.get(message);
+        if (known?.timestamp === timestamp) {
+          return known;
+        }
+        const item: Extract<TimelineItem, { kind: "message" }> = {
+          kind: "message",
+          key: `msg-${message.id}`,
+          message,
+          timestamp,
+        };
+        messageItems.current.set(message, item);
+        return item;
+      });
 
     for (const { turn, timestamp } of turns) {
-      items.push({ kind: "run", key: `run-${turn.runId}`, run: turn, timestamp });
+      // A run that began a moment before the message it answers (older handoffs were stamped
+      // that way) is listed after it.
+      const runMs = Date.parse(timestamp);
+      const asked = items
+        .filter(
+          (i) =>
+            i.kind === "message" &&
+            i.message.role === "user" &&
+            Date.parse(i.timestamp) >= runMs &&
+            Date.parse(i.timestamp) - runMs <= 2_000,
+        )
+        .map((i) => Date.parse(i.timestamp));
+      const fixed = asked.length > 0 ? new Date(Math.max(...asked) + 1).toISOString() : timestamp;
+      items.push({ kind: "run", key: `run-${turn.runId}`, run: turn, timestamp: fixed });
     }
     return items.sort((a, b) => Date.parse(a.timestamp) - Date.parse(b.timestamp));
   }, [eventState, messages, selectedSessionId, sessionEvents, storedRuns]);
@@ -525,44 +790,83 @@ export function BotsAndChatView(): React.ReactElement {
     null,
   );
 
+  const activeSteps = timelineItems.reduce<readonly ActivityStep[]>(
+    (found, item) => (item.kind === "run" && isRunActive(item.run.state) ? item.run.steps : found),
+    [],
+  );
+
+  const handleBusyBots = React.useCallback((ids: readonly string[]) => {
+    reportBusy("tasks", ids);
+  }, []);
+  // The live line stays a moment after the run ends, so it can fade out instead of vanishing.
+  const liveStepSteps = React.useRef<readonly ActivityStep[]>([]);
+  if (activeRunId !== null) {
+    liveStepSteps.current = activeSteps;
+  }
+  const [liveStepShown, setLiveStepShown] = React.useState(false);
+  React.useEffect(() => {
+    if (activeRunId !== null) {
+      setLiveStepShown(true);
+      return;
+    }
+    const timer = window.setTimeout(() => {
+      setLiveStepShown(false);
+    }, 360);
+    return () => {
+      window.clearTimeout(timer);
+    };
+  }, [activeRunId]);
+
+  // The message box grows with what is typed, up to a limit, then scrolls.
+  React.useLayoutEffect(() => {
+    const box = composerRef.current;
+    if (!box) {
+      return;
+    }
+    box.style.height = "auto";
+    if (box.scrollHeight > 0) {
+      box.style.height = `${String(Math.min(box.scrollHeight, 220))}px`;
+    }
+  }, [draft]);
+
+  const copyLabels = React.useMemo<CopyLabels>(
+    () => ({
+      copy: intl.formatMessage({ id: "chat.copy", defaultMessage: "Copy" }),
+      copied: intl.formatMessage({ id: "chat.copied", defaultMessage: "Copied" }),
+      retry: intl.formatMessage({ id: "chat.retry", defaultMessage: "Retry" }),
+      more: intl.formatMessage({ id: "chat.showMore", defaultMessage: "Show more" }),
+      less: intl.formatMessage({ id: "chat.showLess", defaultMessage: "Show less" }),
+    }),
+    [intl],
+  );
+  const selectedBotId = selectedBot?.id ?? null;
+  React.useEffect(() => {
+    reportBusy("run", selectedBotId !== null && activeRunId !== null ? [selectedBotId] : []);
+  }, [activeRunId, selectedBotId]);
+
   const lastRunState = timelineItems.reduce<RunStreamState["state"] | null>(
     (found, item) => (item.kind === "run" ? item.run.state : found),
     null,
   );
   const avatarMood = moodFor(lastRunState);
 
-  // Compute virtualised window
+  // The newest items are drawn as they are, with no height estimates. Turns vary a lot in
+  // height, so a windowed list built on a fixed estimate made the scroll height jump and fought
+  // the user's scrolling. Off-screen rows are skipped by the browser instead
+  // (`content-visibility` in the stylesheet).
+  const lastUserKey = timelineItems.reduce<string | undefined>(
+    (found, i) => (i.kind === "message" && i.message.role === "user" ? i.key : found),
+    undefined,
+  );
   const totalCount = timelineItems.length;
-  const effectiveViewportHeight = viewportHeight > 0 ? viewportHeight : DEFAULT_VIEWPORT_HEIGHT;
-  const visibleCount = Math.max(1, Math.ceil(effectiveViewportHeight / ITEM_HEIGHT_ESTIMATE));
-
-  let startIndex = 0;
-  let endIndex = totalCount;
-  if (totalCount > 0) {
-    if (pinnedToBottom) {
-      endIndex = totalCount;
-      startIndex = Math.max(0, totalCount - visibleCount - WINDOW_OVERSCAN);
-    } else {
-      const rawStart = Math.max(0, Math.floor(scrollTop / ITEM_HEIGHT_ESTIMATE));
-      startIndex = Math.max(0, rawStart - WINDOW_OVERSCAN);
-      endIndex = Math.min(totalCount, rawStart + visibleCount + WINDOW_OVERSCAN * 2);
-    }
-  }
-
-  const topSpacerHeight = startIndex * ITEM_HEIGHT_ESTIMATE;
-  const bottomSpacerHeight = Math.max(0, (totalCount - endIndex) * ITEM_HEIGHT_ESTIMATE);
-  const visibleItems = timelineItems.slice(startIndex, endIndex);
+  const hiddenCount = Math.max(0, totalCount - shownCount);
+  const visibleItems = hiddenCount > 0 ? timelineItems.slice(hiddenCount) : timelineItems;
 
   const handleTimelineScroll = (event: React.UIEvent<HTMLDivElement>): void => {
     const el = event.currentTarget;
-    const nextScrollTop = el.scrollTop;
-    setScrollTop(nextScrollTop);
-    if (el.scrollHeight > el.clientHeight) {
-      const nearBottom = nextScrollTop + el.clientHeight >= el.scrollHeight - 40;
-      setPinnedToBottom(nearBottom);
-    } else {
-      setPinnedToBottom(false);
-    }
+    // Pinned only while the reader is at the bottom. Short content that fits is always "at
+    // the bottom", so it never shows the jump button.
+    setPinnedToBottom(el.scrollTop + el.clientHeight >= el.scrollHeight - 40);
   };
 
   const empty = totalCount === 0;
@@ -576,10 +880,10 @@ export function BotsAndChatView(): React.ReactElement {
       >
         <header className="chat-head">
           {!empty && selectedBot ? (
-            <div className="chat-head__title">
+            <div key={selectedBot.id} className="chat-head__title">
               <BotAvatar name={botName} config={selectedBot.config} mood={avatarMood} />
               <h1>{botName}</h1>
-              <span>{getBotModel(selectedBot)}</span>
+              <span>{modelOf(selectedBot)}</span>
             </div>
           ) : (
             <div />
@@ -629,9 +933,9 @@ export function BotsAndChatView(): React.ReactElement {
           </Banner>
         ) : null}
         {auditFeedback ? (
-          <Banner variant="info" role="status">
+          <div className="toast" role="status">
             {auditFeedback}
-          </Banner>
+          </div>
         ) : null}
         {errorMessage && dialog === null ? (
           <Banner variant="danger" role="alert">
@@ -640,9 +944,30 @@ export function BotsAndChatView(): React.ReactElement {
         ) : null}
 
         {empty ? (
-          <h1 className="chat-hero">
-            <FormattedMessage id="chat.hero" defaultMessage="Start a conversation" />
-          </h1>
+          <div className="chat-hero">
+            {selectedBot ? (
+              <span className="chat-hero__avatar">
+                <BotAvatar name={botName} config={selectedBot.config} size={72} />
+              </span>
+            ) : null}
+            <h1>
+              {selectedBot ? (
+                <FormattedMessage
+                  id="chat.heroNamed"
+                  defaultMessage="What should {botName} do?"
+                  values={{ botName }}
+                />
+              ) : (
+                <FormattedMessage id="chat.hero" defaultMessage="Start a conversation" />
+              )}
+            </h1>
+            <p>
+              <FormattedMessage
+                id="chat.heroHint"
+                defaultMessage="Ask a question, hand over a task, or mention another bot with @."
+              />
+            </p>
+          </div>
         ) : (
           <div
             ref={setTimelineEl}
@@ -656,41 +981,100 @@ export function BotsAndChatView(): React.ReactElement {
             // eslint-disable-next-line jsx-a11y/no-noninteractive-tabindex
             tabIndex={0}
             data-total-count={totalCount}
-            data-window-start={startIndex}
-            data-window-end={endIndex}
             onScroll={handleTimelineScroll}
             className="chat-timeline"
           >
-            <div className="chat-column">
-              {topSpacerHeight > 0 ? (
-                <div aria-hidden="true" style={{ height: `${String(topSpacerHeight)}px` }} />
+            <div key={selectedSessionId ?? "new"} className="chat-column">
+              {hiddenCount > 0 ? (
+                <Button
+                  variant="secondary"
+                  size="sm"
+                  onClick={() => {
+                    setShownCount((n) => n + TIMELINE_PAGE);
+                  }}
+                >
+                  {intl.formatMessage(
+                    {
+                      id: "chat.showEarlier",
+                      defaultMessage: "Show {count} earlier messages",
+                    },
+                    { count: hiddenCount },
+                  )}
+                </Button>
               ) : null}
-              {visibleItems.map((item) =>
-                item.kind === "message" ? (
-                  <TimelineMessageRow key={item.key} item={item} timeZone={timeZone} />
-                ) : (
-                  <TimelineRunRow key={item.key} item={item} timeZone={timeZone} />
-                ),
-              )}
-              {bottomSpacerHeight > 0 ? (
-                <div aria-hidden="true" style={{ height: `${String(bottomSpacerHeight)}px` }} />
-              ) : null}
+              {visibleItems.map((item, index) => {
+                const previous = index > 0 ? visibleItems[index - 1] : undefined;
+                const newDay =
+                  previous === undefined ||
+                  dayKey(previous.timestamp, timeZone) !== dayKey(item.timestamp, timeZone);
+                const botTurn = isBotTurn(item);
+                const showAuthor =
+                  botTurn && selectedBot !== null && (newDay || !previous || !isBotTurn(previous));
+                return (
+                  <React.Fragment key={item.key}>
+                    {newDay ? (
+                      <div className="chat-day" role="separator">
+                        {intl.formatDate(item.timestamp, {
+                          weekday: "long",
+                          year: "numeric",
+                          month: "long",
+                          day: "numeric",
+                          timeZone,
+                        })}
+                      </div>
+                    ) : null}
+                    {showAuthor ? (
+                      <AuthorHeader name={botName} config={selectedBot.config} />
+                    ) : null}
+                    {item.kind === "message" ? (
+                      <TimelineMessageRow
+                        item={item}
+                        timeZone={timeZone}
+                        copyLabels={
+                          index >= visibleItems.length - RECENT_COPYABLE ? copyLabels : undefined
+                        }
+                        onRetry={
+                          item.key === lastUserKey && activeRunId === null
+                            ? (text) => {
+                                void sendText(text, false);
+                              }
+                            : undefined
+                        }
+                      />
+                    ) : (
+                      <TimelineRunRow
+                        item={item}
+                        timeZone={timeZone}
+                        botId={selectedBot?.id}
+                        copyLabels={
+                          index >= visibleItems.length - RECENT_COPYABLE ? copyLabels : undefined
+                        }
+                      />
+                    )}
+                  </React.Fragment>
+                );
+              })}
             </div>
           </div>
         )}
 
         <div className="chat-column chat-dock">
           {!pinnedToBottom && !empty ? (
-            <Button
-              variant="secondary"
-              size="sm"
+            <button
+              type="button"
+              className="jump-latest"
+              aria-label={intl.formatMessage({
+                id: "chat.jumpToLatest",
+                defaultMessage: "Jump to latest",
+              })}
               onClick={() => {
                 setPinnedToBottom(true);
               }}
             >
-              <FormattedMessage id="chat.jumpToLatest" defaultMessage="Jump to latest" />
-            </Button>
+              <ArrowDown size={16} aria-hidden="true" />
+            </button>
           ) : null}
+          <ModelKeyNudge />
           {sessionEvents?.errors.map((e) => (
             <Banner key={`${e.runId}-${String(e.eventSeq)}`} variant="danger" role="alert">
               {e.message}
@@ -708,6 +1092,8 @@ export function BotsAndChatView(): React.ReactElement {
                 refreshKey={`${runStateKey}:${String(toolCallCount)}`}
                 onFinished={handleTaskFinished}
                 onTasks={setTaskRunIds}
+                onBusyBots={handleBusyBots}
+                onOpenSession={openTaskSession}
               />
             </>
           ) : null}
@@ -720,7 +1106,25 @@ export function BotsAndChatView(): React.ReactElement {
             </Banner>
           ) : null}
 
+          {liveStepShown && selectedBot ? (
+            <LiveStep
+              steps={liveStepSteps.current}
+              leaving={activeRunId === null}
+              avatar={<BotAvatar name={botName} config={selectedBot.config} mood="working" />}
+              onStop={() => {
+                if (activeRunId) {
+                  handleCancelRun(activeRunId);
+                }
+              }}
+            />
+          ) : null}
+
           <form className="composer" onSubmit={(e) => void handleSendMessage(e)}>
+            {selectedBot ? (
+              <span className="composer__peek" data-visible={draft.length > 0}>
+                <BotAvatar name={botName} config={selectedBot.config} size={36} />
+              </span>
+            ) : null}
             <textarea
               ref={composerRef}
               rows={2}
@@ -745,10 +1149,47 @@ export function BotsAndChatView(): React.ReactElement {
               }}
             />
             <div className="composer__row">
-              <span className="composer__chip">
-                {selectedBot ? `${botName} · ${getBotModel(selectedBot)}` : null}
-              </span>
+              {selectedBot ? (
+                <button
+                  type="button"
+                  className="composer__chip"
+                  aria-label={intl.formatMessage(
+                    { id: "chat.changeModel", defaultMessage: "Model: {model}. Change it" },
+                    { model: modelOf(selectedBot) },
+                  )}
+                  onClick={() => {
+                    setDialog("configure");
+                  }}
+                >
+                  <span>{modelOf(selectedBot)}</span>
+                  <ChevronDown size={12} aria-hidden="true" />
+                </button>
+              ) : (
+                <span />
+              )}
               <div className="composer__buttons">
+                <input
+                  ref={fileInputRef}
+                  type="file"
+                  hidden
+                  aria-label={intl.formatMessage({
+                    id: "chat.attachFile",
+                    defaultMessage: "Attach a file",
+                  })}
+                  onChange={(e) => void handleAttach(e)}
+                />
+                <button
+                  type="button"
+                  className="round-button round-button--quiet"
+                  aria-label={intl.formatMessage({
+                    id: "chat.attachButton",
+                    defaultMessage: "Add a file",
+                  })}
+                  disabled={!selectedBot || isSending || isUploading}
+                  onClick={() => fileInputRef.current?.click()}
+                >
+                  <Plus size={16} aria-hidden="true" />
+                </button>
                 {activeRunId ? (
                   <button
                     type="button"
@@ -793,9 +1234,11 @@ export function BotsAndChatView(): React.ReactElement {
             <LazyComputerPanel
               key={selectedBot?.id ?? "none"}
               embedded
-              {...(selectedBot ? { sandboxId: selectedBot.id } : {})}
+              {...(selectedBot ? { sandboxId: selectedBot.id, botName: selectedBot.name } : {})}
             />
           </React.Suspense>
+          {selectedBot ? <LocalBrowserControl botId={selectedBot.id} /> : null}
+          {selectedBot ? <BlockedSites botId={selectedBot.id} /> : null}
         </aside>
       ) : null}
     </div>

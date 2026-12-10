@@ -173,4 +173,9 @@ pub trait LlmProvider: Send + Sync {
         table: &PriceTable,
     ) -> UsageSummary;
     fn limits_of(&self, headers: &http::HeaderMap) -> Vec<LabelledFigure>;
+
+    /// The models the configured key can use. Providers that cannot say return an empty list.
+    async fn list_models(&self) -> Result<Vec<crate::adapters::models::ModelInfo>, LlmError> {
+        Ok(Vec::new())
+    }
 }

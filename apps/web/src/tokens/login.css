@@ -1,0 +1,384 @@
+/* Login page. */
+
+/* Login: what this is on the left, the form on the right. */
+.app-shell--signed-out .app-content > .login {
+  max-width: none;
+}
+
+.login {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr);
+  gap: var(--space-8, 3rem);
+  align-items: center;
+  min-height: 70dvh;
+  padding: var(--space-6, 2rem) var(--space-4);
+}
+
+.login__brand {
+  display: flex;
+  align-items: center;
+  gap: var(--space-2);
+  margin-bottom: var(--space-8, 3rem);
+  font-weight: var(--font-bold);
+}
+
+.login__headline {
+  margin: 0;
+  font-size: clamp(2rem, 5vw, 3.25rem);
+  line-height: 1.1;
+}
+
+.login__headline span {
+  display: block;
+  font-weight: 300;
+}
+
+.login__lede {
+  max-width: 28rem;
+  color: var(--text-muted);
+}
+
+.login__points {
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-2);
+  max-width: 28rem;
+  margin: var(--space-6, 2rem) 0 0;
+  padding: 0 0 0 var(--space-4);
+  color: var(--text-secondary, var(--text-muted));
+  font-size: var(--text-sm);
+}
+
+.login__panel {
+  width: 100%;
+  max-width: 25rem;
+}
+
+.login__title {
+  margin: 0;
+  font-size: 2rem;
+  font-weight: 400;
+}
+
+.login__welcome,
+.login__or {
+  margin: 0;
+  color: var(--text-muted);
+}
+
+.login__or {
+  text-align: center;
+  font-size: var(--text-xs);
+}
+
+.login__field {
+  position: relative;
+}
+
+.login__reveal {
+  position: absolute;
+  inset-inline-end: var(--space-2);
+  top: 1.9rem;
+  display: inline-flex;
+  padding: var(--space-1);
+  border: 0;
+  background: transparent;
+  color: var(--text-muted);
+  cursor: pointer;
+}
+
+.login__reveal:hover {
+  color: var(--text-primary);
+}
+
+@media (min-width: 56rem) {
+  .login {
+    grid-template-columns: minmax(0, 1fr) minmax(0, 1fr);
+    padding-inline: var(--space-8, 3rem);
+  }
+
+  .login__panel {
+    justify-self: center;
+  }
+}
+
+.connectors-chips {
+  align-items: center;
+}
+
+.connectors-chips .stack {
+  margin-inline-start: auto;
+}
+
+/* --- Login motion and depth --------------------------------------------------------------- */
+
+.login {
+  position: relative;
+  isolation: isolate;
+  overflow: hidden;
+  border-radius: 1.5rem;
+}
+
+/* A faint grid behind the left half, fading out toward the form. */
+.login::before {
+  content: "";
+  position: absolute;
+  inset: 0;
+  z-index: -2;
+  background-image:
+    linear-gradient(to right, var(--border-subtle) 1px, transparent 1px),
+    linear-gradient(to bottom, var(--border-subtle) 1px, transparent 1px);
+  background-size: 2.5rem 2.5rem;
+  -webkit-mask-image: radial-gradient(ellipse 60% 70% at 25% 50%, #000 30%, transparent 75%);
+  mask-image: radial-gradient(ellipse 60% 70% at 25% 50%, #000 30%, transparent 75%);
+  opacity: 0.7;
+}
+
+/* A soft warm glow that drifts slowly. */
+.login::after {
+  content: "";
+  position: absolute;
+  inset: -20%;
+  z-index: -1;
+  background:
+    radial-gradient(
+      circle at 20% 35%,
+      color-mix(in srgb, var(--status-warning-border) 14%, transparent),
+      transparent 40%
+    ),
+    radial-gradient(
+      circle at 70% 70%,
+      color-mix(in srgb, var(--status-info-border) 10%, transparent),
+      transparent 42%
+    );
+  filter: blur(20px);
+}
+
+.login__crew {
+  display: flex;
+  margin-top: var(--space-6);
+}
+
+.login__crew-avatar {
+  position: relative;
+  display: inline-flex;
+  padding: 3px;
+  border-radius: 1rem;
+  background-color: var(--bg-surface);
+  box-shadow: var(--shadow-md);
+}
+
+.login__crew-avatar + .login__crew-avatar {
+  margin-inline-start: -0.6rem;
+}
+
+.login__crew-badge {
+  position: absolute;
+  top: -0.4rem;
+  right: -0.4rem;
+  display: grid;
+  place-items: center;
+  min-width: 1.25rem;
+  height: 1.25rem;
+  padding-inline: 0.3rem;
+  border: 2px solid var(--bg-surface);
+  border-radius: var(--radius-full);
+  background-color: var(--danger-solid);
+  color: var(--danger-solid-text);
+  font-size: 0.65rem;
+  font-weight: var(--font-bold);
+}
+
+/* The three points read as a timeline: a line with a dot for each. */
+.login__points {
+  position: relative;
+  gap: var(--space-4);
+  padding: 0;
+  list-style: none;
+}
+
+.login__points::before {
+  content: "";
+  position: absolute;
+  inset-block: 0.75rem;
+  inset-inline-start: 0.75rem;
+  width: 1px;
+  background-color: var(--border-subtle);
+}
+
+.login__points li {
+  position: relative;
+  display: flex;
+  align-items: flex-start;
+  gap: var(--space-3);
+}
+
+.login__point-icon {
+  position: relative;
+  z-index: 1;
+  display: grid;
+  flex: none;
+  place-items: center;
+  width: 1.5rem;
+  height: 1.5rem;
+  border: 1px solid var(--border-subtle);
+  border-radius: var(--radius-full);
+  background-color: var(--bg-surface);
+  color: var(--text-primary);
+}
+
+.login__points li:first-child .login__point-icon {
+  border-color: var(--text-primary);
+}
+
+.login__panel {
+  padding: var(--space-6);
+  border: 1px solid var(--border-subtle);
+  border-radius: 1.25rem;
+  background-color: color-mix(in srgb, var(--bg-surface) 85%, transparent);
+  -webkit-backdrop-filter: blur(12px);
+  backdrop-filter: blur(12px);
+  box-shadow: var(--shadow-lg);
+}
+
+.login__panel input:focus {
+  box-shadow: 0 0 0 4px color-mix(in srgb, var(--accent-primary) 10%, transparent);
+}
+
+@media (prefers-reduced-motion: no-preference) {
+  /* Everything arrives in a short cascade. */
+  .login__brand,
+  .login__headline,
+  .login__lede,
+  .login__crew,
+  .login__points li,
+  .login__panel {
+    animation: orc-rise-in 700ms var(--ease-out) both;
+  }
+
+  .login__headline {
+    animation-delay: 80ms;
+  }
+
+  .login__lede {
+    animation-delay: 160ms;
+  }
+
+  .login__crew {
+    animation-delay: 240ms;
+  }
+
+  .login__points li:nth-child(1) {
+    animation-delay: 420ms;
+  }
+
+  .login__points li:nth-child(2) {
+    animation-delay: 620ms;
+  }
+
+  .login__points li:nth-child(3) {
+    animation-delay: 820ms;
+  }
+
+  .login__panel {
+    animation-delay: 120ms;
+  }
+
+  /* The timeline line draws itself downward. */
+  .login__points::before {
+    transform-origin: top;
+    animation: orc-draw-down 900ms 400ms var(--ease-out) both;
+  }
+
+  .login__crew-avatar {
+    animation: orc-float 5s ease-in-out infinite;
+  }
+
+  .login__crew-avatar:nth-child(2) {
+    animation-delay: -1.6s;
+  }
+
+  .login__crew-avatar:nth-child(3) {
+    animation-delay: -3.2s;
+  }
+
+  .login__crew-badge {
+    animation: orc-badge-pop 600ms 1s var(--ease-spring) both;
+  }
+
+  .login__points li:first-child .login__point-icon {
+    animation: orc-ring 2.4s 1.2s ease-out infinite;
+  }
+
+  .login::after {
+    animation: orc-drift 18s ease-in-out infinite alternate;
+  }
+
+  .login__arrow {
+    transition: transform var(--dur-2) var(--ease-spring);
+  }
+
+  .login__panel button[type="submit"]:hover .login__arrow {
+    transform: translateX(3px);
+  }
+}
+
+@keyframes orc-draw-down {
+  from {
+    transform: scaleY(0);
+  }
+}
+
+@keyframes orc-badge-pop {
+  from {
+    transform: scale(0);
+  }
+}
+
+@keyframes orc-ring {
+  0% {
+    box-shadow: 0 0 0 0 color-mix(in srgb, var(--text-primary) 25%, transparent);
+  }
+
+  70%,
+  100% {
+    box-shadow: 0 0 0 8px transparent;
+  }
+}
+
+@keyframes orc-drift {
+  from {
+    transform: translate(0, 0) scale(1);
+  }
+
+  to {
+    transform: translate(4%, -3%) scale(1.08);
+  }
+}
+
+/* The change-password page has no hero column. */
+.login--single {
+  display: grid;
+  place-items: center;
+  padding: var(--space-6, 24px);
+}
+
+.login--single .login__panel {
+  width: min(440px, 100%);
+  display: grid;
+  gap: var(--space-4, 16px);
+}
+
+.login__title {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  font-size: 1.25rem;
+  margin: 0;
+}
+
+.login__hint {
+  margin: 0;
+  color: var(--color-text-muted, inherit);
+  font-size: 0.875rem;
+}

@@ -46,7 +46,7 @@ fn arb_visibility() -> impl Strategy<Value = ConnectorVisibility> {
 fn arb_manifest() -> impl Strategy<Value = ConnectorManifest> {
     (
         "[a-z][a-z0-9_-]{2,10}",
-        "[A-Za-z0-9 ]{3,16}",
+        "[A-Za-z0-9][A-Za-z0-9 ]{2,15}",
         0u64..10,
         0u64..20,
         0u64..50,

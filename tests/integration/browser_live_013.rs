@@ -1,0 +1,635 @@
+//! A real Chromium in a real container, end to end (013, T018 / SC-001 / SC-006).
+//!
+//! Everything here goes through the production path: `ContainerDriver` creates the hardened
+//! container, the guest `sandboxd` launches Chromium with its own sandbox on, and every byte
+//! of browser traffic crosses the host-side egress tunnel. Nothing is simulated.
+//!
+//! Needs Docker, the image from `scripts/build-guest-image.sh`, and outbound internet, so it
+//! is `#[ignore]`d in the default run:
+//!
+//! ```text
+//! ORCINUS_GUEST_IMAGE=orcinusbot/guest:013 \
+//!   cargo test -p orcinus-tests --test integration browser_live_013 -- --ignored --nocapture
+//! ```
+
+use std::sync::{Arc, Mutex};
+use std::time::Duration;
+
+use orcinus_core::SandboxId;
+use orcinus_sandbox::cdp::CdpActionKind;
+use orcinus_sandbox::container::ContainerDriver;
+use orcinus_sandbox::driver::{SandboxDriver, SandboxQuota, SandboxSpec};
+use orcinus_sandbox::egress::{EgressDecision, EgressLogEntry, EgressPolicyConfig};
+use uuid::Uuid;
+
+fn png_dimensions(png: &[u8]) -> (u32, u32) {
+    assert_eq!(&png[..8], b"\x89PNG\r\n\x1a\n", "not a PNG");
+    let w = u32::from_be_bytes(png[16..20].try_into().unwrap());
+    let h = u32::from_be_bytes(png[20..24].try_into().unwrap());
+    (w, h)
+}
+
+struct Booted {
+    driver: ContainerDriver,
+    sbx: SandboxId,
+    log: Arc<Mutex<Vec<EgressLogEntry>>>,
+    ws: std::path::PathBuf,
+    _dir: tempfile::TempDir,
+}
+
+/// Creates and starts a real browser computer whose egress is limited to `allowed`.
+async fn boot(allowed: &[&str]) -> Booted {
+    let image =
+        std::env::var("ORCINUS_GUEST_IMAGE").unwrap_or_else(|_| "orcinusbot/guest:013".into());
+    let dir = tempfile::tempdir().unwrap();
+    let ws = dir.path().join("ws");
+    let ch = dir.path().join("ch");
+    std::fs::create_dir_all(&ws).unwrap();
+    std::fs::create_dir_all(&ch).unwrap();
+    {
+        // The container runs as an unprivileged uid that is not the test user.
+        use std::os::unix::fs::PermissionsExt;
+        std::fs::set_permissions(&ws, std::fs::Permissions::from_mode(0o777)).unwrap();
+        // The server makes this too: it is the computer's TMPDIR.
+        let tmp = ws.join(".tmp");
+        std::fs::create_dir_all(&tmp).unwrap();
+        std::fs::set_permissions(&tmp, std::fs::Permissions::from_mode(0o777)).unwrap();
+    }
+    let log: Arc<Mutex<Vec<EgressLogEntry>>> = Arc::new(Mutex::new(Vec::new()));
+    let sbx = SandboxId::new();
+    let spec = SandboxSpec {
+        sandbox_id: sbx,
+        bot_id: Uuid::new_v4(),
+        image,
+        workspace_dir: ws.clone(),
+        channel_dir: ch,
+        egress_proxy_addr: ([127, 0, 0, 1], 0).into(),
+        egress_policy: EgressPolicyConfig {
+            allowed_domain_suffixes: allowed.iter().map(|s| (*s).to_string()).collect(),
+            destination_log: Some(Arc::clone(&log)),
+            ..Default::default()
+        },
+        start_token: [0x42; 32],
+        quotas: SandboxQuota {
+            memory_bytes: 1024 * 1024 * 1024,
+            pids_limit: 512,
+            ..SandboxQuota::default()
+        },
+    };
+    let driver = ContainerDriver::connect_local_defaults()
+        .unwrap()
+        .with_browser(true);
+    driver.remove_stale(sbx).await;
+    driver.create(spec).await.unwrap();
+    driver.start(sbx).await.unwrap();
+    Booted {
+        driver,
+        sbx,
+        log,
+        ws,
+        _dir: dir,
+    }
+}
+
+#[tokio::test]
+#[ignore = "needs docker, the 013 guest image and outbound internet; run with --ignored"]
+async fn real_chromium_browses_acts_and_is_confined_013() {
+    let Booted {
+        driver,
+        sbx,
+        log,
+        ws,
+        _dir,
+    } = boot(&["example.com", "iana.org", "example.org"]).await;
+
+    // --- It browses a real HTTPS site through the tunnel.
+    let page = driver
+        .browser_open(sbx, "https://example.com/", 4)
+        .await
+        .unwrap();
+    assert!(
+        page.ok,
+        "open failed: {} (egress decisions: {:?})",
+        page.message,
+        log.lock().unwrap()
+    );
+    assert_eq!(page.title, "Example Domain");
+    assert!(page.url.starts_with("https://example.com"));
+
+    // --- The accessibility tree comes from the browser, not from parsing HTML.
+    let snap = driver.browser_snapshot(sbx, &page.page_id).await.unwrap();
+    let link = snap
+        .nodes
+        .iter()
+        .find(|n| n.interactive && n.element_ref.role == "link")
+        .expect("the page has a link")
+        .element_ref
+        .clone();
+    assert!(!link.name.is_empty());
+
+    // --- The live screen is a real render, not a 1x1 placeholder.
+    let png = driver.screenshot(sbx).await.unwrap();
+    let (w, h) = png_dimensions(&png);
+    assert_eq!((w, h), (1280, 800), "viewport");
+    assert!(
+        png.len() > 4 * 1024,
+        "screenshot looks blank: {} bytes",
+        png.len()
+    );
+
+    // --- A validated click performs a real navigation.
+    driver
+        .browser_act(sbx, link, CdpActionKind::Click)
+        .await
+        .unwrap();
+    tokio::time::sleep(Duration::from_secs(3)).await;
+    let after = driver.browser_snapshot(sbx, "").await.unwrap();
+    assert_ne!(after.version, snap.version, "snapshot version advances");
+    assert!(
+        after
+            .nodes
+            .iter()
+            .any(|n| n.element_ref.role == "RootWebArea" && n.element_ref.name != "Example Domain"),
+        "clicking the link should have loaded a different page"
+    );
+
+    // --- Back works against the browser's own history.
+    let back = driver.browser_back(sbx).await.unwrap();
+    assert!(back.ok, "back failed: {}", back.message);
+    assert_eq!(back.title, "Example Domain");
+
+    // --- Take-control input reaches the page.
+    driver.browser_input_scroll(sbx, 0, 200).await.unwrap();
+    driver
+        .browser_input_pointer(sbx, 640, 300, 0)
+        .await
+        .unwrap();
+    driver.browser_input_key(sbx, "a", true).await.unwrap();
+    driver.browser_input_key(sbx, "a", false).await.unwrap();
+
+    // --- Egress policy holds: a domain off the allowlist cannot be reached.
+    let denied = driver
+        .browser_open(sbx, "https://www.wikipedia.org/", 4)
+        .await
+        .unwrap();
+    assert!(!denied.ok, "off-allowlist domain was reachable");
+
+    // --- A page cannot reach the browser's own DevTools port: loopback goes via the proxy,
+    //     and the proxy refuses it.
+    let loopback = driver
+        .browser_open(sbx, "http://127.0.0.1:9222/json/version", 4)
+        .await
+        .unwrap();
+    assert!(
+        !loopback.ok,
+        "loopback DevTools was reachable: {loopback:?}"
+    );
+
+    // --- Non-web schemes are refused before reaching the browser.
+    for url in [
+        "file:///etc/passwd",
+        "view-source:https://example.com",
+        "javascript:alert(1)",
+    ] {
+        let r = driver.browser_open(sbx, url, 4).await.unwrap();
+        assert!(!r.ok, "{url} was opened");
+    }
+
+    // --- Chromium's own process sandbox is on, not merely un-disabled: a renderer lives in a
+    //     different user namespace from the guest daemon, runs under seccomp, and no process
+    //     was started with --no-sandbox.
+    let probe = driver
+        .exec(
+            sbx,
+            "/bin/sh",
+            &[
+                "-c".to_string(),
+                r#"init=$(readlink /proc/1/ns/user)
+                   echo "init $init"
+                   for p in /proc/[0-9]*; do
+                     c=$(tr '\0' ' ' < $p/cmdline 2>/dev/null)
+                     case "$c" in *--no-"sandbox"*) echo NOSANDBOX;; esac
+                     case "$c" in "/usr/lib/chromium/chromium "*--type=renderer*)
+                       echo "renderer $(readlink $p/ns/user) $(grep '^Seccomp:' $p/status | tr -d '\t ')";;
+                     esac
+                   done"#
+                    .to_string(),
+            ],
+            std::collections::BTreeMap::new(),
+            None,
+            10_000,
+            None,
+        )
+        .await
+        .unwrap();
+    let out = String::from_utf8_lossy(&probe.stdout).into_owned();
+    assert!(
+        !out.contains("NOSANDBOX"),
+        "a process runs without its sandbox:\n{out}"
+    );
+    let init_ns = out
+        .lines()
+        .find_map(|l| l.strip_prefix("init "))
+        .expect("init namespace line")
+        .to_string();
+    let renderers: Vec<&str> = out.lines().filter(|l| l.starts_with("renderer ")).collect();
+    assert!(!renderers.is_empty(), "no renderer process found:\n{out}");
+    assert!(
+        renderers
+            .iter()
+            .all(|l| !l.contains(&init_ns) && l.contains("Seccomp:2")),
+        "renderers must be in their own user namespace and under seccomp:\n{out}"
+    );
+
+    // --- A crash dump holds page memory, so none may land in the persistent workspace.
+    let crash_reports = ws.join(".config/chromium/Crash Reports");
+    assert!(
+        !crash_reports.exists(),
+        "crash database was written into the workspace: {}",
+        crash_reports.display()
+    );
+
+    // --- Changing the policy on the running computer applies to the next new connection.
+    let live = EgressPolicyConfig {
+        allowed_domain_suffixes: vec![
+            "example.com".into(),
+            "iana.org".into(),
+            "example.org".into(),
+        ],
+        blocked_domain_suffixes: vec!["example.org".into()],
+        destination_log: Some(Arc::clone(&log)),
+        ..Default::default()
+    };
+    assert!(driver.set_egress_policy(sbx, live).await);
+    let blocked = driver
+        .browser_open(sbx, "https://example.org/", 4)
+        .await
+        .unwrap();
+    assert!(
+        !blocked.ok,
+        "a rule added at runtime did not take effect: {blocked:?}"
+    );
+
+    // --- Every destination was decided, and the decisions are on the audit log.
+    let entries = log.lock().unwrap().clone();
+    assert!(
+        entries
+            .iter()
+            .any(|e| e.host.ends_with("example.com") && e.decision == EgressDecision::Allowed),
+        "example.com should be logged as allowed: {entries:?}"
+    );
+    assert!(
+        entries
+            .iter()
+            .any(|e| e.host.contains("wikipedia") && e.decision == EgressDecision::Denied),
+        "wikipedia should be logged as denied: {entries:?}"
+    );
+
+    // --- The profile seals as a real directory tree.
+    let sealed = driver.profile_seal(sbx).await.unwrap();
+    let files = orcinus_guest::profile_archive::list(&sealed).unwrap();
+    assert!(
+        files.iter().any(|k| k.starts_with("Default/")),
+        "profile archive should contain the browser's Default/ tree: {files:?}"
+    );
+    assert!(
+        sealed.len() < 3 * 1024 * 1024,
+        "sealed profile fits one frame"
+    );
+
+    // --- Sealing closed the browser cleanly; the next navigation starts a fresh one on the
+    //     same profile, and a second seal still works.
+    let again = driver
+        .browser_open(sbx, "https://example.com/", 4)
+        .await
+        .unwrap();
+    assert!(
+        again.ok,
+        "browser did not restart after a seal: {}",
+        again.message
+    );
+    let resealed = driver.profile_seal(sbx).await.unwrap();
+    assert!(
+        orcinus_guest::profile_archive::list(&resealed)
+            .unwrap()
+            .iter()
+            .any(|k| k.starts_with("Default/"))
+    );
+
+    // --- SC-003: input to a fresh frame within 300 ms at p95, on this machine.
+    let again = driver
+        .browser_open(sbx, "https://example.com/", 4)
+        .await
+        .unwrap();
+    assert!(again.ok);
+    let mut samples = Vec::new();
+    for i in 0..30 {
+        let started = std::time::Instant::now();
+        driver
+            .browser_input_scroll(sbx, 0, if i % 2 == 0 { 40 } else { -40 })
+            .await
+            .unwrap();
+        let png = driver.screenshot(sbx).await.unwrap();
+        assert!(png.len() > 1024);
+        samples.push(started.elapsed());
+    }
+    samples.sort();
+    let p95 = samples[(samples.len() * 95 / 100).min(samples.len() - 1)];
+    eprintln!(
+        "input-to-screen: p50={:?} p95={:?} max={:?}",
+        samples[samples.len() / 2],
+        p95,
+        samples[samples.len() - 1]
+    );
+    assert!(
+        p95 <= Duration::from_millis(300),
+        "SC-003: input-to-screen p95 was {p95:?}"
+    );
+
+    driver.destroy(sbx).await.unwrap();
+}
+
+#[tokio::test]
+#[ignore = "needs docker, the 013 guest image and outbound internet; run with --ignored"]
+async fn real_chromium_types_and_fills_secrets_only_on_the_bound_origin_013() {
+    // `_dir` is bound (not `..`-dropped) so the workspace outlives the test body.
+    let Booted {
+        driver, sbx, _dir, ..
+    } = boot(&["httpbin.org"]).await;
+
+    let page = driver
+        .browser_open(sbx, "https://httpbin.org/forms/post", 4)
+        .await
+        .unwrap();
+    assert!(page.ok, "open failed: {}", page.message);
+
+    let textbox = |snap: &orcinus_sandbox::cdp::AxSnapshot| {
+        snap.nodes
+            .iter()
+            .find(|n| n.interactive && n.element_ref.role == "textbox")
+            .expect("the form has a text field")
+            .element_ref
+            .clone()
+    };
+    let snap = driver.browser_snapshot(sbx, &page.page_id).await.unwrap();
+    let field = textbox(&snap);
+
+    // Typing changes what is on screen.
+    let before = driver.screenshot(sbx).await.unwrap();
+    driver
+        .browser_act(
+            sbx,
+            field,
+            CdpActionKind::Type {
+                text: "Alice Example".into(),
+            },
+        )
+        .await
+        .unwrap();
+    let typed = driver.screenshot(sbx).await.unwrap();
+    assert_ne!(before, typed, "typing did not change the rendered page");
+
+    // A secret bound to a different origin is refused, and the error never echoes it.
+    let snap = driver.browser_snapshot(sbx, &page.page_id).await.unwrap();
+    let refused = driver
+        .fill_secret(
+            sbx,
+            textbox(&snap),
+            "https://evil.test".into(),
+            [1u8; 16],
+            b"hunter2".to_vec(),
+        )
+        .await;
+    let described = format!("{refused:?}");
+    assert!(
+        !matches!(refused, Ok((true, _))),
+        "a fill for another origin was accepted: {described}"
+    );
+    assert!(
+        !described.contains("hunter2"),
+        "the secret appeared in an error: {described}"
+    );
+
+    // A secret bound to the page's real origin is typed into the field.
+    let snap = driver.browser_snapshot(sbx, &page.page_id).await.unwrap();
+    let (ok, status) = driver
+        .fill_secret(
+            sbx,
+            textbox(&snap),
+            "https://httpbin.org".into(),
+            [2u8; 16],
+            b"correct horse".to_vec(),
+        )
+        .await
+        .unwrap();
+    assert!(ok, "a fill for the bound origin failed: {status}");
+    let filled = driver.screenshot(sbx).await.unwrap();
+    assert_ne!(typed, filled, "the secret was not typed into the page");
+
+    // What the model can be shown never contains the typed values.
+    let snap = driver.browser_snapshot(sbx, &page.page_id).await.unwrap();
+    let dump = format!("{snap:?}");
+    for secret in ["correct horse", "hunter2"] {
+        if dump.contains(secret) {
+            let holders: Vec<_> = snap
+                .nodes
+                .iter()
+                .filter(|n| n.element_ref.name.contains(secret))
+                .map(|n| (n.element_ref.role.clone(), n.interactive))
+                .collect();
+            panic!("`{secret}` leaked into the snapshot via nodes: {holders:?}");
+        }
+    }
+
+    driver.destroy(sbx).await.unwrap();
+}
+
+/// Runs `script` in the computer's shell and returns (exit code, stdout + stderr).
+async fn sh(b: &Booted, script: &str) -> (i32, String) {
+    let out = b
+        .driver
+        .exec(
+            b.sbx,
+            "/bin/sh",
+            &["-c".to_string(), script.to_string()],
+            std::collections::BTreeMap::new(),
+            None,
+            240_000,
+            None,
+        )
+        .await
+        .unwrap();
+    (
+        out.exit_code,
+        format!(
+            "{}{}",
+            String::from_utf8_lossy(&out.stdout),
+            String::from_utf8_lossy(&out.stderr)
+        ),
+    )
+}
+
+#[tokio::test]
+#[ignore = "needs docker, the 013 guest image and outbound internet; run with --ignored"]
+async fn the_shell_installs_things_through_the_filtered_proxy_and_cannot_reach_private_networks() {
+    // No allow rules: every public site is reachable, as for a default bot.
+    let b = boot(&[]).await;
+
+    // Tools are present and the computer has no network interface of its own.
+    for tool in [
+        "git", "curl", "python3", "pip", "node", "npm", "gcc", "make",
+    ] {
+        let (code, out) = sh(&b, &format!("command -v {tool}")).await;
+        assert_eq!(code, 0, "{tool} is missing: {out}");
+    }
+    let (_, ifaces) = sh(&b, "ls /sys/class/net").await;
+    assert_eq!(ifaces.trim(), "lo", "only loopback exists: {ifaces}");
+
+    // HTTPS, git, pip and npm all work through the tunnel.
+    let (code, out) = sh(
+        &b,
+        "curl -sS -m 30 -o /dev/null -w '%{http_code}' https://example.com/",
+    )
+    .await;
+    assert_eq!((code, out.trim()), (0, "200"), "curl: {out}");
+
+    let (code, out) = sh(
+        &b,
+        "git ls-remote https://github.com/simplexai-labs/linger HEAD",
+    )
+    .await;
+    assert_eq!(code, 0, "git: {out}");
+    assert!(
+        out.split_whitespace().next().is_some_and(|h| h.len() == 40),
+        "{out}"
+    );
+
+    let (code, out) = sh(
+        &b,
+        "pip install --user --quiet six && python3 -c 'import six; print(six.__version__)'",
+    )
+    .await;
+    assert_eq!(code, 0, "pip: {out}");
+
+    let (code, out) = sh(
+        &b,
+        "mkdir -p /workspace/proj && cd /workspace/proj && npm init -y >/dev/null && \
+         npm install --silent is-odd && node -e \"console.log(require('is-odd')(3))\"",
+    )
+    .await;
+    assert_eq!(code, 0, "npm: {out}");
+    assert!(out.contains("true"), "{out}");
+
+    // Compiling and running native code works (TMPDIR is not noexec).
+    let (code, out) = sh(
+        &b,
+        "cd /workspace && printf 'int main(){return 7;}' > t.c && gcc t.c -o t && ./t; echo $?",
+    )
+    .await;
+    assert_eq!(code, 0, "gcc: {out}");
+    assert_eq!(out.trim(), "7", "{out}");
+
+    // Private and metadata addresses are refused, by name and by number.
+    for url in [
+        "http://169.254.169.254/latest/meta-data/",
+        "http://10.0.0.1/",
+        "http://192.168.1.1/",
+        "http://[::1]:80/",
+    ] {
+        // `-f` makes an HTTP error status (the proxy's refusal is a 403) a failure.
+        let (code, out) = sh(&b, &format!("curl -sS -f -m 15 -o /dev/null {url}")).await;
+        assert_ne!(code, 0, "{url} must not be reachable: {out}");
+        assert!(
+            !out.contains("200") && !out.to_lowercase().contains("metadata"),
+            "{url}: {out}"
+        );
+    }
+
+    // The destinations were logged, and the refused ones are marked as such.
+    let log = b.log.lock().unwrap();
+    assert!(
+        log.iter().any(|e| format!("{e:?}").contains("github.com")),
+        "{log:?}"
+    );
+}
+
+/// Runs one desktop tool call the way the agent does: its script, with the screen's address set.
+async fn desktop(b: &Booted, tool: &str, args: serde_json::Value) -> (i32, String) {
+    let script = orcinus_agent::desktop::script_for(tool, &args).unwrap();
+    let out = b
+        .driver
+        .exec(
+            b.sbx,
+            "/bin/sh",
+            &["-c".to_string(), script],
+            std::collections::BTreeMap::from([(
+                "DISPLAY".to_string(),
+                orcinus_agent::desktop::DISPLAY.to_string(),
+            )]),
+            None,
+            60_000,
+            None,
+        )
+        .await
+        .unwrap();
+    (
+        out.exit_code,
+        format!(
+            "{}{}",
+            String::from_utf8_lossy(&out.stdout),
+            String::from_utf8_lossy(&out.stderr)
+        ),
+    )
+}
+
+#[tokio::test]
+#[ignore = "needs docker and the 013 guest image built from this tree; run with --ignored"]
+async fn the_desktop_opens_a_window_takes_input_and_screenshots_it() {
+    let b = boot(&[]).await;
+
+    // An app that waits for one line and writes it to a file.
+    let (code, out) = desktop(
+        &b,
+        "desktop_run",
+        serde_json::json!({
+            "command": "xterm -T demo-term -geometry 60x10+50+50 -e sh -c 'read line; echo \"$line\" > /workspace/typed.txt; sleep 5'"
+        }),
+    )
+    .await;
+    assert_eq!(code, 0, "run: {out}");
+    assert!(out.contains("demo-term"), "the window is listed: {out}");
+
+    let (code, out) = desktop(
+        &b,
+        "desktop_focus",
+        serde_json::json!({"window": "demo-term"}),
+    )
+    .await;
+    assert_eq!(code, 0, "focus: {out}");
+    let (code, out) = desktop(&b, "desktop_click", serde_json::json!({"x": 120, "y": 100})).await;
+    assert_eq!(code, 0, "click: {out}");
+    let (code, out) = desktop(
+        &b,
+        "desktop_type",
+        serde_json::json!({"text": "hello it's me"}),
+    )
+    .await;
+    assert_eq!(code, 0, "type: {out}");
+    let (code, out) = desktop(&b, "desktop_key", serde_json::json!({"key": "Return"})).await;
+    assert_eq!(code, 0, "key: {out}");
+
+    let (_, typed) = sh(&b, "sleep 1; cat /workspace/typed.txt").await;
+    assert_eq!(typed.trim(), "hello it's me", "the app received the typing");
+
+    let (code, out) = desktop(&b, "desktop_screenshot", serde_json::json!({})).await;
+    assert_eq!(code, 0, "screenshot: {out}");
+    let saved = out
+        .lines()
+        .find_map(|l| l.strip_prefix("saved "))
+        .unwrap_or_else(|| panic!("no saved path in: {out}"));
+    let name = saved.rsplit('/').next().unwrap();
+    let png = std::fs::read(b.ws.join("screenshots").join(name)).unwrap();
+    assert_eq!(png_dimensions(&png), (1280, 800));
+
+    b.driver.destroy(b.sbx).await.unwrap();
+}

@@ -31,10 +31,18 @@ apps/web/src/                  # computer panel: screen canvas, take-control (UI
 ## 3. Research Decisions
 - **R1 Screen source**: headless Chromium with DevTools screencast, sent over the existing host-guest channel. No X server or VNC. Full desktop streaming is left to 011.
 - **R2 Network**: the container keeps `network_mode: none`. A small bridge in the guest listens on loopback and tunnels proxy connections over the host channel to the egress proxy, so there is no second route out.
-- **R3 Browser sandbox [spike, first task]**: containers drop all capabilities and set `no-new-privileges`. Confirm Chromium's sandbox works with user namespaces under a narrow seccomp profile. If it cannot, stop and bring options to the owner; do not ship `--no-sandbox`.
+- **R3 Browser sandbox [resolved and re-verified live — 2026-12-09]**: Probed on this Linux Docker Engine (`cap_drop: ALL`, `no-new-privileges:true`, `--user 65534:65534`, read-only rootfs). Findings: (1) Docker's default seccomp profile blocks the user-namespace calls Chromium's own sandbox needs, so the browser aborts at start ("Failed to move to new namespace ... Operation not permitted"). (2) With seccomp lifted, Chromium's sandbox runs. (3) The first hand-written allowlist profile was wrong: it lacked `bind`/`listen`/`accept4` and more, so even the guest daemon died at start-up with `EPERM`; it had never been run. It is replaced by Docker's maintained default profile plus exactly `clone`, `unshare`, `setns`, `chroot`, minus the default's unconditional `ptrace` (`crates/orcinus-sandbox/src/seccomp_chromium.json`, derivation in `seccomp_chromium.rs`). Verified live (`tests/integration/browser_live_013.rs`): renderers run in their own user and pid namespaces under `Seccomp: 2`, and no process carries `--no-sandbox`. **Host requirement**: the host kernel must permit unprivileged user namespaces (on Ubuntu 24.04+ set `kernel.apparmor_restrict_unprivileged_userns=0`); otherwise the browser cannot start and the guest reports why. The residual risk of allowing user namespaces in the guest is documented in `seccomp_chromium.rs`.
 - **R4 Classifying clicks**: form submits, non-GET navigations and elements with action-like roles are writes. Unknown is write.
 - **R5 Help request**: a run state like the approval wait, with no model calls while waiting.
-- **R6 Profile encryption**: profile directory encrypted when the computer is stopped, key from the vault; running state is plaintext inside the guest, stated as a residual risk.
+- **R6 Profile encryption**: profile directory encrypted when the computer is stopped, key from the vault; running state is plaintext inside the guest, stated as residual risk `RR-013-01`.
+- **FR-013 Vision input [resolved — T009]**: Accessibility snapshots + plain text only by default; screenshots are NOT forwarded into LLM prompts (streaming only, keeping compatibility with text-only/ZDR models).
+
+## Residual Risks (Owner: `@chirag2793`, Review: `2027-03-01`)
+See [docs/threat-models/013-bot-computer.md](../../docs/threat-models/013-bot-computer.md) for `RR-013-01` through `RR-013-04`:
+- `RR-013-01` (`@chirag2793`, `2027-03-01`): Unlocked browser profile state is plaintext in memory/workspace while container runs; sealed with per-bot DEK on stop.
+- `RR-013-02` (`@chirag2793`, `2027-03-01`): Filled login password is visible to the approved origin's DOM/JS; mitigated by origin check + default approval.
+- `RR-013-03` (`@chirag2793`, `2027-03-01`): Container runtime shares Linux kernel in local single-owner mode; untrusted hosted tenants require 008 Firecracker/Kata.
+- `RR-013-04` (`@chirag2793`, `2027-03-01`): Hosts enforcing `apparmor_restrict_unprivileged_userns=1` require AppArmor exception or microVM driver.
 
 ## 4. Contracts
 Tools `browser_open`, `browser_snapshot`, `browser_click`, `browser_type`, `browser_back`, `ask_human`; host-guest frames for screen, input, files and proxy tunnel; REST `/v1/bots/{id}/files`; stream messages `screen_frame`, `pointer`, `key`, `scroll`.

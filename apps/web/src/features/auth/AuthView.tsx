@@ -1,9 +1,12 @@
 import * as React from "react";
+import { ArrowRight, Eye, EyeOff, Monitor, ShieldCheck, Users } from "lucide-react";
 import { FormattedMessage, useIntl } from "react-intl";
 import { ApiError } from "../../api/client";
 import { Badge, Banner, Button, Card, Input } from "../../components/ui";
+import { BrandMark } from "../../components/BrandMark";
 import { formatExplicitTimestamp } from "../../i18n";
 import { useOrcinusApp } from "../../state/sessionStore";
+import { BotAvatar } from "../chat/BotAvatar";
 import { SSO_LOGIN_ENABLED } from "./flags";
 
 export interface RoleGateProps {
@@ -108,6 +111,11 @@ export function AuthView({
   const [isStartingOidc, setIsStartingOidc] = React.useState(false);
   const [isLoggingIn, setIsLoggingIn] = React.useState(false);
   const [isSigningOut, setIsSigningOut] = React.useState(false);
+  const [showToken, setShowToken] = React.useState(false);
+  const [useToken, setUseToken] = React.useState(false);
+  const [username, setUsername] = React.useState("");
+  const [password, setPassword] = React.useState("");
+  const passwordMode = session?.password_sign_in === true && !useToken;
 
   const handleOidcStart = async (): Promise<void> => {
     setAuthError(null);
@@ -167,6 +175,35 @@ export function AuthView({
     }
   };
 
+  const handlePasswordLogin = async (
+    event: React.SyntheticEvent<HTMLFormElement>,
+  ): Promise<void> => {
+    event.preventDefault();
+    setAuthError(null);
+    if (username.trim().length === 0 || password.length === 0) {
+      setAuthError(
+        intl.formatMessage({
+          id: "auth.passwordRequired",
+          defaultMessage: "Enter your username and password.",
+        }),
+      );
+      return;
+    }
+    setIsLoggingIn(true);
+    try {
+      const nextSession = await api.passwordLogin({ username: username.trim(), password });
+      setPassword("");
+      setSession(nextSession);
+      if (nextSession.authenticated && nextSession.password_change_required !== true) {
+        void refreshPolicyLock();
+      }
+    } catch (err) {
+      setAuthError(formatAuthError(err, intl.formatMessage({ id: "error.genericDescription" })));
+    } finally {
+      setIsLoggingIn(false);
+    }
+  };
+
   const handleSignOut = async (): Promise<void> => {
     setAuthError(null);
     setIsSigningOut(true);
@@ -189,6 +226,261 @@ export function AuthView({
       return session.expires_at;
     }
   }, [session?.expires_at, timeZone]);
+
+  if (!session?.authenticated) {
+    return (
+      <div className="login">
+        <section className="login__hero" aria-hidden={false}>
+          <div className="login__brand">
+            <BrandMark size={32} />
+            <span>OrcinusBot</span>
+          </div>
+          <h2 className="login__headline">
+            <FormattedMessage id="auth.heroLead" defaultMessage="Your AI coworkers." />
+            <span>
+              <FormattedMessage id="auth.heroTail" defaultMessage="Always a step ahead." />
+            </span>
+          </h2>
+          <p className="login__lede">
+            <FormattedMessage
+              id="auth.heroBody"
+              defaultMessage="OrcinusBot runs on your own computer, does the work in the background, and stops to ask before anything that matters."
+            />
+          </p>
+          <div className="login__crew" aria-hidden="true">
+            <span className="login__crew-avatar">
+              <BotAvatar name="Orca" size={44} mood="working" />
+              <span className="login__crew-badge">1</span>
+            </span>
+            <span className="login__crew-avatar">
+              <BotAvatar name="Kelp" size={44} />
+            </span>
+            <span className="login__crew-avatar">
+              <BotAvatar name="Coral" size={44} />
+            </span>
+          </div>
+          <ul className="login__points">
+            <li>
+              <span className="login__point-icon" aria-hidden="true">
+                <Monitor size={14} />
+              </span>
+              <FormattedMessage
+                id="auth.pointOwn"
+                defaultMessage="Runs on your machine, with your files and your browser."
+              />
+            </li>
+            <li>
+              <span className="login__point-icon" aria-hidden="true">
+                <ShieldCheck size={14} />
+              </span>
+              <FormattedMessage
+                id="auth.pointAsk"
+                defaultMessage="Reads and searches freely; asks before sending, deleting or spending."
+              />
+            </li>
+            <li>
+              <span className="login__point-icon" aria-hidden="true">
+                <Users size={14} />
+              </span>
+              <FormattedMessage
+                id="auth.pointTeam"
+                defaultMessage="Bots hand work to each other and report back in the chat."
+              />
+            </li>
+          </ul>
+        </section>
+
+        <section className="login__panel stack">
+          <header className="stack">
+            <h1 className="login__title">
+              <FormattedMessage id="auth.signInTitle" />
+            </h1>
+            <p className="login__welcome">
+              <FormattedMessage id="auth.welcomeBack" defaultMessage="Welcome back." />
+            </p>
+          </header>
+
+          {sessionExpired ? (
+            <Banner
+              variant="warning"
+              role="alert"
+              data-testid="session-expired-banner"
+              title={<FormattedMessage id="auth.sessionExpired" />}
+            />
+          ) : null}
+          {authError ? <Banner variant="danger" role="alert" title={authError} /> : null}
+          {sessionLoading ? (
+            <Banner variant="info" role="status">
+              <FormattedMessage id="common.loading" />
+            </Banner>
+          ) : null}
+
+          {ssoEnabled ? (
+            <>
+              <Button
+                variant="secondary"
+                disabled={isStartingOidc}
+                onClick={() => {
+                  void handleOidcStart();
+                }}
+              >
+                {isStartingOidc ? (
+                  <FormattedMessage id="auth.signingIn" />
+                ) : (
+                  <FormattedMessage id="auth.signInHostedOidc" />
+                )}
+              </Button>
+              <p className="login__or" role="separator">
+                <FormattedMessage id="auth.or" defaultMessage="or" />
+              </p>
+            </>
+          ) : null}
+
+          {passwordMode ? (
+            <>
+              <form
+                className="stack"
+                noValidate
+                onSubmit={(event) => {
+                  void handlePasswordLogin(event);
+                }}
+              >
+                <Input
+                  id="login-username"
+                  name="username"
+                  type="text"
+                  autoComplete="username"
+                  label={intl.formatMessage({ id: "auth.username", defaultMessage: "Username" })}
+                  value={username}
+                  required
+                  onChange={(event) => {
+                    setUsername(event.target.value);
+                  }}
+                />
+                <Input
+                  id="login-password"
+                  name="password"
+                  type="password"
+                  autoComplete="current-password"
+                  label={intl.formatMessage({ id: "auth.password", defaultMessage: "Password" })}
+                  value={password}
+                  required
+                  onChange={(event) => {
+                    setPassword(event.target.value);
+                  }}
+                />
+                <p className="login__hint">
+                  <FormattedMessage
+                    id="auth.firstTimeHint"
+                    defaultMessage="First time here? Sign in with admin and admin on this computer. You will choose your own password next."
+                  />
+                </p>
+                <Button type="submit" variant="primary" disabled={isLoggingIn}>
+                  {isLoggingIn ? (
+                    <FormattedMessage id="auth.signingIn" />
+                  ) : (
+                    <>
+                      <FormattedMessage id="auth.signIn" defaultMessage="Sign in" />
+                      <ArrowRight size={16} aria-hidden="true" className="login__arrow" />
+                    </>
+                  )}
+                </Button>
+              </form>
+              <Button
+                variant="ghost"
+                size="sm"
+                onClick={() => {
+                  setUseToken(true);
+                }}
+              >
+                <FormattedMessage
+                  id="auth.useToken"
+                  defaultMessage="Use the install token instead"
+                />
+              </Button>
+            </>
+          ) : (
+            <>
+              <form
+                className="stack"
+                noValidate
+                onSubmit={(event) => {
+                  void handleLocalLogin(event);
+                }}
+              >
+                <div className="login__field">
+                  <Input
+                    id="local-install-token"
+                    name="install_token"
+                    type={showToken ? "text" : "password"}
+                    autoComplete="current-password"
+                    label={intl.formatMessage({ id: "auth.localTokenLabel" })}
+                    placeholder={intl.formatMessage({ id: "auth.localTokenPlaceholder" })}
+                    hint={intl.formatMessage({
+                      id: "auth.localTokenHint",
+                      defaultMessage:
+                        "The token printed when you installed OrcinusBot. It is never saved in the browser or the address bar.",
+                    })}
+                    value={localToken}
+                    required
+                    onChange={(event) => {
+                      setLocalToken(event.target.value);
+                      if (tokenError !== null) {
+                        setTokenError(null);
+                      }
+                    }}
+                    {...(tokenError !== null ? { error: tokenError } : {})}
+                  />
+                  <button
+                    type="button"
+                    className="login__reveal"
+                    aria-pressed={showToken}
+                    aria-label={intl.formatMessage({
+                      id: "auth.revealToken",
+                      defaultMessage: "Show what I typed",
+                    })}
+                    onClick={() => {
+                      setShowToken((prev) => !prev);
+                    }}
+                  >
+                    {showToken ? (
+                      <EyeOff size={16} aria-hidden="true" />
+                    ) : (
+                      <Eye size={16} aria-hidden="true" />
+                    )}
+                  </button>
+                </div>
+                <Button type="submit" variant="primary" disabled={isLoggingIn}>
+                  {isLoggingIn ? (
+                    <FormattedMessage id="auth.signingIn" />
+                  ) : (
+                    <>
+                      <FormattedMessage id="auth.signInLocalOwner" />
+                      <ArrowRight size={16} aria-hidden="true" className="login__arrow" />
+                    </>
+                  )}
+                </Button>
+              </form>
+              {session?.password_sign_in === true ? (
+                <Button
+                  variant="ghost"
+                  size="sm"
+                  onClick={() => {
+                    setUseToken(false);
+                  }}
+                >
+                  <FormattedMessage
+                    id="auth.usePassword"
+                    defaultMessage="Use username and password"
+                  />
+                </Button>
+              ) : null}
+            </>
+          )}
+        </section>
+      </div>
+    );
+  }
 
   return (
     <div className="stack">
@@ -215,235 +507,156 @@ export function AuthView({
         </Banner>
       ) : null}
 
-      {session?.authenticated ? (
-        <div className="stack">
-          <Card
-            title={
-              session.display_name ??
-              session.subject_id ??
-              intl.formatMessage({
-                id: "auth.activeSessionTitle",
-                defaultMessage: "Active session",
-              })
-            }
-            description={
-              <FormattedMessage
-                id="auth.organizationLabel"
-                values={{
-                  organization:
-                    session.org_id ??
-                    intl.formatMessage({
-                      id: "auth.personalOrg",
-                      defaultMessage: "Personal workspace",
-                    }),
-                }}
-              />
-            }
-            headerActions={
-              <Button
-                variant="secondary"
-                data-testid="sign-out-button"
-                disabled={isSigningOut}
-                onClick={() => {
-                  void handleSignOut();
-                }}
-              >
-                <FormattedMessage id="auth.signOut" />
-              </Button>
-            }
-          >
-            <div className="stack">
-              {session.device_bound ? (
-                <Banner
-                  variant="info"
-                  role="status"
-                  title={<FormattedMessage id="auth.deviceBoundSession" />}
-                >
-                  <p>
-                    <FormattedMessage
-                      id="auth.deviceIdLabel"
-                      values={{
-                        deviceId:
-                          session.device_id ??
-                          intl.formatMessage({
-                            id: "auth.unknownDevice",
-                            defaultMessage: "unknown",
-                          }),
-                      }}
-                    />
-                  </p>
-                </Banner>
-              ) : (
-                <Banner
-                  variant="warning"
-                  role="status"
-                  title={intl.formatMessage({
-                    id: "auth.sessionNotDeviceBound",
-                    defaultMessage: "Session is not bound to a verified device.",
-                  })}
-                />
-              )}
-
-              <div
-                className="cluster"
-                aria-label={intl.formatMessage({
-                  id: "auth.rolesHeading",
-                  defaultMessage: "Assigned roles",
-                })}
-              >
-                {session.roles.length > 0 ? (
-                  session.roles.map((role) => (
-                    <Badge key={role} variant="info">
-                      <FormattedMessage id="auth.roleLabel" values={{ role }} />
-                    </Badge>
-                  ))
-                ) : (
-                  <Badge variant="neutral">
-                    <FormattedMessage id="auth.roleLabel" values={{ role: "viewer" }} />
-                  </Badge>
-                )}
-              </div>
-
-              {formattedExpiry ? (
-                <p data-testid="session-expiry">
-                  <FormattedMessage
-                    id="auth.sessionExpiresAt"
-                    defaultMessage="Session expires at {timestamp}"
-                    values={{ timestamp: formattedExpiry }}
-                  />
-                </p>
-              ) : null}
-            </div>
-          </Card>
-
-          <Card
-            title={intl.formatMessage({
-              id: "auth.roleAccessTitle",
-              defaultMessage: "Role-gated capabilities",
-            })}
-            description={intl.formatMessage({
-              id: "auth.roleAccessDescription",
-              defaultMessage:
-                "Administrative and execution actions are gated by your organization role and enforced server-side.",
-            })}
-          >
-            <div className="stack">
-              <RoleGate
-                allowedRoles={["owner", "admin"]}
-                actionLabel={intl.formatMessage({
-                  id: "auth.adminActionsLabel",
-                  defaultMessage: "manage Vault grants, organization policies, and connectors",
-                })}
-              >
-                <Banner
-                  variant="info"
-                  role="status"
-                  title={intl.formatMessage({
-                    id: "auth.adminActionsPermitted",
-                    defaultMessage:
-                      "Administrative permissions active (owner/admin): Vault grants, connectors, and budgets enabled.",
-                  })}
-                />
-              </RoleGate>
-
-              <RoleGate
-                allowedRoles={["owner", "admin", "operator"]}
-                actionLabel={intl.formatMessage({
-                  id: "auth.operatorActionsLabel",
-                  defaultMessage: "run bots, take interactive live control, and decide approvals",
-                })}
-              >
-                <Banner
-                  variant="info"
-                  role="status"
-                  title={intl.formatMessage({
-                    id: "auth.operatorActionsPermitted",
-                    defaultMessage:
-                      "Operator permissions active: chat runs, live-view leases, and approvals enabled.",
-                  })}
-                />
-              </RoleGate>
-            </div>
-          </Card>
-        </div>
-      ) : (
-        <div className="stack">
-          {ssoEnabled ? (
-            <Card
-              title={intl.formatMessage({
-                id: "auth.hostedSsoTitle",
-                defaultMessage: "Organization SSO",
-              })}
-              description={intl.formatMessage({
-                id: "auth.hostedSsoDescription",
-                defaultMessage:
-                  "Sign in with your organization identity provider via HTTP-only device-bound session cookies.",
-              })}
-            >
-              <Button
-                variant="primary"
-                disabled={isStartingOidc}
-                onClick={() => {
-                  void handleOidcStart();
-                }}
-              >
-                {isStartingOidc ? (
-                  <FormattedMessage id="auth.signingIn" />
-                ) : (
-                  <FormattedMessage id="auth.signInHostedOidc" />
-                )}
-              </Button>
-            </Card>
-          ) : null}
-
-          <Card
-            title={intl.formatMessage({
-              id: "auth.localOwnerTitle",
-              defaultMessage: "Local owner login",
-            })}
-            description={intl.formatMessage({
-              id: "auth.localOwnerDescription",
-              defaultMessage:
-                "For self-hosted installations, authenticate with your per-install token. Tokens are never saved to browser storage or URLs.",
-            })}
-          >
-            <form
-              className="stack"
-              noValidate
-              onSubmit={(event) => {
-                void handleLocalLogin(event);
+      <div className="stack">
+        <Card
+          title={
+            session.display_name ??
+            session.subject_id ??
+            intl.formatMessage({
+              id: "auth.activeSessionTitle",
+              defaultMessage: "Active session",
+            })
+          }
+          description={
+            <FormattedMessage
+              id="auth.organizationLabel"
+              values={{
+                organization:
+                  session.org_id ??
+                  intl.formatMessage({
+                    id: "auth.personalOrg",
+                    defaultMessage: "Personal workspace",
+                  }),
+              }}
+            />
+          }
+          headerActions={
+            <Button
+              variant="secondary"
+              data-testid="sign-out-button"
+              disabled={isSigningOut}
+              onClick={() => {
+                void handleSignOut();
               }}
             >
-              <Input
-                id="local-install-token"
-                name="install_token"
-                type="password"
-                autoComplete="current-password"
-                label={intl.formatMessage({ id: "auth.localTokenLabel" })}
-                placeholder={intl.formatMessage({ id: "auth.localTokenPlaceholder" })}
-                value={localToken}
-                required
-                onChange={(event) => {
-                  setLocalToken(event.target.value);
-                  if (tokenError !== null) {
-                    setTokenError(null);
-                  }
-                }}
-                {...(tokenError !== null ? { error: tokenError } : {})}
+              <FormattedMessage id="auth.signOut" />
+            </Button>
+          }
+        >
+          <div className="stack">
+            {session.device_bound ? (
+              <Banner
+                variant="info"
+                role="status"
+                title={<FormattedMessage id="auth.deviceBoundSession" />}
+              >
+                <p>
+                  <FormattedMessage
+                    id="auth.deviceIdLabel"
+                    values={{
+                      deviceId:
+                        session.device_id ??
+                        intl.formatMessage({
+                          id: "auth.unknownDevice",
+                          defaultMessage: "unknown",
+                        }),
+                    }}
+                  />
+                </p>
+              </Banner>
+            ) : (
+              <Banner
+                variant="warning"
+                role="status"
+                title={intl.formatMessage({
+                  id: "auth.sessionNotDeviceBound",
+                  defaultMessage: "Session is not bound to a verified device.",
+                })}
               />
-              <div>
-                <Button type="submit" variant="secondary" disabled={isLoggingIn}>
-                  {isLoggingIn ? (
-                    <FormattedMessage id="auth.signingIn" />
-                  ) : (
-                    <FormattedMessage id="auth.signInLocalOwner" />
-                  )}
-                </Button>
-              </div>
-            </form>
-          </Card>
-        </div>
-      )}
+            )}
+
+            <div
+              className="cluster"
+              aria-label={intl.formatMessage({
+                id: "auth.rolesHeading",
+                defaultMessage: "Assigned roles",
+              })}
+            >
+              {session.roles.length > 0 ? (
+                session.roles.map((role) => (
+                  <Badge key={role} variant="info">
+                    <FormattedMessage id="auth.roleLabel" values={{ role }} />
+                  </Badge>
+                ))
+              ) : (
+                <Badge variant="neutral">
+                  <FormattedMessage id="auth.roleLabel" values={{ role: "viewer" }} />
+                </Badge>
+              )}
+            </div>
+
+            {formattedExpiry ? (
+              <p data-testid="session-expiry">
+                <FormattedMessage
+                  id="auth.sessionExpiresAt"
+                  defaultMessage="Session expires at {timestamp}"
+                  values={{ timestamp: formattedExpiry }}
+                />
+              </p>
+            ) : null}
+          </div>
+        </Card>
+
+        <Card
+          title={intl.formatMessage({
+            id: "auth.roleAccessTitle",
+            defaultMessage: "Role-gated capabilities",
+          })}
+          description={intl.formatMessage({
+            id: "auth.roleAccessDescription",
+            defaultMessage:
+              "Administrative and execution actions are gated by your organization role and enforced server-side.",
+          })}
+        >
+          <div className="stack">
+            <RoleGate
+              allowedRoles={["owner", "admin"]}
+              actionLabel={intl.formatMessage({
+                id: "auth.adminActionsLabel",
+                defaultMessage: "manage Vault grants, organization policies, and connectors",
+              })}
+            >
+              <Banner
+                variant="info"
+                role="status"
+                title={intl.formatMessage({
+                  id: "auth.adminActionsPermitted",
+                  defaultMessage:
+                    "Administrative permissions active (owner/admin): Vault grants, connectors, and budgets enabled.",
+                })}
+              />
+            </RoleGate>
+
+            <RoleGate
+              allowedRoles={["owner", "admin", "operator"]}
+              actionLabel={intl.formatMessage({
+                id: "auth.operatorActionsLabel",
+                defaultMessage: "run bots, take interactive live control, and decide approvals",
+              })}
+            >
+              <Banner
+                variant="info"
+                role="status"
+                title={intl.formatMessage({
+                  id: "auth.operatorActionsPermitted",
+                  defaultMessage:
+                    "Operator permissions active: chat runs, live-view leases, and approvals enabled.",
+                })}
+              />
+            </RoleGate>
+          </div>
+        </Card>
+      </div>
     </div>
   );
 }

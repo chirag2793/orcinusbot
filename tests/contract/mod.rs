@@ -7,6 +7,8 @@ mod migrations_004;
 mod migrations_005;
 mod migrations_006;
 mod migrations_007;
+mod migrations_013;
+mod pages_016;
 mod pg;
 mod run_leases;
 mod scheduler_006;

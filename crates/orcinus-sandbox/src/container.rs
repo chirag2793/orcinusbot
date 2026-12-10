@@ -21,6 +21,10 @@ struct ManagedSandbox {
     container_name: String,
     proxy: Option<EgressProxy>,
     session: Option<Arc<Mutex<HostChannelSession>>>,
+    /// Serves the guest's loopback-proxy tunnels over the channel socket (browser egress).
+    tunnels: Option<tokio::task::JoinHandle<()>>,
+    /// The policy the tunnels consult for every new connection.
+    live_policy: Arc<std::sync::RwLock<crate::egress::EgressPolicyConfig>>,
 }
 
 /// Rootless Linux container driver backed by `bollard` (Podman or Docker).
@@ -30,6 +34,8 @@ struct ManagedSandbox {
 pub struct ContainerDriver {
     docker: Docker,
     sandboxes: Mutex<HashMap<SandboxId, ManagedSandbox>>,
+    /// When set, guests are created with the Chromium profile ([`Self::build_browser_container_config`]).
+    browser_enabled: bool,
 }
 
 impl ContainerDriver {
@@ -39,7 +45,37 @@ impl ContainerDriver {
         Ok(Self {
             docker,
             sandboxes: Mutex::new(HashMap::new()),
+            browser_enabled: false,
         })
+    }
+
+    /// Replaces a running computer's egress policy. It applies to every tunnel opened after
+    /// this call. Returns `false` when the sandbox is not known to this driver.
+    pub async fn set_egress_policy(
+        &self,
+        sandbox_id: SandboxId,
+        policy: crate::egress::EgressPolicyConfig,
+    ) -> bool {
+        let map = self.sandboxes.lock().await;
+        let Some(entry) = map.get(&sandbox_id) else {
+            return false;
+        };
+        match entry.live_policy.write() {
+            Ok(mut live) => {
+                *live = policy;
+                true
+            }
+            Err(_) => false,
+        }
+    }
+
+    /// Creates guests with the Chromium container profile (narrow seccomp allowing the
+    /// browser's own user-namespace sandbox, a tmpfs for scratch space, and the in-guest
+    /// loopback proxy tunnel). Without it a guest is terminal-only.
+    #[must_use]
+    pub fn with_browser(mut self, enabled: bool) -> Self {
+        self.browser_enabled = enabled;
+        self
     }
 
     /// Validates that no LLM keys or connector tokens are passed into sandbox `Exec` env.
@@ -95,13 +131,66 @@ impl ContainerDriver {
             ..Default::default()
         }
     }
+
+    /// Variant of [`Self::build_container_config`] attaching the narrow Chromium seccomp
+    /// profile (allowing unprivileged userns while keeping `cap_drop: ALL` and `no-new-privileges`)
+    /// and pointing guest browsers to the in-guest loopback proxy tunnel (`127.0.0.1:8888`).
+    #[must_use]
+    pub fn build_browser_container_config(spec: &SandboxSpec) -> ContainerCreateBody {
+        let mut body = Self::build_container_config(spec);
+        if let Some(ref mut host) = body.host_config {
+            let mut sec = host.security_opt.clone().unwrap_or_default();
+            sec.push(format!(
+                "seccomp={}",
+                crate::seccomp_chromium::CHROMIUM_SECCOMP_PROFILE_JSON
+            ));
+            host.security_opt = Some(sec);
+            // The rootfs is read-only, but Chromium needs scratch space. A size-capped,
+            // non-executable tmpfs keeps that off the image and out of the workspace.
+            let mut tmpfs = host.tmpfs.take().unwrap_or_default();
+            tmpfs.insert(
+                "/tmp".to_string(),
+                "rw,noexec,nosuid,nodev,size=256m,mode=1777".to_string(),
+            );
+            host.tmpfs = Some(tmpfs);
+            host.shm_size = Some(256 * 1024 * 1024);
+        }
+        let mut env = body.env.unwrap_or_default();
+        env.retain(|item| !item.starts_with("HTTP_PROXY=") && !item.starts_with("HTTPS_PROXY="));
+        env.push("ORCINUS_PROXY_LISTEN=127.0.0.1:8888".to_string());
+        env.retain(|item| {
+            ![
+                "http_proxy=",
+                "https_proxy=",
+                "NO_PROXY=",
+                "no_proxy=",
+                "TMPDIR=",
+            ]
+            .iter()
+            .any(|p| item.starts_with(p))
+        });
+        for name in ["HTTP_PROXY", "HTTPS_PROXY", "http_proxy", "https_proxy"] {
+            env.push(format!("{name}=http://127.0.0.1:8888"));
+        }
+        // Local addresses never go through the proxy, which refuses them by design.
+        env.push("NO_PROXY=localhost,127.0.0.1,::1".to_string());
+        env.push("no_proxy=localhost,127.0.0.1,::1".to_string());
+        // `/tmp` is `noexec`; builds that run what they compile need a place that is not.
+        env.push("TMPDIR=/workspace/.tmp".to_string());
+        body.env = Some(env);
+        body
+    }
 }
 
 #[async_trait]
 impl SandboxDriver for ContainerDriver {
     async fn create(&self, spec: SandboxSpec) -> Result<(), DriverError> {
         let container_name = format!("orcinus-sbx-{}", spec.sandbox_id);
-        let config = Self::build_container_config(&spec);
+        let config = if self.browser_enabled {
+            Self::build_browser_container_config(&spec)
+        } else {
+            Self::build_container_config(&spec)
+        };
 
         self.docker
             .create_container(
@@ -119,10 +208,12 @@ impl SandboxDriver for ContainerDriver {
         map.insert(
             spec.sandbox_id,
             ManagedSandbox {
+                live_policy: Arc::new(std::sync::RwLock::new(spec.egress_policy.clone())),
                 spec,
                 container_name,
                 proxy: None,
                 session: None,
+                tunnels: None,
             },
         );
         Ok(())
@@ -173,10 +264,27 @@ impl SandboxDriver for ContainerDriver {
         .await
         .map_err(|_| DriverError::Runtime("timed out waiting for guest Hello".into()))??;
 
+        // After the guest has authenticated, the same socket carries its proxy tunnels. The
+        // listener moves into the server task; each tunnel is validated by `connect_validated`.
+        let tunnels = if self.browser_enabled {
+            let policy = {
+                let map = self.sandboxes.lock().await;
+                map.get(&sandbox_id)
+                    .map(|e| Arc::clone(&e.live_policy))
+                    .ok_or(DriverError::NotFound(sandbox_id))?
+            };
+            let resolver: Arc<dyn crate::egress::DnsResolver> =
+                Arc::new(HickoryDnsResolver::system_or_default());
+            Some(tokio::spawn(listener.serve_proxy_tunnels(policy, resolver)))
+        } else {
+            None
+        };
+
         let mut map = self.sandboxes.lock().await;
         if let Some(entry) = map.get_mut(&sandbox_id) {
             entry.proxy = Some(proxy);
             entry.session = Some(Arc::new(Mutex::new(session)));
+            entry.tunnels = tunnels;
         }
         Ok(())
     }
@@ -188,6 +296,9 @@ impl SandboxDriver for ContainerDriver {
                 .get_mut(&sandbox_id)
                 .ok_or(DriverError::NotFound(sandbox_id))?;
             entry.session = None;
+            if let Some(t) = entry.tunnels.take() {
+                t.abort();
+            }
             (entry.container_name.clone(), entry.proxy.take())
         };
 
@@ -328,6 +439,144 @@ impl ContainerDriver {
         guard.pty_close(session_id).await
     }
 
+    pub async fn browser_open(
+        &self,
+        sandbox_id: SandboxId,
+        url: &str,
+        max_tabs: u32,
+    ) -> Result<crate::host_channel::BrowserOpenOutput, DriverError> {
+        let session = self.session_for(sandbox_id).await?;
+        let mut guard = session.lock().await;
+        guard.browser_open(url, max_tabs).await
+    }
+
+    pub async fn browser_back(
+        &self,
+        sandbox_id: SandboxId,
+    ) -> Result<crate::host_channel::BrowserOpenOutput, DriverError> {
+        let session = self.session_for(sandbox_id).await?;
+        let mut guard = session.lock().await;
+        guard.browser_back().await
+    }
+
+    pub async fn browser_read(
+        &self,
+        sandbox_id: SandboxId,
+        offset: u64,
+        limit: u64,
+    ) -> Result<crate::host_channel::BrowserReadOutput, DriverError> {
+        let session = self.session_for(sandbox_id).await?;
+        let mut guard = session.lock().await;
+        guard.browser_read(offset, limit).await
+    }
+
+    pub async fn browser_snapshot(
+        &self,
+        sandbox_id: SandboxId,
+        page_id: &str,
+    ) -> Result<crate::cdp::AxSnapshot, DriverError> {
+        let session = self.session_for(sandbox_id).await?;
+        let mut guard = session.lock().await;
+        guard.browser_snapshot(page_id).await
+    }
+
+    pub async fn browser_act(
+        &self,
+        sandbox_id: SandboxId,
+        element_ref: crate::cdp::ElementRef,
+        action: crate::cdp::CdpActionKind,
+    ) -> Result<String, DriverError> {
+        let session = self.session_for(sandbox_id).await?;
+        let mut guard = session.lock().await;
+        guard.browser_act(element_ref, action).await
+    }
+
+    pub async fn browser_input_pointer(
+        &self,
+        sandbox_id: SandboxId,
+        x: u32,
+        y: u32,
+        button: u8,
+    ) -> Result<(), DriverError> {
+        let session = self.session_for(sandbox_id).await?;
+        let mut guard = session.lock().await;
+        guard.browser_input_pointer(x, y, button).await
+    }
+
+    pub async fn browser_input_key(
+        &self,
+        sandbox_id: SandboxId,
+        key: &str,
+        pressed: bool,
+    ) -> Result<(), DriverError> {
+        let session = self.session_for(sandbox_id).await?;
+        let mut guard = session.lock().await;
+        guard.browser_input_key(key, pressed).await
+    }
+
+    pub async fn browser_input_scroll(
+        &self,
+        sandbox_id: SandboxId,
+        dx: i32,
+        dy: i32,
+    ) -> Result<(), DriverError> {
+        let session = self.session_for(sandbox_id).await?;
+        let mut guard = session.lock().await;
+        guard.browser_input_scroll(dx, dy).await
+    }
+
+    pub async fn profile_seal(&self, sandbox_id: SandboxId) -> Result<Vec<u8>, DriverError> {
+        let session = self.session_for(sandbox_id).await?;
+        let mut guard = session.lock().await;
+        guard.profile_seal().await
+    }
+
+    pub async fn profile_restore(
+        &self,
+        sandbox_id: SandboxId,
+        archive_bytes: Vec<u8>,
+    ) -> Result<(), DriverError> {
+        let session = self.session_for(sandbox_id).await?;
+        let mut guard = session.lock().await;
+        guard.profile_restore(archive_bytes).await
+    }
+
+    pub async fn fill_secret(
+        &self,
+        sandbox_id: SandboxId,
+        element_ref: crate::cdp::ElementRef,
+        bound_origin: String,
+        nonce: [u8; 16],
+        secret_bytes: Vec<u8>,
+    ) -> Result<(bool, String), DriverError> {
+        let session = self.session_for(sandbox_id).await?;
+        let mut guard = session.lock().await;
+        guard
+            .fill_secret(element_ref, bound_origin, nonce, secret_bytes)
+            .await
+    }
+
+    /// Registers an already-connected host channel session (for local/test runners without Docker).
+    pub async fn register_connected_session(
+        &self,
+        spec: SandboxSpec,
+        session: Arc<Mutex<HostChannelSession>>,
+    ) {
+        let sandbox_id = spec.sandbox_id;
+        let container_name = format!("orcinus-sbx-{sandbox_id}");
+        self.sandboxes.lock().await.insert(
+            sandbox_id,
+            ManagedSandbox {
+                live_policy: Arc::new(std::sync::RwLock::new(spec.egress_policy.clone())),
+                spec,
+                container_name,
+                proxy: None,
+                session: Some(session),
+                tunnels: None,
+            },
+        );
+    }
+
     async fn session_for(
         &self,
         sandbox_id: SandboxId,
@@ -366,6 +615,47 @@ mod tests {
                 Err(DriverError::SecretEnvRejected(_))
             ));
         }
+    }
+
+    fn browser_spec() -> SandboxSpec {
+        SandboxSpec {
+            sandbox_id: SandboxId::new(),
+            bot_id: uuid::Uuid::new_v4(),
+            image: "orcinusbot/guest:013".into(),
+            workspace_dir: "/tmp/ws".into(),
+            channel_dir: "/tmp/ch".into(),
+            egress_proxy_addr: ([127, 0, 0, 1], 0).into(),
+            egress_policy: EgressPolicyConfig::default(),
+            start_token: [7u8; 32],
+            quotas: Default::default(),
+        }
+    }
+
+    /// The shell reaches the internet only through the filtered proxy tunnel. Tools differ in
+    /// which spelling of the proxy variables they read, so both are set, and local addresses
+    /// bypass the proxy so a bot can run and test a server inside its own computer.
+    #[test]
+    fn shell_traffic_goes_through_the_proxy_under_every_spelling() {
+        let body = ContainerDriver::build_browser_container_config(&browser_spec());
+        let env = body.env.unwrap();
+        for want in [
+            "HTTP_PROXY=http://127.0.0.1:8888",
+            "HTTPS_PROXY=http://127.0.0.1:8888",
+            "http_proxy=http://127.0.0.1:8888",
+            "https_proxy=http://127.0.0.1:8888",
+            "NO_PROXY=localhost,127.0.0.1,::1",
+            "no_proxy=localhost,127.0.0.1,::1",
+            "TMPDIR=/workspace/.tmp",
+        ] {
+            assert!(env.iter().any(|e| e == want), "missing {want} in {env:?}");
+        }
+        let hc = body.host_config.unwrap();
+        assert_eq!(
+            hc.network_mode.as_deref(),
+            Some("none"),
+            "no direct network"
+        );
+        assert_eq!(hc.cap_drop.as_deref(), Some(&["ALL".to_string()][..]));
     }
 
     // Needs a local Docker daemon: present on the Linux CI runners, absent on hosted macOS.
@@ -431,6 +721,8 @@ mod tests {
                     container_name: format!("orcinus-test-{disc}"),
                     proxy: None,
                     session: None,
+                    tunnels: None,
+                    live_policy: Arc::new(std::sync::RwLock::new(EgressPolicyConfig::default())),
                 },
             );
         }

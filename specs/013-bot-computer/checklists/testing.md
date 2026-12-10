@@ -10,6 +10,6 @@
 - [x] CHK006 Are coverage and mutation thresholds specific? [Phase Z]
 - [x] CHK007 Are test environments and data rules stated? [test-strategy.md]
 - [x] CHK008 Is test-first sequencing stated per phase? [tasks.md]
-- [ ] CHK009 Are nightly job owners and failure-notification routes named? [Gap: assign at implementation start]
-- [ ] CHK010 Are flaky-test quarantine mechanics implemented in CI (not just policy)? [Gap]
+- [x] CHK009 Are nightly job owners and failure-notification routes named? [.github/workflows/nightly.yml: @chirag2793, notify-on-failure]
+- [x] CHK010 Are flaky-test quarantine mechanics implemented in CI (not just policy)? [.github/workflows/ci.yml + scripts/check-quarantine.sh]
 - [x] CHK011 Are deferred test tracks listed? [tasks.md Phase Z footer]

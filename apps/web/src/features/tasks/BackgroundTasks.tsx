@@ -1,6 +1,6 @@
 import * as React from "react";
 import * as DialogPrimitive from "@radix-ui/react-dialog";
-import { ChevronDown, ChevronUp, X } from "lucide-react";
+import { ChevronDown, ChevronUp, ExternalLink, X } from "lucide-react";
 import { FormattedMessage, useIntl } from "react-intl";
 import type { BackgroundTask, RunActivity, RunState } from "../../api/types";
 import { SafeMarkdown } from "../../components/SafeMarkdown";
@@ -14,7 +14,16 @@ export function isTaskActive(state: RunState): boolean {
   return state !== "completed" && state !== "failed" && state !== "cancelled";
 }
 
-function StateLabel({ state }: { readonly state: RunState }): React.ReactElement {
+function StateLabel({
+  state,
+  waiting = false,
+}: {
+  readonly state: RunState;
+  readonly waiting?: boolean;
+}): React.ReactElement {
+  if (waiting) {
+    return <FormattedMessage id="tasks.waiting" defaultMessage="Waiting for a free slot" />;
+  }
   switch (state) {
     case "completed":
       return <FormattedMessage id="tasks.completed" defaultMessage="Done" />;
@@ -157,7 +166,7 @@ function TaskDialog({
             </div>
             {task.tainted ? (
               <Badge variant="taint">
-                <FormattedMessage id="approvals.taintedBadge" defaultMessage="Tainted input" />
+                <FormattedMessage id="approvals.taintedBadge" defaultMessage="Untrusted content" />
               </Badge>
             ) : null}
             {error !== null ? (
@@ -206,6 +215,10 @@ export interface BackgroundTasksProps {
   /** A task ended, so its outcome is now in the conversation. */
   readonly onFinished: () => void;
   readonly onTasks: (runIds: readonly string[]) => void;
+  /** The bots with unfinished work in this conversation. */
+  readonly onBusyBots?: (botIds: readonly string[]) => void;
+  /** Opens a task's own conversation. Returns false when it is not available to open. */
+  readonly onOpenSession?: (sessionId: string) => boolean;
 }
 
 /** The background tasks of one conversation: a count, a list and each task's window. */
@@ -214,6 +227,8 @@ export function BackgroundTasks({
   refreshKey,
   onFinished,
   onTasks,
+  onOpenSession,
+  onBusyBots,
 }: BackgroundTasksProps): React.ReactElement | null {
   const { api } = useOrcinusApp();
   const [tasks, setTasks] = React.useState<readonly BackgroundTask[]>([]);
@@ -221,6 +236,7 @@ export function BackgroundTasks({
   const [selectedId, setSelectedId] = React.useState<string | null>(null);
   const [error, setError] = React.useState<string | null>(null);
   const [tick, setTick] = React.useState(0);
+  const [pulsing, setPulsing] = React.useState(false);
   // Which tasks were still running at the last look, per conversation.
   const runningRef = React.useRef<{ session: string; ids: Set<string> }>({
     session: sessionId,
@@ -251,7 +267,12 @@ export function BackgroundTasks({
         };
         setTasks(next);
         onTasks(next.map((t) => t.run_id));
+        onBusyBots?.([...new Set(next.filter((t) => isTaskActive(t.state)).map((t) => t.bot_id))]);
         if (ended) {
+          setPulsing(true);
+          window.setTimeout(() => {
+            setPulsing(false);
+          }, 1_400);
           onFinished();
         }
       })
@@ -261,7 +282,7 @@ export function BackgroundTasks({
     return () => {
       stopped = true;
     };
-  }, [api, onFinished, onTasks, refreshKey, sessionId, tick]);
+  }, [api, onBusyBots, onFinished, onTasks, refreshKey, sessionId, tick]);
 
   const running = tasks.filter((t) => isTaskActive(t.state)).length;
 
@@ -304,7 +325,7 @@ export function BackgroundTasks({
       {open ? (
         <section className="tasks__list" aria-labelledby="tasks-heading">
           <h2 id="tasks-heading">
-            <FormattedMessage id="tasks.heading" defaultMessage="Background tasks" />
+            <FormattedMessage id="tasks.heading" defaultMessage="Team and background tasks" />
           </h2>
           <ul>
             {[...tasks].reverse().map((task) => (
@@ -319,9 +340,45 @@ export function BackgroundTasks({
                 >
                   <span className="tasks__title">{task.title}</span>
                   <small>
-                    <StateLabel state={task.state} /> · <Elapsed task={task} />
+                    {task.bot_name !== "" ? (
+                      <>
+                        <strong>{task.bot_name}</strong>
+                        {" · "}
+                        {task.kind === "thread" ? (
+                          <FormattedMessage id="tasks.kindThread" defaultMessage="Conversation" />
+                        ) : (
+                          <FormattedMessage id="tasks.kindTask" defaultMessage="Task" />
+                        )}
+                        {" · "}
+                      </>
+                    ) : null}
+                    <StateLabel state={task.state} waiting={task.waiting} /> ·{" "}
+                    <Elapsed task={task} />
                   </small>
+                  {task.failure !== null && task.failure !== undefined && task.failure !== "" ? (
+                    <small className="tasks__failure">{task.failure}</small>
+                  ) : null}
+                  {task.reply !== null && task.reply !== undefined && task.reply !== "" ? (
+                    <small className="tasks__reply">{task.reply.slice(0, 160)}</small>
+                  ) : null}
                 </button>
+                {onOpenSession ? (
+                  <Button
+                    variant="ghost"
+                    size="sm"
+                    onClick={() => {
+                      if (onOpenSession(task.task_session_id)) {
+                        setOpen(false);
+                      } else {
+                        setSelectedId(task.run_id);
+                        setOpen(false);
+                      }
+                    }}
+                  >
+                    <ExternalLink size={14} aria-hidden="true" />
+                    <FormattedMessage id="tasks.open" defaultMessage="Open" />
+                  </Button>
+                ) : null}
                 {isTaskActive(task.state) ? (
                   <Button
                     variant="ghost"
@@ -341,6 +398,7 @@ export function BackgroundTasks({
       <button
         type="button"
         className="tasks__pill"
+        data-pulse={pulsing}
         aria-expanded={open}
         onClick={() => {
           setOpen((prev) => !prev);

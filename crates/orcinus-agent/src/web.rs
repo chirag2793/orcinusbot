@@ -2,10 +2,11 @@
 //! protection, and the built web app served with its content security policy.
 
 use std::collections::HashMap;
+use std::net::SocketAddr;
 use std::path::PathBuf;
 use std::sync::Arc;
 
-use axum::extract::{Request, State};
+use axum::extract::{ConnectInfo, Request, State};
 use axum::http::{HeaderMap, HeaderName, HeaderValue, Method, StatusCode, header};
 use axum::middleware::{self, Next};
 use axum::response::{IntoResponse, Response};
@@ -21,6 +22,7 @@ use tokio::sync::Mutex;
 use tower_http::services::{ServeDir, ServeFile};
 
 use crate::api::{AuthPrincipal, AuthVerifier};
+use crate::credentials::{CredentialError, CredentialStore};
 
 const COOKIE: &str = "orcinus_session";
 const SESSION_HOURS: i64 = 12;
@@ -29,6 +31,15 @@ struct Session {
     token: String,
     csrf: String,
     expires: DateTime<Utc>,
+    /// Signed in with the owner's name and password rather than the install token.
+    via_password: bool,
+}
+
+/// Username and password sign-in: the saved credentials, and the token a session of this
+/// kind uses with the API.
+pub struct PasswordSignIn {
+    pub store: Arc<CredentialStore>,
+    pub bearer: String,
 }
 
 #[derive(Clone)]
@@ -36,6 +47,7 @@ struct WebState {
     auth: Arc<dyn AuthVerifier>,
     edition: Edition,
     sessions: Arc<Mutex<HashMap<[u8; 32], Session>>>,
+    password: Option<Arc<PasswordSignIn>>,
 }
 
 fn random_hex() -> String {
@@ -53,13 +65,38 @@ fn session_key(headers: &HeaderMap) -> Option<[u8; 32]> {
     Some(Sha256::digest(value.as_bytes()).into())
 }
 
-fn session_json(state: &WebState, found: Option<(&AuthPrincipal, &Session)>) -> serde_json::Value {
+/// What the page needs to know beyond the session itself.
+struct Who {
+    name: String,
+    must_change_password: bool,
+}
+
+async fn who(state: &WebState, session: Option<&Session>) -> Who {
+    match (&state.password, session) {
+        (Some(pw), Some(s)) if s.via_password => Who {
+            name: pw.store.username().await,
+            must_change_password: pw.store.must_change().await,
+        },
+        _ => Who {
+            name: "Owner".into(),
+            must_change_password: false,
+        },
+    }
+}
+
+fn session_json(
+    state: &WebState,
+    found: Option<(&AuthPrincipal, &Session)>,
+    who: &Who,
+) -> serde_json::Value {
     json!({
         "authenticated": found.is_some(),
         "edition": state.edition,
         "subject_id": found.map(|(p, _)| p.subject_id.as_uuid()),
         "org_id": found.map(|(p, _)| p.org_id.as_uuid()),
-        "display_name": found.map(|_| "Owner"),
+        "display_name": found.map(|_| who.name.as_str()),
+        "password_change_required": found.is_some() && who.must_change_password,
+        "password_sign_in": state.password.is_some(),
         "roles": if found.is_some() { vec!["owner"] } else { vec![] },
         "device_id": found.map(|_| "local"),
         "device_bound": false,
@@ -73,6 +110,14 @@ struct LoginReq {
     token: String,
 }
 
+fn start_session_response(cookie: &str, body: serde_json::Value) -> Response {
+    let set = format!(
+        "{COOKIE}={cookie}; Path=/; HttpOnly; SameSite=Strict; Max-Age={}",
+        SESSION_HOURS * 3600
+    );
+    ([(header::SET_COOKIE, set)], Json(body)).into_response()
+}
+
 async fn login(State(state): State<WebState>, Json(req): Json<LoginReq>) -> Response {
     let Some(principal) = state.auth.verify_bearer(req.token.trim()) else {
         return StatusCode::UNAUTHORIZED.into_response();
@@ -82,18 +127,166 @@ async fn login(State(state): State<WebState>, Json(req): Json<LoginReq>) -> Resp
         token: req.token.trim().to_string(),
         csrf: random_hex(),
         expires: Utc::now() + Duration::hours(SESSION_HOURS),
+        via_password: false,
     };
-    let body = session_json(&state, Some((&principal, &session)));
+    let body = session_json(
+        &state,
+        Some((&principal, &session)),
+        &who(&state, Some(&session)).await,
+    );
     state
         .sessions
         .lock()
         .await
         .insert(Sha256::digest(cookie.as_bytes()).into(), session);
-    let set = format!(
-        "{COOKIE}={cookie}; Path=/; HttpOnly; SameSite=Strict; Max-Age={}",
-        SESSION_HOURS * 3600
+    start_session_response(&cookie, body)
+}
+
+fn error_body(status: StatusCode, message: &str) -> Response {
+    (status, Json(json!({ "error": message }))).into_response()
+}
+
+#[derive(Deserialize)]
+struct PasswordLoginReq {
+    username: String,
+    password: String,
+}
+
+/// Sign in with the owner's name and password. The default password is only accepted from the
+/// computer the server runs on.
+async fn password_login(State(state): State<WebState>, req: Request) -> Response {
+    let Some(pw) = state.password.clone() else {
+        return StatusCode::NOT_FOUND.into_response();
+    };
+    let from_this_computer = req
+        .extensions()
+        .get::<ConnectInfo<SocketAddr>>()
+        .is_some_and(|c| c.0.ip().is_loopback());
+    let Ok(bytes) = axum::body::to_bytes(req.into_body(), 8 * 1024).await else {
+        return StatusCode::BAD_REQUEST.into_response();
+    };
+    let Ok(body) = serde_json::from_slice::<PasswordLoginReq>(&bytes) else {
+        return StatusCode::BAD_REQUEST.into_response();
+    };
+    match pw
+        .store
+        .verify(&body.username, &body.password, from_this_computer)
+        .await
+    {
+        Ok(()) => {}
+        Err(CredentialError::Locked) => {
+            return error_body(
+                StatusCode::TOO_MANY_REQUESTS,
+                "Too many attempts. Wait a minute and try again.",
+            );
+        }
+        Err(CredentialError::DefaultFromElsewhere) => {
+            return error_body(
+                StatusCode::FORBIDDEN,
+                "The starting password only works on the computer OrcinusBot runs on. \
+                 Sign in there to choose a new one.",
+            );
+        }
+        Err(_) => return error_body(StatusCode::UNAUTHORIZED, "Wrong username or password."),
+    }
+    let Some(principal) = state.auth.verify_bearer(&pw.bearer) else {
+        return StatusCode::INTERNAL_SERVER_ERROR.into_response();
+    };
+    let cookie = random_hex();
+    let session = Session {
+        token: pw.bearer.clone(),
+        csrf: random_hex(),
+        expires: Utc::now() + Duration::hours(SESSION_HOURS),
+        via_password: true,
+    };
+    let body = session_json(
+        &state,
+        Some((&principal, &session)),
+        &who(&state, Some(&session)).await,
     );
-    ([(header::SET_COOKIE, set)], Json(body)).into_response()
+    state
+        .sessions
+        .lock()
+        .await
+        .insert(Sha256::digest(cookie.as_bytes()).into(), session);
+    start_session_response(&cookie, body)
+}
+
+#[derive(Deserialize)]
+struct PasswordChangeReq {
+    current_password: String,
+    new_password: String,
+    #[serde(default)]
+    new_username: Option<String>,
+}
+
+/// Chooses a new password. Allowed while the default is still in place, which is when it is
+/// required, and any time after.
+async fn password_change(
+    State(state): State<WebState>,
+    headers: HeaderMap,
+    Json(req): Json<PasswordChangeReq>,
+) -> Response {
+    let Some(pw) = state.password.clone() else {
+        return StatusCode::NOT_FOUND.into_response();
+    };
+    let Some(key) = session_key(&headers) else {
+        return StatusCode::UNAUTHORIZED.into_response();
+    };
+    {
+        let sessions = state.sessions.lock().await;
+        let allowed = sessions.get(&key).is_some_and(|s| {
+            s.via_password
+                && s.expires > Utc::now()
+                && headers.get("x-csrf-token").and_then(|v| v.to_str().ok())
+                    == Some(s.csrf.as_str())
+        });
+        if !allowed {
+            return StatusCode::FORBIDDEN.into_response();
+        }
+    }
+    match pw
+        .store
+        .change(
+            &req.current_password,
+            req.new_username.as_deref(),
+            &req.new_password,
+        )
+        .await
+    {
+        Ok(()) => {}
+        Err(CredentialError::Weak(why)) => {
+            return error_body(StatusCode::UNPROCESSABLE_ENTITY, why);
+        }
+        Err(CredentialError::Locked) => {
+            return error_body(StatusCode::TOO_MANY_REQUESTS, "Try again in a minute.");
+        }
+        Err(CredentialError::Invalid | CredentialError::DefaultFromElsewhere) => {
+            return error_body(
+                StatusCode::BAD_REQUEST,
+                "The current password is not right.",
+            );
+        }
+        Err(CredentialError::Storage) => {
+            return error_body(
+                StatusCode::INTERNAL_SERVER_ERROR,
+                "Could not save the new password.",
+            );
+        }
+    }
+    // Every other browser that signed in with the old password is signed out.
+    let mut sessions = state.sessions.lock().await;
+    sessions.retain(|k, s| !s.via_password || *k == key);
+    let found = sessions
+        .get(&key)
+        .and_then(|s| state.auth.verify_bearer(&s.token).map(|p| (p, s)));
+    let who = who(&state, found.as_ref().map(|(_, s)| *s)).await;
+    Json(session_json(
+        &state,
+        found.as_ref().map(|(p, s)| (p, *s)),
+        &who,
+    ))
+    .into_response()
 }
 
 async fn current_session(State(state): State<WebState>, headers: HeaderMap) -> Response {
@@ -102,7 +295,13 @@ async fn current_session(State(state): State<WebState>, headers: HeaderMap) -> R
         .and_then(|key| sessions.get(&key))
         .filter(|s| s.expires > Utc::now())
         .and_then(|s| state.auth.verify_bearer(&s.token).map(|p| (p, s)));
-    Json(session_json(&state, found.as_ref().map(|(p, s)| (p, *s)))).into_response()
+    let who = who(&state, found.as_ref().map(|(_, s)| *s)).await;
+    Json(session_json(
+        &state,
+        found.as_ref().map(|(p, s)| (p, *s)),
+        &who,
+    ))
+    .into_response()
 }
 
 async fn logout(State(state): State<WebState>, headers: HeaderMap) -> Response {
@@ -133,6 +332,16 @@ async fn cookie_auth(State(state): State<WebState>, mut req: Request, next: Next
     {
         let sessions = state.sessions.lock().await;
         if let Some(session) = sessions.get(&key).filter(|s| s.expires > Utc::now()) {
+            // Until the starting password is replaced, nothing but the change itself works.
+            if session.via_password
+                && let Some(pw) = &state.password
+                && pw.store.must_change().await
+            {
+                return error_body(
+                    StatusCode::FORBIDDEN,
+                    "Choose a new password before continuing.",
+                );
+            }
             let safe = matches!(*req.method(), Method::GET | Method::HEAD | Method::OPTIONS);
             let csrf = req
                 .headers()
@@ -201,11 +410,13 @@ pub fn with_web(
     auth: Arc<dyn AuthVerifier>,
     edition: Edition,
     web_dir: Option<PathBuf>,
+    password: Option<PasswordSignIn>,
 ) -> Router {
     let state = WebState {
         auth,
         edition,
         sessions: Arc::new(Mutex::new(HashMap::new())),
+        password: password.map(Arc::new),
     };
     let mut app = api;
     // Hosted sign-in needs organisation SSO, which does not exist yet: bearer tokens only.
@@ -213,6 +424,8 @@ pub fn with_web(
         let session_routes = Router::new()
             .route("/auth/session", get(current_session))
             .route("/auth/local/login", post(login))
+            .route("/auth/password/login", post(password_login))
+            .route("/auth/password/change", post(password_change))
             .route("/auth/logout", post(logout))
             .with_state(state.clone());
         app = app

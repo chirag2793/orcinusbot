@@ -1387,6 +1387,35 @@ pub struct UpdateStateRecord {
 }
 
 /// A piece of work a bot runs outside the conversation that asked for it (004 US11).
+/// A page a bot keeps up to date. Title and content are sealed like message content.
+#[derive(Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub struct PageRecord {
+    pub id: Uuid,
+    pub org_id: OrgId,
+    pub bot_id: Uuid,
+    pub slug: String,
+    pub title_enc: Vec<u8>,
+    pub content_enc: Vec<u8>,
+    /// Written by a run that had read untrusted content.
+    pub tainted: bool,
+    /// Starts at 1 and grows with every update.
+    pub version: u32,
+    pub created_at: DateTime<Utc>,
+    pub updated_at: DateTime<Utc>,
+}
+
+impl fmt::Debug for PageRecord {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        f.debug_struct("PageRecord")
+            .field("id", &self.id)
+            .field("slug", &self.slug)
+            .field("title_enc", &"[REDACTED]")
+            .field("content_enc", &"[REDACTED]")
+            .field("version", &self.version)
+            .finish_non_exhaustive()
+    }
+}
+
 /// The task has its own session; `title_enc` is sealed like message content.
 #[derive(Clone, PartialEq, Eq, Serialize, Deserialize)]
 pub struct BackgroundTaskRecord {
@@ -1410,4 +1439,160 @@ impl fmt::Debug for BackgroundTaskRecord {
             .field("reported_at", &self.reported_at)
             .finish_non_exhaustive()
     }
+}
+
+// --- 013-bot-computer records ---
+
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub struct BrowserProfileRecord {
+    pub bot_id: Uuid,
+    pub org_id: OrgId,
+    pub object_ref: String,
+    pub key_id: Uuid,
+    pub size_bytes: i64,
+    pub updated_at: DateTime<Utc>,
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, Serialize, Deserialize)]
+#[serde(rename_all = "snake_case")]
+pub enum HelpRequestReason {
+    SignIn,
+    OneTimeCode,
+    Captcha,
+    Other,
+}
+
+impl HelpRequestReason {
+    #[must_use]
+    pub const fn as_db_str(self) -> &'static str {
+        match self {
+            Self::SignIn => "sign_in",
+            Self::OneTimeCode => "one_time_code",
+            Self::Captcha => "captcha",
+            Self::Other => "other",
+        }
+    }
+
+    pub fn from_db_str(raw: &str) -> Option<Self> {
+        match raw {
+            "sign_in" => Some(Self::SignIn),
+            "one_time_code" => Some(Self::OneTimeCode),
+            "captcha" => Some(Self::Captcha),
+            "other" => Some(Self::Other),
+            _ => None,
+        }
+    }
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, Serialize, Deserialize)]
+#[serde(rename_all = "snake_case")]
+pub enum HelpRequestState {
+    Waiting,
+    Done,
+    Declined,
+    Expired,
+}
+
+impl HelpRequestState {
+    #[must_use]
+    pub const fn as_db_str(self) -> &'static str {
+        match self {
+            Self::Waiting => "waiting",
+            Self::Done => "done",
+            Self::Declined => "declined",
+            Self::Expired => "expired",
+        }
+    }
+
+    pub fn from_db_str(raw: &str) -> Option<Self> {
+        match raw {
+            "waiting" => Some(Self::Waiting),
+            "done" => Some(Self::Done),
+            "declined" => Some(Self::Declined),
+            "expired" => Some(Self::Expired),
+            _ => None,
+        }
+    }
+}
+
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub struct HelpRequestRecord {
+    pub id: Uuid,
+    pub org_id: OrgId,
+    pub run_id: Uuid,
+    pub reason: HelpRequestReason,
+    pub state: HelpRequestState,
+    pub created_at: DateTime<Utc>,
+    pub expires_at: DateTime<Utc>,
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, Serialize, Deserialize)]
+#[serde(rename_all = "snake_case")]
+pub enum BotFileDirection {
+    FromUser,
+    FromBot,
+}
+
+impl BotFileDirection {
+    #[must_use]
+    pub const fn as_db_str(self) -> &'static str {
+        match self {
+            Self::FromUser => "from_user",
+            Self::FromBot => "from_bot",
+        }
+    }
+
+    pub fn from_db_str(raw: &str) -> Option<Self> {
+        match raw {
+            "from_user" => Some(Self::FromUser),
+            "from_bot" => Some(Self::FromBot),
+            _ => None,
+        }
+    }
+}
+
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub struct BotFileRecord {
+    pub id: Uuid,
+    pub org_id: OrgId,
+    pub bot_id: Uuid,
+    pub run_id: Option<Uuid>,
+    pub name: String,
+    pub size_bytes: i64,
+    pub digest: [u8; 32],
+    pub direction: BotFileDirection,
+    pub created_at: DateTime<Utc>,
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, Serialize, Deserialize)]
+#[serde(rename_all = "snake_case")]
+pub enum EgressRuleEffect {
+    Allow,
+    Block,
+}
+
+impl EgressRuleEffect {
+    #[must_use]
+    pub const fn as_db_str(self) -> &'static str {
+        match self {
+            Self::Allow => "allow",
+            Self::Block => "block",
+        }
+    }
+
+    pub fn from_db_str(raw: &str) -> Option<Self> {
+        match raw {
+            "allow" => Some(Self::Allow),
+            "block" => Some(Self::Block),
+            _ => None,
+        }
+    }
+}
+
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub struct BotEgressRuleRecord {
+    pub bot_id: Uuid,
+    pub org_id: OrgId,
+    pub suffix: String,
+    pub effect: EgressRuleEffect,
 }

@@ -1,4 +1,5 @@
 mod attestation;
+mod bot_computer_013_gates;
 mod connector_gates;
 mod desktop_007_gates;
 mod gates;

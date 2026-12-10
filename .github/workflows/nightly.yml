@@ -402,9 +402,78 @@ jobs:
           echo "Deferred Track 5 (Owner: @chirag2793, stage: before GA): installer accessibility audit."
           echo "Deferred Track 6 (Owner: @chirag2793, stage: before each stable release): antivirus false-positive checks."
 
+  fuzz-013:
+    name: 013 Bot Computer Browser & Proxy Extended Fuzz (1h budget) [@chirag2793]
+    runs-on: ubuntu-24.04
+    steps:
+      - uses: actions/checkout@v4
+      - uses: dtolnay/rust-toolchain@nightly
+      - name: Run 013 fuzz targets (1h budget across 4 targets)
+        run: |
+          cargo install --locked cargo-fuzz || true
+          if command -v cargo-fuzz >/dev/null 2>&1; then
+            for t in cdp_ax_tree proxy_request_line download_filename host_guest_frame; do
+              cargo +nightly fuzz run --fuzz-dir crates/orcinus-sandbox/fuzz --target x86_64-unknown-linux-gnu "$t" -- -max_total_time=900
+            done
+          fi
+      - name: Switch to pinned stable for smoke mutations
+        uses: dtolnay/rust-toolchain@master
+        with:
+          toolchain: "1.100.1"
+      - name: Run fuzz_013 deterministic mutations
+        run: cargo test --locked -p orcinus-tests --test security fuzz_013 -- --nocapture
+
+  nightly-013-computer:
+    name: 013 Egress Escape, Browser CDP, Failure Injection, Soak & Leak Canaries [@chirag2793]
+    runs-on: ubuntu-24.04
+    steps:
+      - uses: actions/checkout@v4
+      - uses: dtolnay/rust-toolchain@master
+        with:
+          toolchain: "1.100.1"
+      - name: Run 013 full suites and leak canaries
+        run: |
+          cargo test --locked -p orcinus-tests --test contract migrations_013 -- --nocapture
+          cargo test --locked -p orcinus-tests --test props bot_computer_013 -- --nocapture
+          cargo test --locked -p orcinus-tests --test integration bot_computer_013 -- --nocapture
+          cargo test --locked -p orcinus-tests --test security -- egress_escape_013 browser_cdp_013 failure_injection_013 leak_canaries_013 --nocapture
+
+  live-browser-013:
+    name: 013 Real Chromium in the hardened container, live [@chirag2793]
+    runs-on: ubuntu-24.04
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@v4
+      - uses: dtolnay/rust-toolchain@master
+        with:
+          toolchain: "1.100.1"
+          targets: x86_64-unknown-linux-musl
+      - name: Allow unprivileged user namespaces (Chromium's own sandbox needs them)
+        run: sudo sysctl -w kernel.apparmor_restrict_unprivileged_userns=0
+      - name: Install musl tools
+        run: sudo apt-get update && sudo apt-get install -y musl-tools
+      - name: Build the guest image (Alpine + Chromium + sandboxd)
+        run: ./scripts/build-guest-image.sh
+      - name: Run the live browser tests (real HTTPS through the egress tunnel)
+        env:
+          ORCINUS_GUEST_IMAGE: orcinusbot/guest:013
+        run: cargo test --locked -p orcinus-tests --test integration browser_live_013 -- --ignored --nocapture --test-threads=1
+
+  deferred-013-tracks:
+    name: 013 Deferred Tracks (8h Browser Soak, Real-Site Compatibility & 3-Nightly Gate) [@chirag2793]
+    if: github.event.schedule == '0 2 * * 1' || github.event_name == 'workflow_dispatch'
+    runs-on: ubuntu-24.04
+    steps:
+      - uses: actions/checkout@v4
+      - name: Real-site compatibility & 8h 4-computer soak stubs (T026, T032)
+        run: |
+          echo "Deferred Track 1 (NOT BUILT, Owner: @chirag2793, stage: nightly-013): 8-hour browsing soak with 4 isolated bot computers and crash/restart loop. This job only prints; it runs no soak."
+          echo "Deferred Track 2 (Owner: @chirag2793, stage: post-S2 study): Real-site compatibility study across top web workflows."
+          echo "Deferred Track 3 (Owner: @chirag2793, stage: release readiness): 3 consecutive green nightly runs covering fuzz-013 & nightly-013-computer."
+
   notify-on-failure:
     name: Notify Owner on Nightly Failure (@chirag2793)
-    needs: [coverage-and-mutation, nightly-fuzz, soak-and-chaos-002, fuzz-002, fuzz-003, erasure-and-soak-003, fuzz-005, nightly-005-connectors, fuzz-006, nightly-006-routines, fuzz-007, nightly-007-desktop, nightly-stress-and-tsan, web-nightly-soak-and-a11y]
+    needs: [coverage-and-mutation, nightly-fuzz, soak-and-chaos-002, fuzz-002, fuzz-003, erasure-and-soak-003, fuzz-005, nightly-005-connectors, fuzz-006, nightly-006-routines, fuzz-007, nightly-007-desktop, fuzz-013, nightly-013-computer, live-browser-013, nightly-stress-and-tsan, web-nightly-soak-and-a11y]
     if: failure()
     runs-on: ubuntu-24.04
     steps:

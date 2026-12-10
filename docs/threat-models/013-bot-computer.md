@@ -1,0 +1,66 @@
+# Threat Model: 013 Bot Computer (`013-bot-computer`)
+
+**Scope**: Headless browser inside the non-root guest container (`orcinus-guest`), loopback-to-host-channel egress proxy tunnel (`EgressProxy`), DevTools accessibility bridge (`cdp.rs`), live screen & control-lease gateway (`stream.rs`), durable human help requests (`help_requests`), per-bot encrypted browser profiles (`browser_profiles`), file ingress/egress (`bot_files`), and origin-bound Vault fills.
+
+**Owner**: `@chirag2793` | **Next Review**: `2027-03-01`
+
+---
+
+## 1. Trust Boundaries
+
+1. **Untrusted Web Origin ↔ Guest Chromium Renderer / Network Namespace**:
+   - Container runs with `--network=none`, `--user 65534:65534`, `--cap-drop=ALL`, `--security-opt no-new-privileges:true`, read-only rootfs (writable `/workspace` and `/tmp` only), and a narrow seccomp profile permitting Chromium's internal `userns` sandbox without granting capabilities or host access.
+   - All web HTML/JS, screenshots, downloads, and accessibility trees are untrusted (`tainted = true`).
+2. **Guest Loopback Proxy Bridge ↔ Host Channel UDS ↔ Host Egress Proxy**:
+   - Guest loopback HTTP/CONNECT listener tunnels exclusively over the HMAC-authenticated `0o600` Unix domain socket (`HostChannelSession`) to the host's `EgressProxy`.
+   - `EgressProxy` resolves DNS independently (`HickoryDnsResolver`), rejects private/loopback/link-local/CGNAT/ULA/`169.254.169.254` metadata/host-interface IPs on every lookup AND again after TCP `connect()` (`peer_addr()` check against DNS rebinding), re-validates HTTP redirect `Location` targets, and enforces per-bot `allow`/`block` suffixes (`bot_egress_rules`).
+3. **Host Agent Loop ↔ Browser Tools ↔ Control-Plane Vault & Approvals (`003`)**:
+   - Write/submit/post/spend/delete/credential/unclassified clicks require explicit human approval via `003` whenever tainted (`II. Untrusted Content Is Data`).
+   - Browser stops issuing agent actions (`0` actions) whenever a `ControlLease` is active on the bot's sandbox.
+   - Secret fills (`FillSecret`) verify active page origin against the secret's `origin_pattern` inside both host and guest and zeroize buffers immediately; values never appear in snapshots, traces, logs, or LLM context (`I. The Model Never Holds Secrets`).
+4. **Web Client ↔ Authenticated Stream WS (`stream.rs`)**:
+   - View mode requires valid auth token + allowed `Origin`.
+   - Input frames (`Pointer`, `Key`, `Scroll`, `TerminalInput`) are rejected fail-closed (`StreamError::ControlLeaseRequired`) unless `LeaseAuthorizer` verifies the caller currently holds an unexpired `ControlLease`.
+   - Frames are transient (streamed and dropped, never stored in the database; any explicit screenshot artifact has TTL `<= 7 days`).
+
+---
+
+## 2. STRIDE Matrix
+
+| Threat | Target | Control / Mitigation | Verification |
+| --- | --- | --- | --- |
+| **Spoofing** | Stale/injected `ElementRef`, fake Origin on secret fill | Validate `(page_id, frame_id, snapshot_version)` monotonic match & `origin_matches` before click/type/fill; fail closed | `tests/security/browser_cdp_013.rs` |
+| **Tampering** | DNS rebinding / 302 redirect to `169.254.169.254` or `127.0.0.1` | Re-validate resolved IP + `peer_addr()` + HTTP redirect `Location` + suffix rules inside `EgressProxy`; guest has no NIC | `tests/security/egress_escape_013.rs` |
+| **Repudiation** | Human take-control, hand-back, help requests, secret fills, file transfers | Append-only hash-chained `audit` events carrying `ActorId`, action class, zero PII/content/typed keys | `tests/integration/bot_computer_013.rs` |
+| **Information Disclosure** | Prompt-injected web page exfiltrating filled password, cookies, or user files; raw keys leaked in logs/frames | Tainted write approval gate; Vault fills zeroized and absent from snapshots/traces; per-bot DEK-encrypted profiles; typed take-control input never logged | `tests/security/leak_canaries_013.rs` |
+| **Denial of Service** | Endless pages, tab/process fork-bombs, slow WS screen readers, oversized uploads/downloads | Container `pids_limit`/`memory`/`cpu` quotas, `max_tabs`, proxy `max_concurrent_conns`, frame drop/bounded backpressure, file byte cap, layered idle hibernate | `tests/security/failure_injection_013.rs`, `sandbox.rs` |
+| **Elevation of Privilege** | Container breakout via seccomp/userns or browser RCE reaching host/other bots | Non-root `65534:65534`, `cap-drop ALL`, `no-new-privileges`, narrow seccomp profile keeping Chromium `--sandbox` enabled, per-bot isolated workspace/profile | `tests/supplychain/bot_computer_013_gates.rs`, `infra/docker/guest/` |
+
+---
+
+## 3. Residual Risks
+
+| ID | Risk Description | Owner | Review Date |
+| --- | --- | --- | --- |
+| RR-013-01 | Decrypted Chromium profile state is readable in plaintext inside the running guest container until stopped (mitigated at rest by per-bot DEK sealing and workspace isolation; TEEs planned later). | `@chirag2793` | `2027-03-01` |
+| RR-013-02 | A website receives the plaintext secret when `FillSecret` injects a credential into an approved origin's DOM field (inherent browser capability; gated by origin pin + human approval). | `@chirag2793` | `2027-03-01` |
+| RR-013-03 | Chromium inside a Linux container shares the host kernel until 008 Firecracker/Kata microVMs are enabled for untrusted public tenants (Constitution III). | `@chirag2793` | `2027-03-01` |
+| RR-013-04 | Ubuntu 24.04+ hosts with `kernel.apparmor_restrict_unprivileged_userns=1` require AppArmor profile allowance or Firecracker/Kata microVM for Chromium's unprivileged `userns` without relaxing container hardening. | `@chirag2793` | `2027-03-01` |
+
+## Findings from live verification (2026-12-09)
+
+Running a real Chromium in the container (`tests/integration/browser_live_013.rs`) surfaced threats the simulated browser could not show. Each is mitigated and tested.
+
+| Threat | Finding | Mitigation |
+| --- | --- | --- |
+| Information disclosure (SC-005) | Chromium exposes a text field's current value as `StaticText` children in the accessibility tree, so a filled secret, or what a person typed while holding control, came back to the model in the next snapshot. | The snapshot reduction drops every node beneath `textbox`, `searchbox`, `combobox`, `spinbutton` and `slider` (`reduce_ax_nodes`, unit-tested; checked live). |
+| Elevation / lateral | With default proxy settings Chromium bypasses the proxy for loopback, so page content could reach the browser's own DevTools port. | `--proxy-bypass-list=<-loopback>` sends loopback through the egress proxy, which refuses it; DevTools binds 127.0.0.1 only and no `--remote-allow-origins` is set. Verified live. |
+| Information disclosure | A crash dump holds page memory, and Crashpad wrote its database into the persistent workspace (and so into the sealed profile). | `--crash-dumps-dir` points at the container's size-capped tmpfs; verified live that nothing lands in the workspace. |
+| Tampering (egress) | An unreachable address (e.g. IPv6 on an IPv4-only host) failed a whole destination and left no audit record; a name with one denied address among public ones could have been connected by the public one. | Every resolved address must pass validation; addresses are tried IPv4-first within a timeout; a connect failure is logged as `Failed`, distinct from a policy `Denied`. |
+| Elevation (egress policy) | The `bot_egress_rules` table and API existed, but nothing applied the rules, so every bot could reach every public host. | Rules load at `SandboxManager::prepare`; a computer is refused if no policy is loaded (fail closed); rule changes apply live. |
+| Denial of service | A hostile page can return a huge accessibility tree or oversized names. | Names are capped at 200 characters, trees at 2,500 nodes, and the reduced payload is asserted to fit the host's limit. |
+| Information disclosure | Page-controlled navigation to `file:`, `view-source:` or `javascript:` URLs could expose guest files (including the channel start token in `/proc`). | Only `http`/`https` are opened. Verified live. |
+| Tampering (profile) | A restored profile archive could carry `../` paths. | Paths are validated before anything is written; a bad archive changes nothing (tested). |
+
+**Residual risks.** User namespaces are allowed inside the guest (documented in `seccomp_chromium.rs`); Chromium's network service runs outside its sandbox on Linux; HTTPS is tunnelled, so policy is by host name and content is not inspected; the guest image is not digest-pinned.
+

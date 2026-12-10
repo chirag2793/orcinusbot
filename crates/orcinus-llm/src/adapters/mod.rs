@@ -1,6 +1,7 @@
 pub mod anthropic;
 pub mod deepseek;
 pub mod gemini;
+pub mod models;
 pub mod openai;
 pub mod openai_compat;
 

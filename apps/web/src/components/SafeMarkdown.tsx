@@ -1,7 +1,7 @@
 import * as React from "react";
 import DOMPurify from "dompurify";
 import { marked } from "marked";
-import "../tokens/tokens.css";
+import "../tokens/index.css";
 
 const ALLOWED_TAGS: string[] = [
   "p",

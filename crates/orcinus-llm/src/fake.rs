@@ -34,6 +34,7 @@ pub struct FakeProvider {
     capabilities: ProviderCapabilities,
     script: Mutex<VecDeque<FakeResponse>>,
     calls: Mutex<Vec<CompletionRequest>>,
+    models: Vec<crate::adapters::models::ModelInfo>,
 }
 
 impl FakeProvider {
@@ -50,7 +51,21 @@ impl FakeProvider {
             },
             script: Mutex::new(VecDeque::new()),
             calls: Mutex::new(Vec::new()),
+            models: Vec::new(),
         }
+    }
+
+    /// The models this provider reports when asked, as a real one would.
+    #[must_use]
+    pub fn with_models(mut self, ids: &[&str]) -> Self {
+        self.models = ids
+            .iter()
+            .map(|id| crate::adapters::models::ModelInfo {
+                id: (*id).to_string(),
+                name: None,
+            })
+            .collect();
+        self
     }
 
     #[must_use]
@@ -165,6 +180,12 @@ impl LlmProvider for FakeProvider {
 
     fn limits_of(&self, _headers: &http::HeaderMap) -> Vec<LabelledFigure> {
         Vec::new()
+    }
+
+    async fn list_models(
+        &self,
+    ) -> Result<Vec<crate::adapters::models::ModelInfo>, crate::error::LlmError> {
+        Ok(self.models.clone())
     }
 }
 

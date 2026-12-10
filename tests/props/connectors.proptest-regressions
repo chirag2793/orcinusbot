@@ -1,0 +1,7 @@
+# Seeds for failure cases proptest has generated in the past. It is
+# automatically read and these particular cases re-run before any
+# novel cases are generated.
+#
+# It is recommended to check this file in to source control so that
+# everyone who runs the test benefits from these saved cases.
+cc fe504dd86cd8ba6270a2e2eefbd4e76d9ca4a502ff9bf59b0155653b11d77fc2 # shrinks to manifest = ConnectorManifest { connector: ConnectorMetadata { id: "a-0", name: "Connector a-0", publisher: "   ", version: "0.0.0", category: "wave1", visibility: Public }, transport: ManifestTransport { kind: RemoteMcp, endpoint: Some("https://aaa.example.org/mcp"), command: None, args: [] }, auth: ManifestAuth { kind: Oauth2Pkce, scopes: ["read"], authorization_url: Some("https://aaa.example.org/auth"), token_url: Some("https://aaa.example.org/token"), resource_metadata_url: None, cimd_supported: false, byo_oauth_supported: true }, egress: ManifestEgress { domains: ["aaa.example.org"] }, permissions: ManifestPermissions { scopes: ["read"], data_access: "read_write", requires_user_approval_for_writes: true }, tool: [ManifestTool { name: "aaa_aaa", description: "Tool description", risk_class: "read", idempotent: false, read_only_hint: None, input_schema: None }] }

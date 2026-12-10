@@ -174,6 +174,7 @@ describe("SettingsView (T018)", () => {
       </OrcinusAppProvider>,
     );
 
+    await user.click(screen.getByRole("button", { name: /surfaces/i }));
     const localPcSwitch = screen.getByRole("switch", { name: /local pc/i });
     const chromeExtSwitch = screen.getByRole("switch", { name: /chrome extension/i });
     const cloudSttSwitch = screen.getByRole("switch", { name: /cloud speech-to-text/i });
@@ -222,6 +223,7 @@ describe("SettingsView (T018)", () => {
       </OrcinusAppProvider>,
     );
 
+    await user.click(screen.getByRole("button", { name: /surfaces/i }));
     const localPcSwitch = await screen.findByRole("switch", { name: /local pc/i });
     const chromeExtSwitch = screen.getByRole("switch", { name: /chrome extension/i });
     const cloudSttSwitch = screen.getByRole("switch", { name: /cloud speech-to-text/i });
@@ -246,5 +248,61 @@ describe("SettingsView (T018)", () => {
 
     const results = await axe.run(container);
     expect(results.violations).toEqual([]);
+  });
+
+  it("shows one section at a time and lists the bots and models", async () => {
+    const user = userEvent.setup();
+    const fetchMock = vi.fn<FetchLike>((input) => {
+      const url = getRequestUrl(input);
+      const json = (body: unknown): Promise<Response> =>
+        Promise.resolve(
+          new Response(JSON.stringify(body), {
+            status: 200,
+            headers: { "Content-Type": "application/json" },
+          }),
+        );
+      if (url.endsWith("/v1/bots")) {
+        return json([
+          {
+            id: "11111111-1111-4111-8111-111111111111",
+            org_id: "22222222-2222-4222-8222-222222222222",
+            name: "Linger",
+            state: "active",
+            config: { model: "model-a" },
+            created_at: "2026-12-09T10:00:00Z",
+          },
+        ]);
+      }
+      if (url.includes("/v1/models")) {
+        return json({
+          provider: "fake",
+          models: [{ id: "model-a" }, { id: "model-b" }],
+          default_model: "model-a",
+          detected: true,
+        });
+      }
+      return Promise.resolve(new Response(JSON.stringify({ error: "Not found" }), { status: 404 }));
+    });
+    const api = createApiClient({ fetchImpl: fetchMock });
+
+    render(
+      <OrcinusAppProvider
+        apiClient={api}
+        wsClient={createStubWsClient()}
+        initialSession={AUTHENTICATED_SESSION}
+        initialPolicyLock={UNLOCKED_POLICY}
+      >
+        <SettingsView />
+      </OrcinusAppProvider>,
+    );
+
+    expect(screen.queryByRole("switch", { name: /local pc/i })).not.toBeInTheDocument();
+    await user.click(screen.getByRole("button", { name: /computers/i }));
+    expect((await screen.findAllByText("Linger")).length).toBeGreaterThan(0);
+    expect(screen.getByText("Ready")).toBeInTheDocument();
+
+    await user.click(screen.getByRole("button", { name: /^models/i }));
+    expect(await screen.findByText("model-b")).toBeInTheDocument();
+    expect(screen.getByText("Default")).toBeInTheDocument();
   });
 });

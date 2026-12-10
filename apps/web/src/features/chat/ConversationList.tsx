@@ -1,6 +1,7 @@
 import * as React from "react";
 import { Plus, SquarePen, Trash2 } from "lucide-react";
 import { FormattedMessage, useIntl } from "react-intl";
+import { useBusyBotIds } from "../../state/busyBots";
 import { BotAvatar } from "./BotAvatar";
 import { useWorkspace } from "./workspace";
 
@@ -18,6 +19,7 @@ export function ConversationList({ onOpen }: { readonly onOpen?: () => void }): 
     startNewChat,
     setDialog,
   } = useWorkspace();
+  const busyBotIds = useBusyBotIds();
   const [query, setQuery] = React.useState("");
   const untitled = intl.formatMessage({ id: "chat.untitled", defaultMessage: "Untitled chat" });
   const needle = query.trim().toLowerCase();
@@ -113,9 +115,26 @@ export function ConversationList({ onOpen }: { readonly onOpen?: () => void }): 
                     onOpen?.();
                   }}
                 >
-                  <BotAvatar name={bot.name} config={bot.config} size={36} />
+                  <BotAvatar
+                    name={bot.name}
+                    config={bot.config}
+                    size={36}
+                    mood={busyBotIds.has(bot.id) ? "working" : "idle"}
+                  />
                   <span className="side-chat__text">
-                    <span className="side-chat__bot">{bot.name}</span>
+                    <span className="side-chat__bot">
+                      {bot.name}
+                      {busyBotIds.has(bot.id) ? (
+                        <span
+                          className="busy-dot"
+                          role="img"
+                          aria-label={intl.formatMessage({
+                            id: "chat.botWorking",
+                            defaultMessage: "Working",
+                          })}
+                        />
+                      ) : null}
+                    </span>
                     <span className="side-chat__title">
                       {latest ? (
                         (latest.title ?? untitled)

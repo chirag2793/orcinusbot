@@ -1,6 +1,7 @@
+import { setInterfaceMode } from "../state/interfaceMode";
 import type * as React from "react";
 import { RouterProvider, createMemoryHistory } from "@tanstack/react-router";
-import { act, render, screen, waitFor } from "@testing-library/react";
+import { act, render, screen, waitFor, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { App } from "../App";
@@ -413,6 +414,8 @@ describe("AppShell and createAppRouter", () => {
   });
 
   it("renders role-restricted nav badges when role is viewer", async () => {
+    // The restricted pages are Advanced ones, which Simple mode leaves out of the nav.
+    setInterfaceMode("advanced");
     const { wsClient } = createControllableWsClient();
     const apiClient = createApiClient({ fetchImpl: createMockFetch() });
     const history = createMemoryHistory({ initialEntries: ["/bots"] });
@@ -431,6 +434,69 @@ describe("AppShell and createAppRouter", () => {
     await screen.findByRole("navigation", { name: "Primary" });
     const restrictedBadges = screen.getAllByLabelText("Role restricted");
     expect(restrictedBadges).toHaveLength(4);
+    setInterfaceMode("simple");
+  });
+
+  it("folds the side panel away and brings it back", async () => {
+    const user = userEvent.setup();
+    const { wsClient } = createControllableWsClient();
+    const apiClient = createApiClient({ fetchImpl: createMockFetch() });
+    const history = createMemoryHistory({ initialEntries: ["/bots"] });
+
+    const { container } = render(
+      <App
+        history={history}
+        apiClient={apiClient}
+        wsClient={wsClient}
+        initialSession={VIEWER_SESSION}
+        initialPolicyLock={DEFAULT_POLICY_LOCK}
+        loginEnabled
+      />,
+    );
+
+    await screen.findByRole("navigation", { name: "Primary" });
+    const shell = container.querySelector(".app-shell");
+    expect(shell?.getAttribute("data-nav")).toBe("open");
+    await user.click(screen.getByRole("button", { name: "Hide the side panel" }));
+    expect(shell?.getAttribute("data-nav")).toBe("collapsed");
+    await user.click(screen.getByRole("button", { name: "Show the side panel" }));
+    expect(shell?.getAttribute("data-nav")).toBe("open");
+  });
+
+  it("keeps Manage closed in the folded rail, as a menu that opens from the dots", async () => {
+    const user = userEvent.setup();
+    const { wsClient } = createControllableWsClient();
+    const apiClient = createApiClient({ fetchImpl: createMockFetch() });
+    const history = createMemoryHistory({ initialEntries: ["/settings"] });
+    setInterfaceMode("advanced");
+
+    const { container } = render(
+      <App
+        history={history}
+        apiClient={apiClient}
+        wsClient={wsClient}
+        initialSession={ADMIN_SESSION}
+        initialPolicyLock={DEFAULT_POLICY_LOCK}
+        loginEnabled
+      />,
+    );
+
+    await screen.findByRole("navigation", { name: "Primary" });
+    const manage = container.querySelector<HTMLDetailsElement>("details.app-nav__manage");
+    const dots = container.querySelector<HTMLElement>("details.app-nav__manage > summary");
+    if (manage === null || dots === null) {
+      throw new Error("the Manage group is missing");
+    }
+    // Open on a Manage page while the panel is wide.
+    expect(manage.open).toBe(true);
+    await user.click(screen.getByRole("button", { name: "Hide the side panel" }));
+    // Folded: closed until the dots are pressed, then closed again once a page is picked.
+    expect(manage.open).toBe(false);
+    await user.click(dots);
+    expect(manage.open).toBe(true);
+    await user.click(within(manage).getByRole("link", { name: /Usage/ }));
+    expect(manage.open).toBe(false);
+    setInterfaceMode("simple");
   });
 
   it("navigates across all application routes and handles unknown routes", async () => {
@@ -457,6 +523,7 @@ describe("AppShell and createAppRouter", () => {
       { path: "/connectors", testId: "nav-connectors" },
       { path: "/approvals", testId: "nav-approvals" },
       { path: "/routines", testId: "nav-routines" },
+      { path: "/pages", testId: "nav-pages" },
       { path: "/bots", testId: "nav-chat" },
       { path: "/chat", testId: "nav-chat" },
       { path: "/liveview", testId: "nav-liveview" },

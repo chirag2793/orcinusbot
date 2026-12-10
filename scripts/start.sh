@@ -1,0 +1,99 @@
+#!/usr/bin/env bash
+# Starts the local backend (server-local, :8081) and the web dev server (Vite, :5173).
+# Ctrl-C stops both.
+#
+# Settings come from the environment, or from an env file that is read if it exists:
+#   ${ORCINUS_ENV_FILE:-$HOME/.config/orcinus/env}
+# Keep secrets in that file (chmod 600) rather than in ~/.bashrc, which every process inherits.
+set -euo pipefail
+
+ROOT_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)"
+cd "$ROOT_DIR"
+
+ENV_FILE="${ORCINUS_ENV_FILE:-$HOME/.config/orcinus/env}"
+if [[ -f "$ENV_FILE" ]]; then
+  set -a
+  # shellcheck disable=SC1090
+  source "$ENV_FILE"
+  set +a
+  echo "==> Loaded settings from $ENV_FILE"
+fi
+
+missing=()
+[[ -n "${ORCINUS_LLM_PROVIDER:-}" ]] || missing+=(ORCINUS_LLM_PROVIDER)
+[[ -n "${ORCINUS_LLM_API_KEY:-}" ]] || missing+=(ORCINUS_LLM_API_KEY)
+if ((${#missing[@]})); then
+  echo "Missing: ${missing[*]}" >&2
+  echo "Set them in the environment or in $ENV_FILE (see docs/running-the-server.md)." >&2
+  exit 1
+fi
+
+if [[ "${ORCINUS_LLM_API_KEY}" == *...* ]]; then
+  echo "ORCINUS_LLM_API_KEY still looks like a placeholder (contains \"...\"). Put your real key in $ENV_FILE." >&2
+  exit 1
+fi
+
+# A fresh sign-in token each start unless you set one. You paste it into the sign-in page.
+if [[ -z "${ORCINUS_API_TOKEN:-}" ]]; then
+  ORCINUS_API_TOKEN="$(openssl rand -hex 32)"
+fi
+export ORCINUS_API_TOKEN
+export ORCINUS_ORG_RESIDENCY="${ORCINUS_ORG_RESIDENCY:-other}"
+export ORCINUS_SANDBOX="${ORCINUS_SANDBOX:-docker}"
+BIND_ADDR="${ORCINUS_BIND_ADDR:-127.0.0.1:8081}"
+export ORCINUS_BIND_ADDR="$BIND_ADDR"
+WEB_PORT="${WEB_PORT:-5173}"
+
+port_busy() { ss -ltn 2>/dev/null | awk '{print $4}' | grep -qE "[:.]$1\$"; }
+for port in "${BIND_ADDR##*:}" "$WEB_PORT"; do
+  if port_busy "$port"; then
+    echo "Port $port is already in use. Stop whatever is using it, or set ORCINUS_BIND_ADDR / WEB_PORT." >&2
+    exit 1
+  fi
+done
+# The web dev server runs on another origin than the API, so allow it for WebSockets.
+export ORCINUS_ALLOWED_ORIGINS="${ORCINUS_ALLOWED_ORIGINS:-http://$BIND_ADDR,http://localhost:$WEB_PORT,http://127.0.0.1:$WEB_PORT}"
+
+if [[ "$ORCINUS_SANDBOX" == "docker" && "${ORCINUS_SANDBOX_BROWSER:-1}" != "0" ]]; then
+  image="${ORCINUS_SANDBOX_IMAGE:-orcinusbot/guest:013}"
+  if ! docker image inspect "$image" >/dev/null 2>&1; then
+    echo "==> Guest image $image not found; building it (first run only)"
+    ORCINUS_GUEST_IMAGE="$image" ./scripts/build-guest-image.sh
+  fi
+fi
+
+echo "==> Building the backend"
+cargo build -p server-local
+
+if [[ ! -d apps/web/node_modules ]]; then
+  echo "==> Installing web dependencies"
+  (cd apps/web && npx --yes pnpm@10 install)
+fi
+
+pids=()
+cleanup() {
+  trap '' INT TERM
+  echo
+  echo "==> Stopping backend and frontend"
+  for pid in "${pids[@]}"; do
+    # Each service runs in its own process group (setsid), so this takes its children too.
+    kill -TERM -- "-$pid" 2>/dev/null || true
+  done
+  wait 2>/dev/null || true
+}
+trap cleanup INT TERM EXIT
+
+setsid ./target/debug/server-local &
+pids+=($!)
+(cd apps/web && VITE_LOGIN_ENABLED=1 ORCINUS_API_URL="http://$BIND_ADDR" exec setsid npx --yes pnpm@10 dev --port "$WEB_PORT" --strictPort) &
+pids+=($!)
+
+echo
+echo "  Backend : http://$BIND_ADDR"
+echo "  Frontend: http://localhost:$WEB_PORT"
+echo "  Sign-in token: $ORCINUS_API_TOKEN"
+echo "  Ctrl-C stops both."
+echo
+
+# If either service exits, stop the other too.
+wait -n

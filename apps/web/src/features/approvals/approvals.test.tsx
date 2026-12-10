@@ -169,7 +169,7 @@ describe("ApprovalsView (T013)", () => {
     expect(screen.getAllByText(/UTC/).length).toBeGreaterThanOrEqual(1);
 
     // Taint badge
-    const taintBadges = screen.getAllByText(/Tainted input/i);
+    const taintBadges = screen.getAllByText(/Untrusted content/i);
     expect(taintBadges.length).toBeGreaterThanOrEqual(1);
     expect(taintBadges[0]?.closest("[data-variant='taint']")).toBeInTheDocument();
 

@@ -52,6 +52,14 @@
     "stt_vad_and_wer": {
       "point_estimate_ns": 24673.73,
       "unit": "ns"
+    },
+    "computer_ax_snapshot_extract": {
+      "point_estimate_ns": 3329.94,
+      "unit": "ns"
+    },
+    "computer_egress_policy_check": {
+      "point_estimate_ns": 204.67,
+      "unit": "ns"
     }
   }
 }

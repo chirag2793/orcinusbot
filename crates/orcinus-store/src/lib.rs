@@ -17,22 +17,23 @@ use zeroize::Zeroizing;
 
 pub use error::StoreError;
 pub use models::{
-    AppSettingRecord, ApprovalRecord, AuditRow, BackgroundTaskRecord, BotRecord,
-    BotSkillAllowRecord, BotState, BudgetRecord, BudgetReservationRecord, ChainKeyRotationPolicy,
+    AppSettingRecord, ApprovalRecord, AuditRow, BackgroundTaskRecord, BotEgressRuleRecord,
+    BotFileDirection, BotFileRecord, BotRecord, BotSkillAllowRecord, BotState,
+    BrowserProfileRecord, BudgetRecord, BudgetReservationRecord, ChainKeyRotationPolicy,
     ChainReport, ChainStatus, ConnectorBreakerState, ConnectorGrantRecord, ConnectorInstallRecord,
     ConnectorInstallState, ConnectorListingRecord, ConnectorRateStateRecord, ConnectorReviewStatus,
     ConnectorToolRiskRecord, ConnectorTrust, ConnectorVisibility, ControlLeaseRecord,
-    DekEnvelopeRecord, ErasureRequestRecord, EventDeliveryRecord, EventDeliveryState,
-    EventSubscriptionRecord, GuestFormat, GuestImageRecord, GuestOs, ImportMode,
-    ImportSessionRecord, ImportSource, MediaArtifactRecord, MemoryRecord, MemoryStatus,
-    MessageRecord, MessageRole, NewAudit, NewSecretRecord, OrganizationRecord,
-    PolicyLockStateRecord, PolicyRuleRecord, ProposalKind, ProposalRecord, ProposalState,
-    ProviderConnectionRecord, ProviderZdrPolicyRecord, ReceiptRecord, RetentionPolicyRecord,
-    RoutineAutonomy, RoutineCatchup, RoutineFireRecord, RoutineFireState, RoutineRecord, RunRecord,
-    RunState, RunStepRecord, SandboxRecord, SecretGrantRecord, SecretMetadataRecord, SessionRecord,
-    SkillRecord, SkillVersionRecord, SttModelRecord, SubjectKeyRecord, TeachRecordingRecord,
-    TokenMapRecord, TrustRootRecord, UpdateChannel, UpdateStateRecord, UsageRecord,
-    WebhookDeliveryRecord,
+    DekEnvelopeRecord, EgressRuleEffect, ErasureRequestRecord, EventDeliveryRecord,
+    EventDeliveryState, EventSubscriptionRecord, GuestFormat, GuestImageRecord, GuestOs,
+    HelpRequestReason, HelpRequestRecord, HelpRequestState, ImportMode, ImportSessionRecord,
+    ImportSource, MediaArtifactRecord, MemoryRecord, MemoryStatus, MessageRecord, MessageRole,
+    NewAudit, NewSecretRecord, OrganizationRecord, PageRecord, PolicyLockStateRecord,
+    PolicyRuleRecord, ProposalKind, ProposalRecord, ProposalState, ProviderConnectionRecord,
+    ProviderZdrPolicyRecord, ReceiptRecord, RetentionPolicyRecord, RoutineAutonomy, RoutineCatchup,
+    RoutineFireRecord, RoutineFireState, RoutineRecord, RunRecord, RunState, RunStepRecord,
+    SandboxRecord, SecretGrantRecord, SecretMetadataRecord, SessionRecord, SkillRecord,
+    SkillVersionRecord, SttModelRecord, SubjectKeyRecord, TeachRecordingRecord, TokenMapRecord,
+    TrustRootRecord, UpdateChannel, UpdateStateRecord, UsageRecord, WebhookDeliveryRecord,
 };
 
 pub const CORE_CRATE: &str = orcinus_core::CRATE_NAME;
@@ -87,6 +88,8 @@ pub trait OrgScope: Send + Sync {
     fn proposals(&self) -> &dyn ProposalRepo;
     fn desktop(&self) -> &dyn DesktopRepo;
     fn background_tasks(&self) -> &dyn BackgroundTaskRepo;
+    fn pages(&self) -> &dyn PageRepo;
+    fn computer(&self) -> &dyn ComputerRepo;
 }
 
 #[async_trait]
@@ -682,6 +685,19 @@ pub trait BackgroundTaskRepo: Send + Sync {
 }
 
 #[async_trait]
+pub trait PageRepo: Send + Sync {
+    /// Writes the page at (`bot_id`, `slug`): a new one at version 1, or new content for the one
+    /// there, one version higher. Returns what is stored.
+    async fn upsert(&self, rec: PageRecord) -> Result<PageRecord, StoreError>;
+    async fn get(&self, id: Uuid) -> Result<Option<PageRecord>, StoreError>;
+    async fn get_by_slug(&self, bot_id: Uuid, slug: &str)
+    -> Result<Option<PageRecord>, StoreError>;
+    /// Newest first. `bot_id` limits the list to one bot's pages.
+    async fn list(&self, bot_id: Option<Uuid>) -> Result<Vec<PageRecord>, StoreError>;
+    async fn delete(&self, id: Uuid) -> Result<bool, StoreError>;
+}
+
+#[async_trait]
 pub trait DesktopRepo: Send + Sync {
     async fn upsert_guest_image(&self, rec: GuestImageRecord) -> Result<(), StoreError>;
     async fn get_guest_image(
@@ -703,4 +719,37 @@ pub trait DesktopRepo: Send + Sync {
     async fn list_import_sessions(&self) -> Result<Vec<ImportSessionRecord>, StoreError>;
     async fn upsert_update_state(&self, rec: UpdateStateRecord) -> Result<(), StoreError>;
     async fn get_update_state(&self) -> Result<Option<UpdateStateRecord>, StoreError>;
+}
+
+#[async_trait]
+pub trait ComputerRepo: Send + Sync {
+    async fn upsert_browser_profile(&self, rec: BrowserProfileRecord) -> Result<(), StoreError>;
+    async fn get_browser_profile(
+        &self,
+        bot_id: Uuid,
+    ) -> Result<Option<BrowserProfileRecord>, StoreError>;
+    async fn delete_browser_profile(&self, bot_id: Uuid) -> Result<bool, StoreError>;
+
+    async fn create_help_request(&self, rec: HelpRequestRecord) -> Result<(), StoreError>;
+    async fn get_help_request(&self, id: Uuid) -> Result<Option<HelpRequestRecord>, StoreError>;
+    async fn list_help_requests_for_run(
+        &self,
+        run_id: Uuid,
+    ) -> Result<Vec<HelpRequestRecord>, StoreError>;
+    async fn transition_help_request(
+        &self,
+        id: Uuid,
+        from: HelpRequestState,
+        to: HelpRequestState,
+    ) -> Result<bool, StoreError>;
+
+    async fn record_bot_file(&self, rec: BotFileRecord) -> Result<(), StoreError>;
+    async fn get_bot_file(&self, id: Uuid) -> Result<Option<BotFileRecord>, StoreError>;
+    async fn list_bot_files(&self, bot_id: Uuid) -> Result<Vec<BotFileRecord>, StoreError>;
+    async fn delete_bot_files_for_bot(&self, bot_id: Uuid) -> Result<u64, StoreError>;
+
+    async fn upsert_egress_rule(&self, rec: BotEgressRuleRecord) -> Result<(), StoreError>;
+    async fn list_egress_rules(&self, bot_id: Uuid)
+    -> Result<Vec<BotEgressRuleRecord>, StoreError>;
+    async fn delete_egress_rule(&self, bot_id: Uuid, suffix: &str) -> Result<bool, StoreError>;
 }

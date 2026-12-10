@@ -1429,6 +1429,664 @@
           }
         }
       }
+    },
+    "/v1/runs/{id}/help": {
+      "parameters": [
+        {
+          "$ref": "#/components/parameters/ResourceId"
+        }
+      ],
+      "get": {
+        "operationId": "getV1RunsIdHelp",
+        "summary": "GET /v1/runs/{id}/help",
+        "responses": {
+          "200": {
+            "description": "Success",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "additionalProperties": true
+                }
+              }
+            }
+          },
+          "default": {
+            "$ref": "#/components/responses/ApiError"
+          }
+        }
+      }
+    },
+    "/v1/runs/{id}/help/resolve": {
+      "parameters": [
+        {
+          "$ref": "#/components/parameters/ResourceId"
+        }
+      ],
+      "post": {
+        "operationId": "postV1RunsIdHelpResolve",
+        "summary": "POST /v1/runs/{id}/help/resolve",
+        "responses": {
+          "200": {
+            "description": "Success",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "additionalProperties": true
+                }
+              }
+            }
+          },
+          "default": {
+            "$ref": "#/components/responses/ApiError"
+          }
+        }
+      }
+    },
+    "/v1/bots/{id}/files": {
+      "parameters": [
+        {
+          "$ref": "#/components/parameters/ResourceId"
+        }
+      ],
+      "get": {
+        "operationId": "getV1BotsIdFiles",
+        "summary": "GET /v1/bots/{id}/files",
+        "responses": {
+          "200": {
+            "description": "Success",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "additionalProperties": true
+                }
+              }
+            }
+          },
+          "default": {
+            "$ref": "#/components/responses/ApiError"
+          }
+        }
+      }
+    },
+    "/v1/bots/{id}/files/{file_id}": {
+      "parameters": [
+        {
+          "$ref": "#/components/parameters/ResourceId"
+        },
+        {
+          "name": "file_id",
+          "in": "path",
+          "required": true,
+          "schema": {
+            "type": "string"
+          }
+        }
+      ],
+      "get": {
+        "operationId": "getV1BotsIdFilesFileId",
+        "summary": "GET /v1/bots/{id}/files/{file_id}",
+        "responses": {
+          "200": {
+            "description": "Success",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "additionalProperties": true
+                }
+              }
+            }
+          },
+          "default": {
+            "$ref": "#/components/responses/ApiError"
+          }
+        }
+      }
+    },
+    "/v1/bots/{id}/profile": {
+      "parameters": [
+        {
+          "$ref": "#/components/parameters/ResourceId"
+        }
+      ],
+      "delete": {
+        "operationId": "deleteV1BotsIdProfile",
+        "summary": "DELETE /v1/bots/{id}/profile",
+        "responses": {
+          "200": {
+            "description": "Success",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "additionalProperties": true
+                }
+              }
+            }
+          },
+          "default": {
+            "$ref": "#/components/responses/ApiError"
+          }
+        }
+      }
+    },
+    "/v1/bots/{id}/egress": {
+      "parameters": [
+        {
+          "$ref": "#/components/parameters/ResourceId"
+        }
+      ],
+      "get": {
+        "operationId": "getV1BotsIdEgress",
+        "summary": "GET /v1/bots/{id}/egress",
+        "responses": {
+          "200": {
+            "description": "Success",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "additionalProperties": true
+                }
+              }
+            }
+          },
+          "default": {
+            "$ref": "#/components/responses/ApiError"
+          }
+        }
+      }
+    },
+    "/v1/bots/{id}/local-browser": {
+      "parameters": [
+        {
+          "$ref": "#/components/parameters/ResourceId"
+        }
+      ],
+      "get": {
+        "operationId": "getV1BotsIdLocalBrowser",
+        "summary": "GET /v1/bots/{id}/local-browser",
+        "responses": {
+          "200": {
+            "description": "Success",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "additionalProperties": true
+                }
+              }
+            }
+          },
+          "default": {
+            "$ref": "#/components/responses/ApiError"
+          }
+        }
+      }
+    },
+    "/v1/bots/{id}/egress/{suffix}": {
+      "parameters": [
+        {
+          "$ref": "#/components/parameters/ResourceId"
+        },
+        {
+          "name": "suffix",
+          "in": "path",
+          "required": true,
+          "schema": {
+            "type": "string"
+          }
+        }
+      ],
+      "delete": {
+        "operationId": "deleteV1BotsIdEgressSuffix",
+        "summary": "DELETE /v1/bots/{id}/egress/{suffix}",
+        "responses": {
+          "200": {
+            "description": "Success",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "additionalProperties": true
+                }
+              }
+            }
+          },
+          "default": {
+            "$ref": "#/components/responses/ApiError"
+          }
+        }
+      }
+    },
+    "/v1/pages": {
+      "get": {
+        "operationId": "listPages",
+        "summary": "List pages",
+        "parameters": [
+          {
+            "name": "bot_id",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "type": "string",
+              "format": "uuid"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Pages, newest first",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "array",
+                  "items": {
+                    "$ref": "#/components/schemas/PageSummary"
+                  }
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/v1/pages/{id}": {
+      "parameters": [
+        {
+          "$ref": "#/components/parameters/ResourceId"
+        }
+      ],
+      "get": {
+        "operationId": "getPage",
+        "summary": "Read a page",
+        "responses": {
+          "200": {
+            "description": "The page",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/PageView"
+                }
+              }
+            }
+          },
+          "404": {
+            "$ref": "#/components/responses/ApiError"
+          }
+        }
+      },
+      "delete": {
+        "operationId": "deletePage",
+        "summary": "Delete a page",
+        "responses": {
+          "204": {
+            "description": "Deleted"
+          },
+          "404": {
+            "$ref": "#/components/responses/ApiError"
+          }
+        }
+      }
+    },
+    "/v1/connectors/{id}/oauth/start": {
+      "parameters": [
+        {
+          "$ref": "#/components/parameters/ResourceId"
+        }
+      ],
+      "post": {
+        "operationId": "startConnectorOAuth",
+        "summary": "Begin one-click OAuth with the caller's own OAuth app; returns the provider authorization URL",
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/OAuthStartReq"
+              }
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "description": "Authorization URL to open in the browser",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/OAuthStartResp"
+                }
+              }
+            }
+          },
+          "400": {
+            "$ref": "#/components/responses/ApiError"
+          },
+          "404": {
+            "$ref": "#/components/responses/ApiError"
+          }
+        }
+      }
+    },
+    "/v1/oauth/callback": {
+      "get": {
+        "operationId": "oauthCallback",
+        "summary": "Provider redirect target; exchanges the code, stores tokens in the vault, returns a small HTML page",
+        "security": [],
+        "parameters": [
+          {
+            "name": "code",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "name": "state",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "name": "error",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Connected",
+            "content": {
+              "text/html": {
+                "schema": {
+                  "type": "string"
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "Unknown, expired or cancelled authorization",
+            "content": {
+              "text/html": {
+                "schema": {
+                  "type": "string"
+                }
+              }
+            }
+          },
+          "502": {
+            "description": "Provider rejected the code",
+            "content": {
+              "text/html": {
+                "schema": {
+                  "type": "string"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/v1/models": {
+      "get": {
+        "operationId": "listModels",
+        "summary": "Models the configured provider offers, detected from the provider, and the default for a new bot",
+        "parameters": [
+          {
+            "name": "refresh",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "type": "boolean"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Detected models",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ModelsView"
+                }
+              }
+            }
+          },
+          "401": {
+            "$ref": "#/components/responses/ApiError"
+          }
+        }
+      }
+    },
+    "/v1/bots/{id}/undo/{undo_id}": {
+      "parameters": [
+        {
+          "$ref": "#/components/parameters/ResourceId"
+        },
+        {
+          "name": "undo_id",
+          "in": "path",
+          "required": true,
+          "schema": {
+            "type": "string",
+            "format": "uuid"
+          }
+        }
+      ],
+      "post": {
+        "operationId": "undoWrite",
+        "summary": "Put a file back as it was before one of the bot's recent writes",
+        "responses": {
+          "204": {
+            "description": "The file was restored"
+          },
+          "404": {
+            "$ref": "#/components/responses/ApiError"
+          }
+        }
+      }
+    },
+    "/auth/password/login": {
+      "post": {
+        "operationId": "passwordLogin",
+        "summary": "Sign in with the owner's username and password (local edition)",
+        "security": [],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/PasswordLoginReq"
+              }
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "description": "Session",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/UiSession"
+                }
+              }
+            }
+          },
+          "401": {
+            "$ref": "#/components/responses/ApiError"
+          },
+          "403": {
+            "$ref": "#/components/responses/ApiError"
+          },
+          "429": {
+            "$ref": "#/components/responses/ApiError"
+          }
+        }
+      }
+    },
+    "/auth/password/change": {
+      "post": {
+        "operationId": "changePassword",
+        "summary": "Choose a new password; required while the starting one is in place",
+        "security": [],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/PasswordChangeReq"
+              }
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "description": "Session",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/UiSession"
+                }
+              }
+            }
+          },
+          "400": {
+            "$ref": "#/components/responses/ApiError"
+          },
+          "403": {
+            "$ref": "#/components/responses/ApiError"
+          },
+          "422": {
+            "$ref": "#/components/responses/ApiError"
+          },
+          "429": {
+            "$ref": "#/components/responses/ApiError"
+          }
+        }
+      }
+    },
+    "/v1/bots/{id}/computer": {
+      "parameters": [
+        {
+          "$ref": "#/components/parameters/ResourceId"
+        }
+      ],
+      "get": {
+        "operationId": "getBotComputer",
+        "summary": "Whether the bot's computer is awake or asleep",
+        "responses": {
+          "200": {
+            "description": "Computer state",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ComputerStatus"
+                }
+              }
+            }
+          },
+          "default": {
+            "$ref": "#/components/responses/ApiError"
+          }
+        }
+      },
+      "post": {
+        "operationId": "wakeBotComputer",
+        "summary": "Wake the bot's computer",
+        "responses": {
+          "200": {
+            "description": "Computer state",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ComputerStatus"
+                }
+              }
+            }
+          },
+          "default": {
+            "$ref": "#/components/responses/ApiError"
+          }
+        }
+      }
+    },
+    "/v1/settings/model": {
+      "get": {
+        "operationId": "getModelSettings",
+        "summary": "The model provider and whether a key is saved",
+        "responses": {
+          "200": {
+            "description": "Success",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ModelSettingsView"
+                }
+              }
+            }
+          },
+          "default": {
+            "$ref": "#/components/responses/ApiError"
+          }
+        }
+      },
+      "put": {
+        "operationId": "putModelSettings",
+        "summary": "Choose the model provider and save its key",
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/SaveModelReq"
+              }
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "description": "Success",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/SaveModelResult"
+                }
+              }
+            }
+          },
+          "default": {
+            "$ref": "#/components/responses/ApiError"
+          }
+        }
+      },
+      "delete": {
+        "operationId": "deleteModelSettings",
+        "summary": "Forget the saved key",
+        "responses": {
+          "200": {
+            "description": "Success",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ModelSettingsView"
+                }
+              }
+            }
+          },
+          "default": {
+            "$ref": "#/components/responses/ApiError"
+          }
+        }
+      }
     }
   },
   "components": {
@@ -1483,15 +2141,23 @@
     "schemas": {
       "Edition": {
         "type": "string",
-        "enum": ["hosted", "local"]
+        "enum": [
+          "hosted",
+          "local"
+        ]
       },
       "HealthResponse": {
         "type": "object",
-        "required": ["status"],
+        "required": [
+          "status"
+        ],
         "properties": {
           "status": {
             "type": "string",
-            "enum": ["ok", "unhealthy"]
+            "enum": [
+              "ok",
+              "unhealthy"
+            ]
           },
           "edition": {
             "$ref": "#/components/schemas/Edition"
@@ -1503,7 +2169,9 @@
       },
       "ApiErrorBody": {
         "type": "object",
-        "required": ["error"],
+        "required": [
+          "error"
+        ],
         "properties": {
           "error": {
             "type": "string"
@@ -1535,15 +2203,24 @@
             "$ref": "#/components/schemas/Edition"
           },
           "subject_id": {
-            "type": ["string", "null"],
+            "type": [
+              "string",
+              "null"
+            ],
             "format": "uuid"
           },
           "org_id": {
-            "type": ["string", "null"],
+            "type": [
+              "string",
+              "null"
+            ],
             "format": "uuid"
           },
           "display_name": {
-            "type": ["string", "null"]
+            "type": [
+              "string",
+              "null"
+            ]
           },
           "roles": {
             "type": "array",
@@ -1552,17 +2229,34 @@
             }
           },
           "device_id": {
-            "type": ["string", "null"]
+            "type": [
+              "string",
+              "null"
+            ]
           },
           "device_bound": {
             "type": "boolean"
           },
           "csrf_token": {
-            "type": ["string", "null"]
+            "type": [
+              "string",
+              "null"
+            ]
           },
           "expires_at": {
-            "type": ["string", "null"],
+            "type": [
+              "string",
+              "null"
+            ],
             "format": "date-time"
+          },
+          "password_change_required": {
+            "type": "boolean",
+            "description": "True while the starting password must be replaced before anything else works."
+          },
+          "password_sign_in": {
+            "type": "boolean",
+            "description": "True when this server signs in with a username and password."
           }
         }
       },
@@ -1570,13 +2264,20 @@
         "type": "object",
         "properties": {
           "redirect_uri": {
-            "type": ["string", "null"]
+            "type": [
+              "string",
+              "null"
+            ]
           }
         }
       },
       "OidcStartResp": {
         "type": "object",
-        "required": ["authorization_url", "state", "code_challenge_method"],
+        "required": [
+          "authorization_url",
+          "state",
+          "code_challenge_method"
+        ],
         "properties": {
           "authorization_url": {
             "type": "string",
@@ -1592,7 +2293,9 @@
       },
       "LocalLoginReq": {
         "type": "object",
-        "required": ["token"],
+        "required": [
+          "token"
+        ],
         "properties": {
           "token": {
             "type": "string"
@@ -1601,7 +2304,9 @@
       },
       "LogoutResp": {
         "type": "object",
-        "required": ["revoked"],
+        "required": [
+          "revoked"
+        ],
         "properties": {
           "revoked": {
             "type": "boolean"
@@ -1610,7 +2315,11 @@
       },
       "BotState": {
         "type": "string",
-        "enum": ["active", "archived", "deleting"]
+        "enum": [
+          "active",
+          "archived",
+          "deleting"
+        ]
       },
       "BotRecord": {
         "type": "object",
@@ -1659,7 +2368,9 @@
       },
       "CreateBotReq": {
         "type": "object",
-        "required": ["name"],
+        "required": [
+          "name"
+        ],
         "properties": {
           "name": {
             "type": "string"
@@ -1669,7 +2380,10 @@
             "additionalProperties": true
           },
           "model": {
-            "type": ["string", "null"]
+            "type": [
+              "string",
+              "null"
+            ]
           }
         }
       },
@@ -1677,10 +2391,16 @@
         "type": "object",
         "properties": {
           "name": {
-            "type": ["string", "null"]
+            "type": [
+              "string",
+              "null"
+            ]
           },
           "config": {
-            "type": ["object", "null"],
+            "type": [
+              "object",
+              "null"
+            ],
             "additionalProperties": true
           },
           "state": {
@@ -1697,7 +2417,14 @@
       },
       "SessionRecord": {
         "type": "object",
-        "required": ["id", "org_id", "bot_id", "subject_id", "title", "created_at"],
+        "required": [
+          "id",
+          "org_id",
+          "bot_id",
+          "subject_id",
+          "title",
+          "created_at"
+        ],
         "properties": {
           "id": {
             "type": "string",
@@ -1716,7 +2443,10 @@
             "format": "uuid"
           },
           "title": {
-            "type": ["string", "null"]
+            "type": [
+              "string",
+              "null"
+            ]
           },
           "created_at": {
             "type": "string",
@@ -1728,17 +2458,31 @@
         "type": "object",
         "properties": {
           "title": {
-            "type": ["string", "null"]
+            "type": [
+              "string",
+              "null"
+            ]
           }
         }
       },
       "MessageRole": {
         "type": "string",
-        "enum": ["user", "assistant", "tool", "system"]
+        "enum": [
+          "user",
+          "assistant",
+          "tool",
+          "system"
+        ]
       },
       "MessageView": {
         "type": "object",
-        "required": ["id", "seq", "role", "content", "tainted"],
+        "required": [
+          "id",
+          "seq",
+          "role",
+          "content",
+          "tainted"
+        ],
         "properties": {
           "id": {
             "type": "string",
@@ -1765,7 +2509,10 @@
       },
       "PostMessageReq": {
         "type": "object",
-        "required": ["content", "model"],
+        "required": [
+          "content",
+          "model"
+        ],
         "properties": {
           "content": {
             "type": "string"
@@ -1777,7 +2524,11 @@
       },
       "PostMessageResp": {
         "type": "object",
-        "required": ["message_id", "run_id", "seq"],
+        "required": [
+          "message_id",
+          "run_id",
+          "seq"
+        ],
         "properties": {
           "message_id": {
             "type": "string",
@@ -1841,10 +2592,16 @@
             "$ref": "#/components/schemas/RunState"
           },
           "claimed_by": {
-            "type": ["string", "null"]
+            "type": [
+              "string",
+              "null"
+            ]
           },
           "claim_expires_at": {
-            "type": ["string", "null"],
+            "type": [
+              "string",
+              "null"
+            ],
             "format": "date-time"
           },
           "tainted": {
@@ -1855,7 +2612,10 @@
             "format": "date-time"
           },
           "finished_at": {
-            "type": ["string", "null"],
+            "type": [
+              "string",
+              "null"
+            ],
             "format": "date-time"
           }
         }
@@ -1897,7 +2657,10 @@
             "type": "string"
           },
           "origin": {
-            "type": ["string", "null"]
+            "type": [
+              "string",
+              "null"
+            ]
           },
           "tainted": {
             "type": "boolean"
@@ -1906,7 +2669,10 @@
             "type": "string"
           },
           "decision_scope": {
-            "type": ["string", "null"]
+            "type": [
+              "string",
+              "null"
+            ]
           },
           "expires_at": {
             "type": "string",
@@ -1916,7 +2682,9 @@
       },
       "DecideApprovalReq": {
         "type": "object",
-        "required": ["approve"],
+        "required": [
+          "approve"
+        ],
         "properties": {
           "approve": {
             "type": "boolean"
@@ -1925,27 +2693,50 @@
             "type": "string"
           },
           "request_hash_hex": {
-            "type": ["string", "null"]
+            "type": [
+              "string",
+              "null"
+            ]
           },
           "tool_glob": {
-            "type": ["string", "null"]
+            "type": [
+              "string",
+              "null"
+            ]
           },
           "origin_matcher": {
-            "type": ["string", "null"]
+            "type": [
+              "string",
+              "null"
+            ]
           }
         }
       },
       "FigureKind": {
         "type": "string",
-        "enum": ["provider_reported", "computed", "estimated"]
+        "enum": [
+          "provider_reported",
+          "computed",
+          "estimated"
+        ]
       },
       "ProviderKind": {
         "type": "string",
-        "enum": ["anthropic", "openai", "gemini", "deepseek", "openai_compat", "fake"]
+        "enum": [
+          "anthropic",
+          "openai",
+          "gemini",
+          "deepseek",
+          "openai_compat",
+          "fake"
+        ]
       },
       "TokenUsage": {
         "type": "object",
-        "required": ["input_tokens", "output_tokens"],
+        "required": [
+          "input_tokens",
+          "output_tokens"
+        ],
         "properties": {
           "input_tokens": {
             "type": "integer",
@@ -1956,14 +2747,22 @@
             "minimum": 0
           },
           "cached_tokens": {
-            "type": ["integer", "null"],
+            "type": [
+              "integer",
+              "null"
+            ],
             "minimum": 0
           }
         }
       },
       "LabelledFigure": {
         "type": "object",
-        "required": ["kind", "metric", "value", "unit"],
+        "required": [
+          "kind",
+          "metric",
+          "value",
+          "unit"
+        ],
         "properties": {
           "kind": {
             "$ref": "#/components/schemas/FigureKind"
@@ -1978,13 +2777,21 @@
             "type": "string"
           },
           "price_table_version": {
-            "type": ["string", "null"]
+            "type": [
+              "string",
+              "null"
+            ]
           }
         }
       },
       "UsageSummary": {
         "type": "object",
-        "required": ["provider", "model", "usage", "figures"],
+        "required": [
+          "provider",
+          "model",
+          "usage",
+          "figures"
+        ],
         "properties": {
           "provider": {
             "$ref": "#/components/schemas/ProviderKind"
@@ -1996,10 +2803,16 @@
             "$ref": "#/components/schemas/TokenUsage"
           },
           "cost_micro_eur": {
-            "type": ["integer", "null"]
+            "type": [
+              "integer",
+              "null"
+            ]
           },
           "price_table_version": {
-            "type": ["string", "null"]
+            "type": [
+              "string",
+              "null"
+            ]
           },
           "figures": {
             "type": "array",
@@ -2034,7 +2847,10 @@
             "format": "uuid"
           },
           "run_id": {
-            "type": ["string", "null"],
+            "type": [
+              "string",
+              "null"
+            ],
             "format": "uuid"
           },
           "provider": {
@@ -2044,19 +2860,31 @@
             "type": "string"
           },
           "input_tokens": {
-            "type": ["integer", "null"]
+            "type": [
+              "integer",
+              "null"
+            ]
           },
           "output_tokens": {
-            "type": ["integer", "null"]
+            "type": [
+              "integer",
+              "null"
+            ]
           },
           "figure_kind": {
             "$ref": "#/components/schemas/FigureKind"
           },
           "cost_micro_eur": {
-            "type": ["integer", "null"]
+            "type": [
+              "integer",
+              "null"
+            ]
           },
           "price_table_version": {
-            "type": ["string", "null"]
+            "type": [
+              "string",
+              "null"
+            ]
           },
           "created_at": {
             "type": "string",
@@ -2091,15 +2919,26 @@
           },
           "scope": {
             "type": "string",
-            "enum": ["org", "bot", "session"]
+            "enum": [
+              "org",
+              "bot",
+              "session"
+            ]
           },
           "scope_id": {
-            "type": ["string", "null"],
+            "type": [
+              "string",
+              "null"
+            ],
             "format": "uuid"
           },
           "period": {
             "type": "string",
-            "enum": ["daily", "monthly", "total"]
+            "enum": [
+              "daily",
+              "monthly",
+              "total"
+            ]
           },
           "cap_micro_eur": {
             "type": "integer"
@@ -2121,29 +2960,52 @@
           },
           "on_cap": {
             "type": "string",
-            "enum": ["stop", "ask", "degrade"]
+            "enum": [
+              "stop",
+              "ask",
+              "degrade"
+            ]
           }
         }
       },
       "UpsertBudgetReq": {
         "type": "object",
-        "required": ["scope", "period", "cap_micro_eur", "on_cap"],
+        "required": [
+          "scope",
+          "period",
+          "cap_micro_eur",
+          "on_cap"
+        ],
         "properties": {
           "id": {
-            "type": ["string", "null"],
+            "type": [
+              "string",
+              "null"
+            ],
             "format": "uuid"
           },
           "scope": {
             "type": "string",
-            "enum": ["org", "bot", "session"]
+            "enum": [
+              "org",
+              "bot",
+              "session"
+            ]
           },
           "scope_id": {
-            "type": ["string", "null"],
+            "type": [
+              "string",
+              "null"
+            ],
             "format": "uuid"
           },
           "period": {
             "type": "string",
-            "enum": ["daily", "monthly", "total"]
+            "enum": [
+              "daily",
+              "monthly",
+              "total"
+            ]
           },
           "cap_micro_eur": {
             "type": "integer",
@@ -2151,13 +3013,20 @@
           },
           "on_cap": {
             "type": "string",
-            "enum": ["stop", "ask", "degrade"]
+            "enum": [
+              "stop",
+              "ask",
+              "degrade"
+            ]
           }
         }
       },
       "StoredFallbackEntry": {
         "type": "object",
-        "required": ["provider", "model"],
+        "required": [
+          "provider",
+          "model"
+        ],
         "properties": {
           "provider": {
             "$ref": "#/components/schemas/ProviderKind"
@@ -2169,7 +3038,10 @@
       },
       "StoredFallbackChain": {
         "type": "object",
-        "required": ["user_approved", "chain"],
+        "required": [
+          "user_approved",
+          "chain"
+        ],
         "properties": {
           "user_approved": {
             "type": "boolean"
@@ -2184,7 +3056,11 @@
       },
       "UsageSummaryTotals": {
         "type": "object",
-        "required": ["total_records", "total_cost_micro_eur", "cost_figure_kind"],
+        "required": [
+          "total_records",
+          "total_cost_micro_eur",
+          "cost_figure_kind"
+        ],
         "properties": {
           "total_records": {
             "type": "integer",
@@ -2200,7 +3076,11 @@
       },
       "UsageLimitsView": {
         "type": "object",
-        "required": ["budgets", "usage_summary", "fallback_chain"],
+        "required": [
+          "budgets",
+          "usage_summary",
+          "fallback_chain"
+        ],
         "properties": {
           "budgets": {
             "type": "array",
@@ -2220,7 +3100,15 @@
         "type": "object",
         "description": "Metadata-only projection of a vault secret. Never includes secret value or ciphertext.",
         "additionalProperties": false,
-        "required": ["id", "org_id", "handle", "kind", "key_id", "origin_pattern", "created_at"],
+        "required": [
+          "id",
+          "org_id",
+          "handle",
+          "kind",
+          "key_id",
+          "origin_pattern",
+          "created_at"
+        ],
         "properties": {
           "id": {
             "type": "string",
@@ -2251,7 +3139,11 @@
       },
       "PutSecretReq": {
         "type": "object",
-        "required": ["handle", "value", "origin_pattern"],
+        "required": [
+          "handle",
+          "value",
+          "origin_pattern"
+        ],
         "properties": {
           "handle": {
             "type": "string"
@@ -2266,7 +3158,10 @@
             "type": "string"
           },
           "scope": {
-            "type": ["string", "null"]
+            "type": [
+              "string",
+              "null"
+            ]
           }
         }
       },
@@ -2303,7 +3198,10 @@
             "format": "uuid"
           },
           "revoked_at": {
-            "type": ["string", "null"],
+            "type": [
+              "string",
+              "null"
+            ],
             "format": "date-time"
           },
           "created_at": {
@@ -2314,7 +3212,9 @@
       },
       "GrantSecretReq": {
         "type": "object",
-        "required": ["bot_id"],
+        "required": [
+          "bot_id"
+        ],
         "properties": {
           "bot_id": {
             "type": "string",
@@ -2326,7 +3226,10 @@
         "type": "object",
         "properties": {
           "subject_id": {
-            "type": ["string", "null"],
+            "type": [
+              "string",
+              "null"
+            ],
             "format": "uuid"
           }
         }
@@ -2427,11 +3330,17 @@
             "format": "date-time"
           },
           "released_at": {
-            "type": ["string", "null"],
+            "type": [
+              "string",
+              "null"
+            ],
             "format": "date-time"
           },
           "release_reason": {
-            "type": ["string", "null"]
+            "type": [
+              "string",
+              "null"
+            ]
           }
         }
       },
@@ -2439,13 +3348,21 @@
         "type": "object",
         "properties": {
           "ttl_secs": {
-            "type": ["integer", "null"]
+            "type": [
+              "integer",
+              "null"
+            ]
           }
         }
       },
       "RoutineTriggerKind": {
         "type": "string",
-        "enum": ["cron", "webhook", "manual", "event"]
+        "enum": [
+          "cron",
+          "webhook",
+          "manual",
+          "event"
+        ]
       },
       "RoutineView": {
         "type": "object",
@@ -2490,7 +3407,10 @@
           },
           "autonomy": {
             "type": "string",
-            "enum": ["supervised", "autonomous"]
+            "enum": [
+              "supervised",
+              "autonomous"
+            ]
           },
           "enabled": {
             "type": "boolean"
@@ -2506,7 +3426,9 @@
       },
       "ToggleRoutineReq": {
         "type": "object",
-        "required": ["enabled"],
+        "required": [
+          "enabled"
+        ],
         "properties": {
           "enabled": {
             "type": "boolean"
@@ -2515,7 +3437,15 @@
       },
       "RoutineRunState": {
         "type": "string",
-        "enum": ["pending", "started", "running", "completed", "failed", "stopped", "skipped"]
+        "enum": [
+          "pending",
+          "started",
+          "running",
+          "completed",
+          "failed",
+          "stopped",
+          "skipped"
+        ]
       },
       "RoutineRunView": {
         "type": "object",
@@ -2540,7 +3470,10 @@
             "format": "uuid"
           },
           "run_id": {
-            "type": ["string", "null"],
+            "type": [
+              "string",
+              "null"
+            ],
             "format": "uuid"
           },
           "state": {
@@ -2551,11 +3484,17 @@
             "format": "date-time"
           },
           "started_at": {
-            "type": ["string", "null"],
+            "type": [
+              "string",
+              "null"
+            ],
             "format": "date-time"
           },
           "finished_at": {
-            "type": ["string", "null"],
+            "type": [
+              "string",
+              "null"
+            ],
             "format": "date-time"
           },
           "attempt": {
@@ -2563,7 +3502,10 @@
             "minimum": 0
           },
           "error": {
-            "type": ["string", "null"]
+            "type": [
+              "string",
+              "null"
+            ]
           }
         }
       },
@@ -2625,15 +3567,29 @@
       },
       "ConnectorTrust": {
         "type": "string",
-        "enum": ["verified", "unverified"]
+        "enum": [
+          "verified",
+          "unverified"
+        ]
       },
       "ConnectorInstallState": {
         "type": "string",
-        "enum": ["installed", "connected", "needs_reauth", "disabled"]
+        "enum": [
+          "installed",
+          "connected",
+          "needs_reauth",
+          "disabled"
+        ]
       },
       "ConnectorReviewStatus": {
         "type": "string",
-        "enum": ["unreviewed", "in_review", "verified", "rejected", "revoked"]
+        "enum": [
+          "unreviewed",
+          "in_review",
+          "verified",
+          "rejected",
+          "revoked"
+        ]
       },
       "ConnectorListingView": {
         "type": "object",
@@ -2669,7 +3625,11 @@
           },
           "visibility": {
             "type": "string",
-            "enum": ["first_party", "public", "org"]
+            "enum": [
+              "first_party",
+              "public",
+              "org"
+            ]
           },
           "trust": {
             "$ref": "#/components/schemas/ConnectorTrust"
@@ -2694,7 +3654,10 @@
             "format": "date-time"
           },
           "install_id": {
-            "type": ["string", "null"],
+            "type": [
+              "string",
+              "null"
+            ],
             "format": "uuid"
           },
           "grants": {
@@ -2707,7 +3670,15 @@
       },
       "ConnectorInstallView": {
         "type": "object",
-        "required": ["id", "org_id", "listing_id", "trust", "state", "installed_by", "created_at"],
+        "required": [
+          "id",
+          "org_id",
+          "listing_id",
+          "trust",
+          "state",
+          "installed_by",
+          "created_at"
+        ],
         "properties": {
           "id": {
             "type": "string",
@@ -2734,10 +3705,16 @@
             "$ref": "#/components/schemas/ConnectorInstallState"
           },
           "oauth_app_ref": {
-            "type": ["string", "null"]
+            "type": [
+              "string",
+              "null"
+            ]
           },
           "token_secret_id": {
-            "type": ["string", "null"],
+            "type": [
+              "string",
+              "null"
+            ],
             "format": "uuid"
           },
           "installed_by": {
@@ -2760,7 +3737,10 @@
             "type": "string"
           },
           "expires_at": {
-            "type": ["string", "null"],
+            "type": [
+              "string",
+              "null"
+            ],
             "format": "date-time"
           },
           "scopes": {
@@ -2776,7 +3756,10 @@
       },
       "BotGrantReq": {
         "type": "object",
-        "required": ["install_id", "tools_allowed"],
+        "required": [
+          "install_id",
+          "tools_allowed"
+        ],
         "properties": {
           "install_id": {
             "type": "string",
@@ -2792,7 +3775,10 @@
       },
       "GrantConnectorReq": {
         "type": "object",
-        "required": ["bot_id", "tools_allowed"],
+        "required": [
+          "bot_id",
+          "tools_allowed"
+        ],
         "properties": {
           "bot_id": {
             "type": "string",
@@ -2846,7 +3832,10 @@
             "format": "uuid"
           },
           "revoked_at": {
-            "type": ["string", "null"],
+            "type": [
+              "string",
+              "null"
+            ],
             "format": "date-time"
           },
           "created_at": {
@@ -2880,7 +3869,11 @@
       },
       "LocalSurfaceSettings": {
         "type": "object",
-        "required": ["local_pc_enabled", "chrome_ext_enabled", "cloud_stt_enabled"],
+        "required": [
+          "local_pc_enabled",
+          "chrome_ext_enabled",
+          "cloud_stt_enabled"
+        ],
         "properties": {
           "local_pc_enabled": {
             "type": "boolean"
@@ -2895,7 +3888,10 @@
       },
       "PolicyLockState": {
         "type": "object",
-        "required": ["lock", "settings"],
+        "required": [
+          "lock",
+          "settings"
+        ],
         "properties": {
           "lock": {
             "$ref": "#/components/schemas/EnterprisePolicyLock"
@@ -2907,11 +3903,16 @@
       },
       "ActivityStep": {
         "type": "object",
-        "required": ["kind"],
+        "required": [
+          "kind"
+        ],
         "properties": {
           "kind": {
             "type": "string",
-            "enum": ["note", "tool"]
+            "enum": [
+              "note",
+              "tool"
+            ]
           },
           "text": {
             "type": "string"
@@ -2926,28 +3927,43 @@
             "type": "string"
           },
           "summary_redacted": {
-            "type": ["string", "null"]
+            "type": [
+              "string",
+              "null"
+            ]
           },
           "tainted": {
             "type": "boolean"
           },
           "status": {
             "type": "string",
-            "enum": ["pending", "completed"]
+            "enum": [
+              "pending",
+              "completed"
+            ]
           },
           "started_at": {
             "type": "string",
             "format": "date-time"
           },
           "finished_at": {
-            "type": ["string", "null"],
+            "type": [
+              "string",
+              "null"
+            ],
             "format": "date-time"
           }
         }
       },
       "RunActivity": {
         "type": "object",
-        "required": ["run_id", "state", "tainted", "created_at", "steps"],
+        "required": [
+          "run_id",
+          "state",
+          "tainted",
+          "created_at",
+          "steps"
+        ],
         "properties": {
           "run_id": {
             "type": "string",
@@ -2964,7 +3980,10 @@
             "format": "date-time"
           },
           "finished_at": {
-            "type": ["string", "null"],
+            "type": [
+              "string",
+              "null"
+            ],
             "format": "date-time"
           },
           "steps": {
@@ -2974,17 +3993,65 @@
             }
           },
           "reply": {
-            "type": ["string", "null"]
+            "type": [
+              "string",
+              "null"
+            ]
           }
         }
       },
       "BackgroundTask": {
         "type": "object",
-        "required": ["run_id", "title", "instructions", "state", "tainted", "created_at"],
+        "required": [
+          "run_id",
+          "bot_id",
+          "bot_name",
+          "kind",
+          "title",
+          "instructions",
+          "state",
+          "tainted",
+          "created_at",
+          "task_session_id",
+          "waiting"
+        ],
         "properties": {
           "run_id": {
             "type": "string",
             "format": "uuid"
+          },
+          "bot_id": {
+            "type": "string",
+            "format": "uuid"
+          },
+          "bot_name": {
+            "type": "string"
+          },
+          "kind": {
+            "type": "string",
+            "enum": [
+              "task",
+              "thread"
+            ]
+          },
+          "reply": {
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "failure": {
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "task_session_id": {
+            "type": "string",
+            "format": "uuid"
+          },
+          "waiting": {
+            "type": "boolean"
           },
           "title": {
             "type": "string"
@@ -3003,8 +4070,316 @@
             "format": "date-time"
           },
           "finished_at": {
-            "type": ["string", "null"],
+            "type": [
+              "string",
+              "null"
+            ],
             "format": "date-time"
+          }
+        }
+      },
+      "PageSummary": {
+        "type": "object",
+        "required": [
+          "id",
+          "bot_id",
+          "bot_name",
+          "slug",
+          "title",
+          "version",
+          "tainted",
+          "created_at",
+          "updated_at"
+        ],
+        "properties": {
+          "id": {
+            "type": "string",
+            "format": "uuid"
+          },
+          "bot_id": {
+            "type": "string",
+            "format": "uuid"
+          },
+          "bot_name": {
+            "type": "string"
+          },
+          "slug": {
+            "type": "string"
+          },
+          "title": {
+            "type": "string"
+          },
+          "version": {
+            "type": "integer",
+            "minimum": 1
+          },
+          "tainted": {
+            "type": "boolean"
+          },
+          "created_at": {
+            "type": "string",
+            "format": "date-time"
+          },
+          "updated_at": {
+            "type": "string",
+            "format": "date-time"
+          }
+        }
+      },
+      "PageView": {
+        "allOf": [
+          {
+            "$ref": "#/components/schemas/PageSummary"
+          },
+          {
+            "type": "object",
+            "required": [
+              "content"
+            ],
+            "properties": {
+              "content": {
+                "type": "string"
+              }
+            }
+          }
+        ]
+      },
+      "OAuthStartReq": {
+        "type": "object",
+        "required": [
+          "client_id"
+        ],
+        "properties": {
+          "client_id": {
+            "type": "string"
+          },
+          "client_secret": {
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "redirect_uri": {
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "scope": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "description": "\"subject\" to keep tokens private to the caller; default org-wide"
+          }
+        }
+      },
+      "OAuthStartResp": {
+        "type": "object",
+        "required": [
+          "authorization_url",
+          "redirect_uri"
+        ],
+        "properties": {
+          "authorization_url": {
+            "type": "string"
+          },
+          "redirect_uri": {
+            "type": "string"
+          }
+        }
+      },
+      "ModelInfo": {
+        "type": "object",
+        "required": [
+          "id"
+        ],
+        "properties": {
+          "id": {
+            "type": "string"
+          },
+          "name": {
+            "type": [
+              "string",
+              "null"
+            ]
+          }
+        }
+      },
+      "ModelsView": {
+        "type": "object",
+        "required": [
+          "provider",
+          "models",
+          "detected"
+        ],
+        "properties": {
+          "provider": {
+            "type": "string"
+          },
+          "models": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/ModelInfo"
+            }
+          },
+          "default_model": {
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "detected": {
+            "type": "boolean",
+            "description": "False when the provider cannot list models or was unreachable; the person types a model id."
+          }
+        }
+      },
+      "PasswordLoginReq": {
+        "type": "object",
+        "required": [
+          "username",
+          "password"
+        ],
+        "properties": {
+          "username": {
+            "type": "string"
+          },
+          "password": {
+            "type": "string"
+          }
+        }
+      },
+      "PasswordChangeReq": {
+        "type": "object",
+        "required": [
+          "current_password",
+          "new_password"
+        ],
+        "properties": {
+          "current_password": {
+            "type": "string"
+          },
+          "new_password": {
+            "type": "string"
+          },
+          "new_username": {
+            "type": [
+              "string",
+              "null"
+            ]
+          }
+        }
+      },
+      "ComputerStatus": {
+        "type": "object",
+        "required": [
+          "state"
+        ],
+        "properties": {
+          "state": {
+            "type": "string",
+            "enum": [
+              "awake",
+              "asleep",
+              "unavailable"
+            ]
+          }
+        }
+      },
+      "ModelSettingsView": {
+        "type": "object",
+        "required": [
+          "source",
+          "provider",
+          "base_url",
+          "has_key",
+          "key_hint",
+          "providers"
+        ],
+        "properties": {
+          "source": {
+            "type": "string",
+            "enum": [
+              "saved",
+              "environment",
+              "none"
+            ]
+          },
+          "provider": {
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "base_url": {
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "has_key": {
+            "type": "boolean"
+          },
+          "key_hint": {
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "providers": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            }
+          }
+        }
+      },
+      "SaveModelReq": {
+        "type": "object",
+        "required": [
+          "provider"
+        ],
+        "properties": {
+          "provider": {
+            "type": "string"
+          },
+          "api_key": {
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "base_url": {
+            "type": [
+              "string",
+              "null"
+            ]
+          }
+        }
+      },
+      "SaveModelResult": {
+        "type": "object",
+        "required": [
+          "settings",
+          "verified",
+          "detail"
+        ],
+        "properties": {
+          "settings": {
+            "$ref": "#/components/schemas/ModelSettingsView"
+          },
+          "verified": {
+            "type": [
+              "boolean",
+              "null"
+            ]
+          },
+          "detail": {
+            "type": [
+              "string",
+              "null"
+            ]
           }
         }
       }

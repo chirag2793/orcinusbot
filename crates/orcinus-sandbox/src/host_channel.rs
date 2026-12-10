@@ -8,6 +8,7 @@ use orcinus_core::SandboxId;
 use tokio::net::{UnixListener, UnixStream};
 
 use crate::driver::DriverError;
+use crate::egress::{self, DnsResolver, EgressPolicyConfig};
 use crate::protocol::{
     ExecResult, Frame, HealthResult, Message, PROTO_VERSION, ProtocolErrorCode, TelemetrySpan,
     read_frame, verify_hello_mac, write_frame,
@@ -136,6 +137,155 @@ impl HostChannelListener {
                 code: ProtocolErrorCode::Unauthorized,
                 message: "expected Hello as first guest message".into(),
             }),
+        }
+    }
+
+    /// Accepts one authenticated guest proxy tunnel connection (`Message::ProxyConnect`)
+    /// over the host channel UDS and bridges it exclusively through [`egress::connect_validated`].
+    pub async fn accept_proxy_tunnel(
+        &self,
+        policy: &EgressPolicyConfig,
+        resolver: &dyn DnsResolver,
+    ) -> Result<(), DriverError> {
+        let (stream, _) = self
+            .listener
+            .accept()
+            .await
+            .map_err(|e| DriverError::Runtime(e.to_string()))?;
+        Self::handle_proxy_stream(stream, self.sandbox_id, self.start_token, policy, resolver).await
+    }
+
+    /// Serves guest proxy tunnels until the task is aborted, one task per connection.
+    ///
+    /// A browser opens many connections, so this accepts concurrently, bounded by
+    /// `policy.max_concurrent_conns`; extra connections wait for a free slot instead of being
+    /// served unbounded. Every tunnel still goes through [`egress::connect_validated`], so the
+    /// allow/deny list, private-address block and rebinding checks apply to each one.
+    pub async fn serve_proxy_tunnels(
+        self,
+        policy: std::sync::Arc<std::sync::RwLock<EgressPolicyConfig>>,
+        resolver: std::sync::Arc<dyn DnsResolver>,
+    ) {
+        let max = policy.read().map_or(32, |p| p.max_concurrent_conns.max(1));
+        let slots = std::sync::Arc::new(tokio::sync::Semaphore::new(max));
+        loop {
+            let Ok((stream, _)) = self.listener.accept().await else {
+                break;
+            };
+            let Ok(permit) = slots.clone().acquire_owned().await else {
+                break;
+            };
+            // The policy is read per connection, so a rule changed through the API applies to the
+            // very next tunnel without restarting the computer.
+            let current = match policy.read() {
+                Ok(p) => p.clone(),
+                Err(_) => break,
+            };
+            let resolver = resolver.clone();
+            let (sandbox_id, token) = (self.sandbox_id, self.start_token);
+            tokio::spawn(async move {
+                let _permit = permit;
+                if let Err(err) = Self::handle_proxy_stream(
+                    stream,
+                    sandbox_id,
+                    token,
+                    &current,
+                    resolver.as_ref(),
+                )
+                .await
+                {
+                    tracing::debug!(%sandbox_id, error = %err, "proxy tunnel refused or ended");
+                }
+            });
+        }
+    }
+
+    async fn handle_proxy_stream(
+        mut stream: UnixStream,
+        sandbox_id_expected: SandboxId,
+        start_token: [u8; 32],
+        policy: &EgressPolicyConfig,
+        resolver: &dyn DnsResolver,
+    ) -> Result<(), DriverError> {
+        // A peer that never sends its first frame must not hold a tunnel slot.
+        let frame =
+            tokio::time::timeout(std::time::Duration::from_secs(10), read_frame(&mut stream))
+                .await
+                .map_err(|_| DriverError::Disconnected)?
+                .map_err(|_| DriverError::Disconnected)?;
+
+        let Message::ProxyConnect {
+            proto_version,
+            sandbox_id,
+            nonce,
+            mac,
+            target_host,
+            target_port,
+        } = frame.message
+        else {
+            return Err(DriverError::Protocol {
+                code: ProtocolErrorCode::Unauthorized,
+                message: "expected ProxyConnect".into(),
+            });
+        };
+
+        if proto_version != PROTO_VERSION
+            || sandbox_id != sandbox_id_expected
+            || !verify_hello_mac(&start_token, sandbox_id, &nonce, &mac)
+        {
+            let _ = write_frame(
+                &mut stream,
+                &Frame {
+                    id: frame.id,
+                    message: Message::ProxyConnectAck {
+                        ok: false,
+                        error: Some("unauthorized proxy tunnel".into()),
+                    },
+                },
+            )
+            .await;
+            return Err(DriverError::Protocol {
+                code: ProtocolErrorCode::Unauthorized,
+                message: "invalid proxy tunnel MAC".into(),
+            });
+        }
+
+        match egress::connect_validated(sandbox_id, &target_host, target_port, policy, resolver)
+            .await
+        {
+            Ok(mut upstream) => {
+                write_frame(
+                    &mut stream,
+                    &Frame {
+                        id: frame.id,
+                        message: Message::ProxyConnectAck {
+                            ok: true,
+                            error: None,
+                        },
+                    },
+                )
+                .await
+                .map_err(|_| DriverError::Disconnected)?;
+                let _ = tokio::io::copy_bidirectional(&mut stream, &mut upstream).await;
+                Ok(())
+            }
+            Err(err) => {
+                let _ = write_frame(
+                    &mut stream,
+                    &Frame {
+                        id: frame.id,
+                        message: Message::ProxyConnectAck {
+                            ok: false,
+                            error: Some(err.to_string()),
+                        },
+                    },
+                )
+                .await;
+                Err(DriverError::Protocol {
+                    code: ProtocolErrorCode::Unauthorized,
+                    message: err.to_string(),
+                })
+            }
         }
     }
 }
@@ -348,6 +498,217 @@ impl HostChannelSession {
     pub fn accepted_telemetry(&self) -> &[TelemetrySpan] {
         &self.accepted_telemetry
     }
+
+    pub async fn browser_open(
+        &mut self,
+        url: &str,
+        max_tabs: u32,
+    ) -> Result<BrowserOpenOutput, DriverError> {
+        match self
+            .round_trip(Message::BrowserOpen {
+                url: url.to_string(),
+                max_tabs,
+            })
+            .await?
+        {
+            Message::BrowserOpenResult {
+                ok,
+                page_id,
+                url,
+                title,
+                message,
+            } => Ok(BrowserOpenOutput {
+                ok,
+                page_id,
+                url,
+                title,
+                message,
+            }),
+            other => Err(unexpected(&other)),
+        }
+    }
+
+    pub async fn browser_back(&mut self) -> Result<BrowserOpenOutput, DriverError> {
+        match self.round_trip(Message::BrowserBack).await? {
+            Message::BrowserOpenResult {
+                ok,
+                page_id,
+                url,
+                title,
+                message,
+            } => Ok(BrowserOpenOutput {
+                ok,
+                page_id,
+                url,
+                title,
+                message,
+            }),
+            other => Err(unexpected(&other)),
+        }
+    }
+
+    pub async fn browser_read(
+        &mut self,
+        offset: u64,
+        limit: u64,
+    ) -> Result<BrowserReadOutput, DriverError> {
+        match self
+            .round_trip(Message::BrowserRead { offset, limit })
+            .await?
+        {
+            Message::BrowserReadResult {
+                ok,
+                text,
+                total_chars,
+                next_offset,
+                message,
+            } => Ok(BrowserReadOutput {
+                ok,
+                text,
+                total_chars,
+                next_offset,
+                message,
+            }),
+            other => Err(unexpected(&other)),
+        }
+    }
+
+    pub async fn browser_snapshot(
+        &mut self,
+        page_id: &str,
+    ) -> Result<crate::cdp::AxSnapshot, DriverError> {
+        match self
+            .round_trip(Message::CdpSnapshot {
+                page_id: page_id.to_string(),
+                raw_cdp_ax_json: Vec::new(),
+            })
+            .await?
+        {
+            Message::CdpSnapshotResult(snap) => Ok(snap),
+            other => Err(unexpected(&other)),
+        }
+    }
+
+    pub async fn browser_act(
+        &mut self,
+        element_ref: crate::cdp::ElementRef,
+        action: crate::cdp::CdpActionKind,
+    ) -> Result<String, DriverError> {
+        match self
+            .round_trip(Message::CdpAct {
+                element_ref,
+                action,
+            })
+            .await?
+        {
+            Message::CdpActResult { ok, message } => {
+                if ok {
+                    Ok(message)
+                } else {
+                    Err(DriverError::Protocol {
+                        code: ProtocolErrorCode::ProtocolMismatch,
+                        message,
+                    })
+                }
+            }
+            other => Err(unexpected(&other)),
+        }
+    }
+
+    pub async fn browser_input_pointer(
+        &mut self,
+        x: u32,
+        y: u32,
+        button: u8,
+    ) -> Result<(), DriverError> {
+        match self
+            .round_trip(Message::BrowserInputPointer { x, y, button })
+            .await?
+        {
+            Message::BrowserInputAck => Ok(()),
+            other => Err(unexpected(&other)),
+        }
+    }
+
+    pub async fn browser_input_key(&mut self, key: &str, pressed: bool) -> Result<(), DriverError> {
+        match self
+            .round_trip(Message::BrowserInputKey {
+                key: key.to_string(),
+                pressed,
+            })
+            .await?
+        {
+            Message::BrowserInputAck => Ok(()),
+            other => Err(unexpected(&other)),
+        }
+    }
+
+    pub async fn browser_input_scroll(&mut self, dx: i32, dy: i32) -> Result<(), DriverError> {
+        match self
+            .round_trip(Message::BrowserInputScroll { dx, dy })
+            .await?
+        {
+            Message::BrowserInputAck => Ok(()),
+            other => Err(unexpected(&other)),
+        }
+    }
+
+    pub async fn profile_seal(&mut self) -> Result<Vec<u8>, DriverError> {
+        match self.round_trip(Message::ProfileSeal).await? {
+            Message::ProfileSealedResult { archive_bytes } => Ok(archive_bytes),
+            other => Err(unexpected(&other)),
+        }
+    }
+
+    pub async fn profile_restore(&mut self, archive_bytes: Vec<u8>) -> Result<(), DriverError> {
+        match self
+            .round_trip(Message::ProfileRestore { archive_bytes })
+            .await?
+        {
+            Message::ProfileRestoreAck => Ok(()),
+            other => Err(unexpected(&other)),
+        }
+    }
+
+    pub async fn fill_secret(
+        &mut self,
+        element_ref: crate::cdp::ElementRef,
+        bound_origin: String,
+        nonce: [u8; 16],
+        secret_bytes: Vec<u8>,
+    ) -> Result<(bool, String), DriverError> {
+        match self
+            .round_trip(Message::FillSecret {
+                element_ref,
+                bound_origin,
+                nonce,
+                secret_utf8: crate::protocol::RedactedFillBytes::from_vec(secret_bytes),
+            })
+            .await?
+        {
+            Message::FillSecretResult { ok, status } => Ok((ok, status)),
+            other => Err(unexpected(&other)),
+        }
+    }
+}
+
+/// One window of a page's text, as returned by `browser_read`.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct BrowserReadOutput {
+    pub ok: bool,
+    pub text: String,
+    pub total_chars: u64,
+    pub next_offset: Option<u64>,
+    pub message: String,
+}
+
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct BrowserOpenOutput {
+    pub ok: bool,
+    pub page_id: String,
+    pub url: String,
+    pub title: String,
+    pub message: String,
 }
 
 #[cfg(test)]

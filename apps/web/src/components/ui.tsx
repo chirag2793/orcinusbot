@@ -7,7 +7,8 @@ import * as TooltipPrimitive from "@radix-ui/react-tooltip";
 import { Slot } from "@radix-ui/react-slot";
 import { AlertTriangle, Check, ChevronDown, Hand, Info, Lock, ShieldAlert, X } from "lucide-react";
 import { IntlContext, createIntl, createIntlCache, type IntlShape } from "react-intl";
-import "../tokens/tokens.css";
+import "@fontsource-variable/inter";
+import "../tokens/index.css";
 
 const fallbackIntlCache = createIntlCache();
 const fallbackIntl = createIntl(
@@ -596,7 +597,33 @@ export function Tabs({ className, ...props }: TabsProps): React.ReactElement {
 }
 
 export function TabsList({ className, ...props }: TabsListProps): React.ReactElement {
-  return <TabsPrimitive.List className={cx("ui-tabs-list", className)} {...props} />;
+  const ref = React.useRef<HTMLDivElement | null>(null);
+
+  // A bar under the active tab slides to the next one instead of jumping.
+  React.useLayoutEffect(() => {
+    const list = ref.current;
+    if (!list) {
+      return;
+    }
+    const place = (): void => {
+      const active = list.querySelector<HTMLElement>('[data-state="active"]');
+      if (active) {
+        list.style.setProperty("--tab-x", `${String(active.offsetLeft)}px`);
+        list.style.setProperty("--tab-w", `${String(active.offsetWidth)}px`);
+      }
+    };
+    place();
+    const changes = new MutationObserver(place);
+    changes.observe(list, { attributes: true, subtree: true, attributeFilter: ["data-state"] });
+    const resize = typeof ResizeObserver === "function" ? new ResizeObserver(place) : null;
+    resize?.observe(list);
+    return () => {
+      changes.disconnect();
+      resize?.disconnect();
+    };
+  }, []);
+
+  return <TabsPrimitive.List ref={ref} className={cx("ui-tabs-list", className)} {...props} />;
 }
 
 export function TabsTrigger({ className, ...props }: TabsTriggerProps): React.ReactElement {
@@ -844,5 +871,24 @@ export function Tooltip({
         </TooltipPrimitive.Content>
       </TooltipPrimitive.Portal>
     </TooltipPrimitive.Root>
+  );
+}
+
+/** A grey placeholder shaped like what is loading. Decorative: the page also says "Loading". */
+export function Skeleton({
+  width,
+  height = "1rem",
+  className,
+}: {
+  readonly width?: string;
+  readonly height?: string;
+  readonly className?: string;
+}): React.ReactElement {
+  return (
+    <span
+      aria-hidden="true"
+      className={cx("ui-skeleton", className)}
+      style={{ width: width ?? "100%", height }}
+    />
   );
 }
