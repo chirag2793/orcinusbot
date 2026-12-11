@@ -10,7 +10,7 @@ do when something goes wrong. For every setting, see [running-the-server.md](run
   (the tarball).
 - An API key from a model provider (Anthropic, OpenAI, Google Gemini, DeepSeek, NVIDIA), or a
   local OpenAI-compatible server such as Ollama or LM Studio.
-- Optional, for bot computers: Docker or Podman, about 1.5 GB of disk for the image, and
+- Optional, for bot computers: Docker or Podman, about 2.6 GB of disk for the image (it includes Chromium and the Word, Excel, PowerPoint and PDF tools), and
   unprivileged user namespaces (see [Troubleshooting](#troubleshooting)).
 
 ## Install

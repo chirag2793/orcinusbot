@@ -1,4 +1,7 @@
 import * as React from "react";
+import { ArtifactsView } from "../artifacts/ArtifactsView";
+import { MemoryView } from "../memory/MemoryView";
+import { SkillsView } from "../skills/SkillsView";
 import * as Dialog from "@radix-ui/react-dialog";
 import { useQuery } from "@tanstack/react-query";
 import { X } from "lucide-react";
@@ -321,6 +324,15 @@ export function BotDialogs(): React.ReactElement {
                   <TabsTrigger value="folders">
                     <FormattedMessage id="bots.tabFolders" defaultMessage="Folders" />
                   </TabsTrigger>
+                  <TabsTrigger value="memory">
+                    <FormattedMessage id="bots.tabMemory" defaultMessage="Memory" />
+                  </TabsTrigger>
+                  <TabsTrigger value="skills">
+                    <FormattedMessage id="bots.tabSkills" defaultMessage="Skills" />
+                  </TabsTrigger>
+                  <TabsTrigger value="files">
+                    <FormattedMessage id="bots.tabFiles" defaultMessage="Files" />
+                  </TabsTrigger>
                 </TabsList>
                 <TabsContent value="settings">
                   <BotForm mode="configure" />
@@ -337,6 +349,15 @@ export function BotDialogs(): React.ReactElement {
                 </TabsContent>
                 <TabsContent value="folders">
                   {selectedBot ? <FoldersTab botId={selectedBot.id} /> : null}
+                </TabsContent>
+                <TabsContent value="memory">
+                  {selectedBot ? <MemoryView bot={selectedBot} /> : null}
+                </TabsContent>
+                <TabsContent value="skills">
+                  {selectedBot ? <SkillsView bot={selectedBot} /> : null}
+                </TabsContent>
+                <TabsContent value="files">
+                  {selectedBot ? <ArtifactsView bot={selectedBot} /> : null}
                 </TabsContent>
               </Tabs>
             ) : formMode ? (

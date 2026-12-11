@@ -18,10 +18,18 @@ interface Loaded {
 
 /** The skills a bot can use, the library they come from, and the ones a bot learned by being
  *  shown a task, which only take effect once a person approves them. */
-export function SkillsView(): React.ReactElement {
+export function SkillsView({
+  bot: fixedBot,
+}: {
+  /** Set when the view sits inside one bot's own panel: that bot is used and no picker shows. */
+  readonly bot?: BotRecord | undefined;
+} = {}): React.ReactElement {
   const { api } = useUgglaApp();
   const intl = useIntl();
-  const [bot, setBot] = React.useState<BotRecord | null>(null);
+  const [picked, setPicked] = React.useState<BotRecord | null>(null);
+  const bot = fixedBot ?? picked;
+  const Root = fixedBot ? "section" : "main";
+  const Heading = fixedBot ? "h3" : "h1";
   const [loaded, setLoaded] = React.useState<Loaded | null>(null);
   const [error, setError] = React.useState<string | null>(null);
   const [reload, setReload] = React.useState(0);
@@ -62,11 +70,11 @@ export function SkillsView(): React.ReactElement {
   const allowedIds = new Set((loaded?.allowed ?? []).map((a) => a.skill_id));
 
   return (
-    <main className="stack" aria-labelledby="skills-title">
+    <Root className="stack" aria-labelledby="skills-title">
       <header className="stack">
-        <h1 id="skills-title">
+        <Heading id="skills-title">
           <FormattedMessage id="skills.title" defaultMessage="Skills" />
-        </h1>
+        </Heading>
         <p className="ui-card__description">
           <FormattedMessage
             id="skills.description"
@@ -79,14 +87,16 @@ export function SkillsView(): React.ReactElement {
           {error}
         </Banner>
       ) : null}
-      <div className="pages">
-        <BotPicker
-          selectedId={botId}
-          onSelect={(next) => {
-            setLoaded(null);
-            setBot(next);
-          }}
-        />
+      <div className={fixedBot ? "stack" : "pages"}>
+        {fixedBot ? null : (
+          <BotPicker
+            selectedId={botId}
+            onSelect={(next) => {
+              setLoaded(null);
+              setPicked(next);
+            }}
+          />
+        )}
         {bot !== null && loaded !== null ? (
           <div className="stack">
             {loaded.proposals.length > 0 ? (
@@ -264,6 +274,6 @@ export function SkillsView(): React.ReactElement {
           </div>
         ) : null}
       </div>
-    </main>
+    </Root>
   );
 }

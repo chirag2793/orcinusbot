@@ -18,11 +18,16 @@ what does not yet, and how to report a problem.
 - The bot computer image includes Word, Excel, PowerPoint and PDF tooling and LibreOffice.
 - A chat turn lists the files and pages the run made, under its reply, with links to Files and
   Pages; failed or stopped writes are not listed as made.
-- The English message catalog now has every UI message (`pnpm i18n:sync`; CI checks it), a
-  language is chosen from a saved choice, then the browser, and a new language is checked for
-  the same keys and placeholders. No second language ships yet.
+- The app is available in German (a draft that needs review by a native speaker). Choose the
+  language in Settings > General; it is remembered, and otherwise follows the browser. The English
+  catalog has every UI message (`pnpm i18n:sync`; CI checks it) and any language is checked for the
+  same keys and placeholders.
+- A bot's own panel has Memory, Skills and Files tabs next to Settings, Threads, Pages and Folders.
+- Lists and readers stack on a phone-sized screen instead of scrolling sideways.
 - A stylesheet check keeps literal colours out of the CSS so light, dark and high-contrast reach
   every element.
+- A bot can use a cheaper model for the steps that read tool output (`tool_followup_model`); usage
+  is recorded against the model that ran each step.
 - A model that keeps failing hands over to the approved fallback models on the same provider,
   optionally cheapest first (Usage & Limits).
 - Bots can ask you a question with choices (`ask_user`; the choices show as buttons), and send a

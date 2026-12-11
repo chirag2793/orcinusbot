@@ -126,4 +126,23 @@ describe("memory", () => {
     );
     expect(add).not.toHaveBeenCalled();
   });
+
+  it("inside a bot's own panel it uses that bot, shows no bot list and is not a page of its own", async () => {
+    const api = createApiClient();
+    const bots = vi.spyOn(api, "listBots").mockResolvedValue([BOT]);
+    const list = vi.spyOn(api, "listMemories").mockResolvedValue([memory()]);
+    render(
+      <AppIntlProvider>
+        <UgglaAppProvider apiClient={api} initialSession={null} initialPolicyLock={null}>
+          <MemoryView bot={BOT} />
+        </UgglaAppProvider>
+      </AppIntlProvider>,
+    );
+    expect(await screen.findByText("Prefers weekly summaries on Monday")).toBeTruthy();
+    expect(list).toHaveBeenCalledWith(BOT.id);
+    expect(bots).not.toHaveBeenCalled();
+    expect(screen.queryByRole("list", { name: "Bots" })).toBeNull();
+    expect(document.querySelector("main")).toBeNull();
+    expect(screen.getByLabelText(/Teach Researcher/)).toBeTruthy();
+  });
 });

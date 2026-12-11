@@ -807,5 +807,10 @@
   "shell.notificationsTitle": "In-app notifications",
   "shell.notificationsEmpty": "No notifications.",
   "shell.openNotificationRoute": "Open",
-  "shell.dismissNotification": "Dismiss"
+  "shell.dismissNotification": "Dismiss",
+  "settings.languageLabel": "Language",
+  "settings.languageHint": "The page reloads to change language.",
+  "bots.tabMemory": "Memory",
+  "bots.tabSkills": "Skills",
+  "bots.tabFiles": "Files"
 }

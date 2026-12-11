@@ -1,5 +1,5 @@
 import type * as React from "react";
-import { createElement } from "react";
+import { createElement, Fragment } from "react";
 import { describe, expect, it } from "vitest";
 import { render, screen } from "@testing-library/react";
 import { createIntl, createIntlCache, FormattedMessage } from "react-intl";
@@ -168,7 +168,29 @@ describe("every language has the same messages as English", () => {
     expect(globalThis.localStorage.getItem("uggla.locale")).toBe("en");
     globalThis.localStorage.setItem("uggla.locale", "xx");
     expect(detectLocale()).toBe("en");
+    saveLocale("de");
+    expect(detectLocale()).toBe("de");
     globalThis.localStorage.clear();
+  });
+
+  it("shows German text, with its placeholders filled, when the language is German", () => {
+    render(
+      createElement(AppIntlProvider, {
+        locale: "de",
+        children: createElement(
+          Fragment,
+          null,
+          createElement("span", null, createElement(FormattedMessage, { id: "nav.settings" })),
+          createElement(
+            "span",
+            null,
+            createElement(FormattedMessage, { id: "bots.countSummary", values: { count: 3 } }),
+          ),
+        ),
+      }),
+    );
+    expect(screen.getByText("Einstellungen")).toBeTruthy();
+    expect(screen.getByText("3 Bots")).toBeTruthy();
   });
 
   it("finds placeholders and tags in a message", () => {
@@ -180,10 +202,11 @@ describe("every language has the same messages as English", () => {
 
 describe("i18n catalog and ICU validation", () => {
   it("exposes supported locales and UTC default timezone", () => {
-    expect(SUPPORTED_LOCALES).toEqual(["en"]);
+    expect(SUPPORTED_LOCALES).toEqual(["en", "de"]);
     expect(DEFAULT_TIMEZONE).toBe("UTC");
     expect(resolveLocale("en-US")).toBe("en");
     expect(resolveLocale("fr")).toBe("en");
+    expect(resolveLocale("de-AT")).toBe("de");
     expect(resolveTimeZone("Invalid/Zone")).toBe("UTC");
     expect(resolveTimeZone("America/New_York")).toBe("America/New_York");
   });
@@ -196,34 +219,37 @@ describe("i18n catalog and ICU validation", () => {
     }
   });
 
-  it("has valid, non-empty ICU message strings with zero malformed or missing placeholders", () => {
-    const errors: Error[] = [];
-    const intl = createIntl(
-      {
-        locale: "en",
-        defaultLocale: "en",
-        messages: MESSAGES.en,
-        onError: (err) => {
-          errors.push(err);
+  it.each(SUPPORTED_LOCALES)(
+    "has valid, non-empty ICU message strings in %s with zero malformed or missing placeholders",
+    (locale) => {
+      const errors: Error[] = [];
+      const intl = createIntl(
+        {
+          locale,
+          defaultLocale: "en",
+          messages: MESSAGES[locale],
+          onError: (err) => {
+            errors.push(err);
+          },
         },
-      },
-      createIntlCache(),
-    );
-
-    for (const [id, message] of Object.entries(enMessages)) {
-      expect(message.trim().length, `Empty message for key ${id}`).toBeGreaterThan(0);
-      // An empty branch of a select or plural (`none {}`) is fine; an empty placeholder is not.
-      expect(message.replace(/\b\w+\s*\{\}/g, ""), `Empty placeholder {} in ${id}`).not.toContain(
-        "{}",
+        createIntlCache(),
       );
-      expect(hasBalancedBraces(message), `Unbalanced braces in ${id}`).toBe(true);
 
-      const formatted = intl.formatMessage({ id }, SAMPLE_ICU_VALUES);
-      expect(formatted.length, `Formatted output empty for ${id}`).toBeGreaterThan(0);
-    }
+      for (const [id, message] of Object.entries(MESSAGES[locale])) {
+        expect(message.trim().length, `Empty message for key ${id}`).toBeGreaterThan(0);
+        // An empty branch of a select or plural (`none {}`) is fine; an empty placeholder is not.
+        expect(message.replace(/\b\w+\s*\{\}/g, ""), `Empty placeholder {} in ${id}`).not.toContain(
+          "{}",
+        );
+        expect(hasBalancedBraces(message), `Unbalanced braces in ${id}`).toBe(true);
 
-    expect(errors).toEqual([]);
-  });
+        const formatted = intl.formatMessage({ id }, SAMPLE_ICU_VALUES);
+        expect(formatted.length, `Formatted output empty for ${id}`).toBeGreaterThan(0);
+      }
+
+      expect(errors).toEqual([]);
+    },
+  );
 });
 
 describe("formatExplicitTimestamp", () => {

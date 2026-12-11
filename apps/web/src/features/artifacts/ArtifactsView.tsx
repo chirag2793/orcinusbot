@@ -54,10 +54,18 @@ function formatSize(bytes: number): string {
 
 /** What each bot has produced: its files by kind, a preview of text, a download, and earlier
  *  versions that can be put back. */
-export function ArtifactsView(): React.ReactElement {
+export function ArtifactsView({
+  bot: fixedBot,
+}: {
+  /** Set when the view sits inside one bot's own panel: that bot is used and no picker shows. */
+  readonly bot?: BotRecord | undefined;
+} = {}): React.ReactElement {
   const { api } = useUgglaApp();
   const intl = useIntl();
-  const [bot, setBot] = React.useState<BotRecord | null>(null);
+  const [picked, setPicked] = React.useState<BotRecord | null>(null);
+  const bot = fixedBot ?? picked;
+  const Root = fixedBot ? "section" : "main";
+  const Heading = fixedBot ? "h3" : "h1";
   const [files, setFiles] = React.useState<readonly Artifact[] | null>(null);
   const [selected, setSelected] = React.useState<Artifact | null>(null);
   const [preview, setPreview] = React.useState<ArtifactPreview | null>(null);
@@ -147,11 +155,11 @@ export function ArtifactsView(): React.ReactElement {
   })).filter((g) => g.items.length > 0);
 
   return (
-    <main className="stack" aria-labelledby="files-title">
+    <Root className="stack" aria-labelledby="files-title">
       <header className="stack">
-        <h1 id="files-title">
+        <Heading id="files-title">
           <FormattedMessage id="files.title" defaultMessage="Files" />
-        </h1>
+        </Heading>
         <p className="ui-card__description">
           <FormattedMessage
             id="files.description"
@@ -164,15 +172,17 @@ export function ArtifactsView(): React.ReactElement {
           {error}
         </Banner>
       ) : null}
-      <div className="pages">
-        <BotPicker
-          selectedId={botId}
-          onSelect={(next) => {
-            setFiles(null);
-            setSelected(null);
-            setBot(next);
-          }}
-        />
+      <div className={fixedBot ? "stack" : "pages"}>
+        {fixedBot ? null : (
+          <BotPicker
+            selectedId={botId}
+            onSelect={(next) => {
+              setFiles(null);
+              setSelected(null);
+              setPicked(next);
+            }}
+          />
+        )}
         <div className="stack">
           {files !== null && files.length === 0 ? (
             <p>
@@ -279,6 +289,6 @@ export function ArtifactsView(): React.ReactElement {
           ) : null}
         </div>
       </div>
-    </main>
+    </Root>
   );
 }

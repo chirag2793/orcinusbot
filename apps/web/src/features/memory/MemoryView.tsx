@@ -18,10 +18,18 @@ function tooLong(text: string): boolean {
 
 /** What each bot remembers: read it, correct it, remove it, and approve what it picked up from
  *  untrusted content before it is allowed to shape later answers. */
-export function MemoryView(): React.ReactElement {
+export function MemoryView({
+  bot: fixedBot,
+}: {
+  /** Set when the view sits inside one bot's own panel: that bot is used and no picker shows. */
+  readonly bot?: BotRecord | undefined;
+} = {}): React.ReactElement {
   const { api } = useUgglaApp();
   const intl = useIntl();
-  const [bot, setBot] = React.useState<BotRecord | null>(null);
+  const [picked, setPicked] = React.useState<BotRecord | null>(null);
+  const bot = fixedBot ?? picked;
+  const Root = fixedBot ? "section" : "main";
+  const Heading = fixedBot ? "h3" : "h1";
   const [items, setItems] = React.useState<readonly MemoryItem[] | null>(null);
   const [error, setError] = React.useState<string | null>(null);
   const [reload, setReload] = React.useState(0);
@@ -177,11 +185,11 @@ export function MemoryView(): React.ReactElement {
   };
 
   return (
-    <main className="stack" aria-labelledby="memory-title">
+    <Root className="stack" aria-labelledby="memory-title">
       <header className="stack">
-        <h1 id="memory-title">
+        <Heading id="memory-title">
           <FormattedMessage id="memory.title" defaultMessage="Memory" />
-        </h1>
+        </Heading>
         <p className="ui-card__description">
           <FormattedMessage
             id="memory.description"
@@ -194,14 +202,16 @@ export function MemoryView(): React.ReactElement {
           {error}
         </Banner>
       ) : null}
-      <div className="pages">
-        <BotPicker
-          selectedId={botId}
-          onSelect={(next) => {
-            setItems(null);
-            setBot(next);
-          }}
-        />
+      <div className={fixedBot ? "stack" : "pages"}>
+        {fixedBot ? null : (
+          <BotPicker
+            selectedId={botId}
+            onSelect={(next) => {
+              setItems(null);
+              setPicked(next);
+            }}
+          />
+        )}
         <div className="stack">
           {bot !== null ? (
             <Card>
@@ -281,6 +291,6 @@ export function MemoryView(): React.ReactElement {
           setRemoving(null);
         }}
       />
-    </main>
+    </Root>
   );
 }

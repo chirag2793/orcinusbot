@@ -1,8 +1,9 @@
 import type { ReactElement, ReactNode } from "react";
 import { IntlProvider } from "react-intl";
+import deMessages from "./de.json" with { type: "json" };
 import enMessages from "./en.json" with { type: "json" };
 
-export const SUPPORTED_LOCALES = ["en"] as const;
+export const SUPPORTED_LOCALES = ["en", "de"] as const;
 export type SupportedLocale = (typeof SUPPORTED_LOCALES)[number];
 
 export const DEFAULT_LOCALE: SupportedLocale = "en";
@@ -13,6 +14,13 @@ export type MessageCatalog = Readonly<Record<string, string>>;
 
 export const MESSAGES: Readonly<Record<SupportedLocale, MessageCatalog>> = {
   en: enMessages,
+  de: deMessages,
+};
+
+/** Each language in its own name, so a person can find theirs whatever language is showing. */
+export const LOCALE_NAMES: Readonly<Record<SupportedLocale, string>> = {
+  en: "English",
+  de: "Deutsch",
 };
 
 /**

@@ -362,3 +362,15 @@
   overflow-wrap: anywhere;
   font-weight: 600;
 }
+
+/* A phone: the list and the reader stack instead of sitting side by side, so nothing scrolls
+   sideways at 360px. */
+@media (max-width: 40rem) {
+  .pages {
+    grid-template-columns: minmax(0, 1fr);
+  }
+
+  .question-card__options > button {
+    flex: 1 1 auto;
+  }
+}
