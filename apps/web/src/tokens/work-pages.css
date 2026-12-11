@@ -348,6 +348,12 @@
   list-style: none;
 }
 
+.file-panel__body {
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-3);
+}
+
 .file-panel {
   position: sticky;
   top: var(--space-4);
@@ -433,4 +439,87 @@
   font-size: var(--text-sm);
   white-space: pre-wrap;
   overflow-wrap: anywhere;
+}
+
+/* Bots to open or make, on the empty chat. */
+.chat-hero__bots {
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-2);
+  width: min(100%, 44rem);
+  margin-top: var(--space-4);
+  text-align: start;
+}
+
+.chat-hero__bots > h2 {
+  margin: 0;
+  font-size: var(--text-sm);
+  font-weight: 600;
+  color: var(--text-muted);
+}
+
+.bot-cards {
+  display: grid;
+  grid-template-columns: repeat(auto-fill, minmax(15rem, 1fr));
+  gap: var(--space-2);
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+
+.bot-card {
+  display: flex;
+  align-items: center;
+  gap: var(--space-3);
+  width: 100%;
+  height: 100%;
+  padding: var(--space-2) var(--space-3);
+  border: 1px solid var(--border-subtle);
+  border-radius: var(--radius-lg);
+  background-color: var(--bg-surface);
+  color: var(--text-primary);
+  font: inherit;
+  text-align: start;
+  cursor: pointer;
+}
+
+.bot-card:hover {
+  background-color: var(--bg-subtle);
+}
+
+.bot-card:focus-visible {
+  outline: none;
+  box-shadow: var(--focus-ring);
+}
+
+.bot-card--new {
+  border-style: dashed;
+}
+
+.bot-card__text {
+  display: flex;
+  flex-direction: column;
+  min-width: 0;
+}
+
+.bot-card__name {
+  display: flex;
+  align-items: center;
+  gap: var(--space-2);
+  font-weight: 600;
+}
+
+.bot-card__about {
+  font-size: var(--text-sm);
+  color: var(--text-muted);
+  overflow-wrap: anywhere;
+}
+
+.bot-card__tag {
+  padding: 0 var(--space-2);
+  border-radius: var(--radius-full);
+  background-color: var(--accent-subtle);
+  color: var(--accent-subtle-text);
+  font-size: var(--text-sm);
+  font-weight: 500;
 }

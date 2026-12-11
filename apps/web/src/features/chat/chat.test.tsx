@@ -295,6 +295,69 @@ describe("BotsAndChatView", () => {
     );
   });
 
+  it("shows other bots and ready-made ones on an empty chat, and a template fills the new bot's form", async () => {
+    const user = userEvent.setup();
+    const harness = createTestHarness({
+      bots: [BOT_1, { ...BOT_1, id: "bot-2", name: "Meeting follow-up" }],
+      sessions: [],
+    });
+    vi.spyOn(harness.api, "listModels").mockResolvedValue({
+      provider: "deepseek",
+      detected: true,
+      default_model: "deepseek-chat",
+      models: [{ id: "deepseek-chat" }],
+    });
+    renderChatView(harness, { initialBotId: "bot-1" });
+
+    const explore = await screen.findByRole("region", { name: "Explore bots" });
+    // The other bot is there to open; its template is not offered again.
+    expect(within(explore).getByText("Meeting follow-up")).toBeInTheDocument();
+    expect(within(explore).queryByRole("button", { name: /Create Meeting follow-up/ })).toBeNull();
+    await user.click(
+      within(explore).getByRole("button", { name: "Create Research brief from a template" }),
+    );
+
+    const dialog = await screen.findByRole("dialog");
+    expect(within(dialog).getByLabelText(/bot name/i)).toHaveValue("Research brief");
+    expect(within(dialog).getByLabelText<HTMLTextAreaElement>(/instructions/i).value).toMatch(
+      /one-page brief/,
+    );
+    await user.click(within(dialog).getByRole("button", { name: "Feedback digest" }));
+    expect(within(dialog).getByLabelText(/bot name/i)).toHaveValue("Feedback digest");
+    await user.click(within(dialog).getByRole("button", { name: /create bot/i }));
+    expect(harness.spies.createBot).toHaveBeenCalledWith(
+      expect.objectContaining({
+        name: "Feedback digest",
+        config: expect.objectContaining({
+          system_prompt: expect.stringContaining("recurring themes") as unknown,
+        }) as unknown,
+      }),
+    );
+  });
+
+  it("offers other bots when a message starts with @ and completes the name", async () => {
+    const user = userEvent.setup();
+    const harness = createTestHarness({
+      bots: [BOT_1, { ...BOT_1, id: "bot-2", name: "Meeting follow-up" }],
+      sessions: [],
+    });
+    renderChatView(harness, { initialBotId: "bot-1" });
+
+    const box = await screen.findByRole("textbox");
+    await user.type(box, "@mee");
+    const option = await screen.findByRole("option", { name: "Meeting follow-up" });
+    expect(option).toBeInTheDocument();
+    expect(screen.getByRole("combobox")).toHaveAttribute("aria-controls", "mention-menu");
+    await user.keyboard("{Enter}");
+    expect(screen.getByRole("textbox")).toHaveValue("@Meeting follow-up ");
+    expect(screen.queryByRole("listbox")).toBeNull();
+
+    // A mention that is not at the start is plain text.
+    await user.clear(screen.getByRole("textbox"));
+    await user.type(screen.getByRole("textbox"), "hello @mee");
+    expect(screen.queryByRole("listbox")).toBeNull();
+  });
+
   it("opens a bot panel whose Threads tab lists conversations other bots started", async () => {
     const user = userEvent.setup();
     const harness = createTestHarness({

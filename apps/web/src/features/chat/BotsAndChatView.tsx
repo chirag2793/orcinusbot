@@ -14,6 +14,8 @@ import { FormattedMessage, useIntl } from "react-intl";
 import { ApiError } from "../../api/client";
 import { AnswerContext, RunSteps } from "../tasks/ActivityTimeline";
 import { RunResults, resultsOf } from "../tasks/RunResults";
+import { botTemplates } from "./botTemplates";
+import { completeMention, MentionMenu, mentionMatches, mentionQuery } from "./MentionMenu";
 import { BackgroundTasks } from "../tasks/BackgroundTasks";
 import {
   createInitialAgentEventState,
@@ -23,7 +25,7 @@ import {
   type RunStreamState,
   type ToolCallEntry,
 } from "../../api/eventReducer";
-import type { ActivityStep, MessageView, RunActivity } from "../../api/types";
+import type { ActivityStep, BotRecord, MessageView, RunActivity } from "../../api/types";
 import { BrandMark } from "../../components/BrandMark";
 import { Constellation, useFitSize } from "../../components/Constellation";
 import { SafeMarkdown } from "../../components/SafeMarkdown";
@@ -51,6 +53,16 @@ import { useWorkspace } from "./workspace";
 
 /** Timeline items drawn at once; "show earlier" reveals this many more. */
 const TIMELINE_PAGE = 150;
+
+/** One line on a bot's card: the start of its instructions, else the model it uses. */
+function aboutBot(bot: BotRecord, model: string): string {
+  const raw = bot.config["system_prompt"];
+  const first = typeof raw === "string" ? (raw.trim().split("\n")[0] ?? "") : "";
+  if (first === "") {
+    return model;
+  }
+  return first.length > 90 ? `${first.slice(0, 87)}...` : first;
+}
 const LazyComputerPanel = React.lazy(() =>
   import("../liveview/LiveViewPanel").then((m) => ({ default: m.LiveViewPanel })),
 );
@@ -497,7 +509,7 @@ const TimelineRunRow = React.memo(function TimelineRunRow({
               />
             </p>
           ) : null}
-          {!active ? <RunResults results={resultsOf(run.steps)} /> : null}
+          {!active ? <RunResults results={resultsOf(run.steps)} botId={botId} /> : null}
         </div>
         <div className="turn__meta">
           {run.tainted ? <TaintBadge /> : null}
@@ -550,6 +562,8 @@ function ChatScreen({
     selectSession,
     adoptSession,
     bots,
+    selectBot,
+    startFromTemplate,
   } = useWorkspace();
   const [showConversation, setShowConversation] = React.useState(false);
   const selectedSessionId = selectedSession?.id ?? null;
@@ -589,6 +603,11 @@ function ChatScreen({
   const [isSending, setIsSending] = React.useState(false);
   const [voiceNotice, setVoiceNotice] = React.useState(false);
   const composerRef = React.useRef<HTMLTextAreaElement | null>(null);
+  // `@` at the start of a message names a bot to send it to; the menu completes the name.
+  const [caret, setCaret] = React.useState(0);
+  const [mentionIndex, setMentionIndex] = React.useState(0);
+  const [mentionClosed, setMentionClosed] = React.useState(false);
+  const pendingCaretRef = React.useRef<number | null>(null);
 
   const [timelineEl, setTimelineEl] = React.useState<HTMLDivElement | null>(null);
   const [pinnedToBottom, setPinnedToBottom] = React.useState(true);
@@ -1036,6 +1055,31 @@ function ChatScreen({
     setPinnedToBottom(el.scrollTop + el.clientHeight >= el.scrollHeight - 40);
   };
 
+  const mention = mentionQuery(draft, caret);
+  const mentionBots = mention
+    ? mentionMatches(bots, selectedBot?.id, mention.query)
+    : ([] as readonly BotRecord[]);
+  const mentionOpen = mention !== null && mentionBots.length > 0 && !mentionClosed;
+  const activeMention = mentionBots[Math.min(mentionIndex, mentionBots.length - 1)];
+  const pickMention = (bot: BotRecord): void => {
+    if (!mention) {
+      return;
+    }
+    const done = completeMention(draft, mention, caret, bot);
+    pendingCaretRef.current = done.caret;
+    setDraft(done.draft);
+    setCaret(done.caret);
+    setMentionIndex(0);
+  };
+  // After a pick, the caret goes to the end of the name, not the end of the text.
+  React.useLayoutEffect(() => {
+    const at = pendingCaretRef.current;
+    if (at !== null && composerRef.current) {
+      composerRef.current.setSelectionRange(at, at);
+      pendingCaretRef.current = null;
+    }
+  }, [draft]);
+
   const empty = totalCount === 0;
   // The welcome ring grows with the window (200px to 520px) and leaves room for the message box.
   const ringSize = useFitSize(200, 520);
@@ -1055,6 +1099,12 @@ function ChatScreen({
     }),
   ];
   const botName = selectedBot?.name ?? "";
+  // Cards on the empty chat: the other bots to open, then ready-made bots not made yet.
+  const otherBots = bots.filter((b) => b.id !== selectedBot?.id).slice(0, 4);
+  const haveNames = new Set(bots.map((b) => b.name.trim().toLowerCase()));
+  const newTemplates = botTemplates(intl)
+    .filter((t) => !haveNames.has(t.name.toLowerCase()))
+    .slice(0, Math.max(0, 4 - otherBots.length));
   // Always the newest `sendText`, so an answer goes to the chat that is open now.
   const sendTextRef = React.useRef(sendText);
   sendTextRef.current = sendText;
@@ -1215,6 +1265,66 @@ function ChatScreen({
                 ))}
               </div>
             ) : null}
+            {otherBots.length + newTemplates.length > 0 ? (
+              <section className="chat-hero__bots" aria-labelledby="explore-bots">
+                <h2 id="explore-bots">
+                  <FormattedMessage id="chat.exploreBots" defaultMessage="Explore bots" />
+                </h2>
+                <ul className="bot-cards">
+                  {otherBots.map((bot) => (
+                    <li key={bot.id}>
+                      <button
+                        type="button"
+                        className="bot-card"
+                        onClick={() => {
+                          selectBot(bot.id);
+                          composerRef.current?.focus();
+                        }}
+                      >
+                        <BotAvatar name={bot.name} config={bot.config} size={40} />
+                        <span className="bot-card__text">
+                          <span className="bot-card__name">{bot.name}</span>
+                          <span className="bot-card__about">{aboutBot(bot, modelOf(bot))}</span>
+                        </span>
+                      </button>
+                    </li>
+                  ))}
+                  {newTemplates.map((t) => (
+                    <li key={t.id}>
+                      <button
+                        type="button"
+                        className="bot-card bot-card--new"
+                        aria-label={intl.formatMessage(
+                          {
+                            id: "chat.cardCreate",
+                            defaultMessage: "Create {name} from a template",
+                          },
+                          { name: t.name },
+                        )}
+                        onClick={() => {
+                          startFromTemplate(t);
+                        }}
+                      >
+                        <BotAvatar
+                          name={t.name}
+                          config={{ avatar: { shape: "snowy", color: t.color } }}
+                          size={40}
+                        />
+                        <span className="bot-card__text">
+                          <span className="bot-card__name">
+                            {t.name}
+                            <span className="bot-card__tag">
+                              <FormattedMessage id="chat.cardNew" defaultMessage="New" />
+                            </span>
+                          </span>
+                          <span className="bot-card__about">{t.about}</span>
+                        </span>
+                      </button>
+                    </li>
+                  ))}
+                </ul>
+              </section>
+            ) : null}
           </div>
         ) : (
           <div
@@ -1372,10 +1482,29 @@ function ChatScreen({
           <form className="composer" onSubmit={(e) => void handleSendMessage(e)}>
             {selectedBot ? <PeekOwl draft={draft} /> : null}
             <ComposerAttachments items={attachments} onRemove={removeAttachment} />
+            {mentionOpen ? (
+              <MentionMenu
+                id="mention-menu"
+                bots={mentionBots}
+                activeIndex={Math.min(mentionIndex, mentionBots.length - 1)}
+                onPick={pickMention}
+              />
+            ) : null}
             <textarea
               ref={composerRef}
               rows={2}
               value={draft}
+              {...(mentionOpen
+                ? {
+                    role: "combobox",
+                    "aria-expanded": true,
+                    "aria-controls": "mention-menu",
+                    "aria-autocomplete": "list" as const,
+                    "aria-activedescendant": `mention-menu-${String(
+                      Math.min(mentionIndex, mentionBots.length - 1),
+                    )}`,
+                  }
+                : {})}
               aria-label={intl.formatMessage({
                 id: "chat.inputLabel",
                 defaultMessage: "Message input",
@@ -1387,8 +1516,34 @@ function ChatScreen({
               disabled={!selectedBot || isSending}
               onChange={(e) => {
                 setDraft(e.target.value);
+                setCaret(e.target.selectionStart);
+                setMentionClosed(false);
+                setMentionIndex(0);
+              }}
+              onSelect={(e) => {
+                setCaret(e.currentTarget.selectionStart);
               }}
               onKeyDown={(e) => {
+                if (mentionOpen && !e.nativeEvent.isComposing) {
+                  if (e.key === "ArrowDown" || e.key === "ArrowUp") {
+                    e.preventDefault();
+                    const step = e.key === "ArrowDown" ? 1 : -1;
+                    setMentionIndex((i) => (i + step + mentionBots.length) % mentionBots.length);
+                    return;
+                  }
+                  if ((e.key === "Enter" && !e.shiftKey) || e.key === "Tab") {
+                    e.preventDefault();
+                    if (activeMention) {
+                      pickMention(activeMention);
+                    }
+                    return;
+                  }
+                  if (e.key === "Escape") {
+                    e.preventDefault();
+                    setMentionClosed(true);
+                    return;
+                  }
+                }
                 if (e.key === "Enter" && !e.shiftKey && !e.nativeEvent.isComposing) {
                   e.preventDefault();
                   e.currentTarget.form?.requestSubmit();

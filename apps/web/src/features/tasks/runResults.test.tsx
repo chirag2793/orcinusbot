@@ -1,7 +1,9 @@
-import { describe, expect, it } from "vitest";
-import { render, screen } from "@testing-library/react";
+import { afterEach, describe, expect, it, vi } from "vitest";
+import { fireEvent, render, screen, within } from "@testing-library/react";
+import { createApiClient } from "../../api/client";
 import type { ActivityStep } from "../../api/types";
 import { AppIntlProvider } from "../../i18n";
+import { UgglaAppProvider } from "../../state/sessionStore";
 import { RunResults, resultsOf } from "./RunResults";
 
 const step = (
@@ -79,5 +81,58 @@ describe("what a run made", () => {
       </AppIntlProvider>,
     );
     expect(screen.queryByTestId("run-results")).toBeNull();
+  });
+
+  describe("opened beside the chat", () => {
+    afterEach(() => {
+      vi.restoreAllMocks();
+    });
+
+    function mount(api: ReturnType<typeof createApiClient>, label: string): void {
+      render(
+        <AppIntlProvider>
+          <UgglaAppProvider apiClient={api} initialSession={null} initialPolicyLock={null}>
+            <RunResults botId="bot-1" results={[{ kind: "file", label }]} />
+          </UgglaAppProvider>
+        </AppIntlProvider>,
+      );
+    }
+
+    it("shows a file the run made in the same panel as the Files page", async () => {
+      const api = createApiClient();
+      vi.spyOn(api, "listArtifacts").mockResolvedValue([
+        {
+          path: "reports/q3.md",
+          name: "q3.md",
+          kind: "markdown",
+          size: 10,
+          modified_at: "2026-12-10T09:00:00Z",
+          previewable: true,
+        },
+      ]);
+      vi.spyOn(api, "previewArtifact").mockResolvedValue({
+        path: "reports/q3.md",
+        text: "Revenue grew",
+        truncated: false,
+      });
+      vi.spyOn(api, "artifactHistory").mockResolvedValue([]);
+      // The tool wrote the path as the bot saw it.
+      mount(api, "/workspace/reports/q3.md");
+
+      fireEvent.click(screen.getByRole("button", { name: "/workspace/reports/q3.md" }));
+      const drawer = await screen.findByRole("dialog");
+      expect(await within(drawer).findByText("Revenue grew")).toBeTruthy();
+      expect(within(drawer).getByRole("link", { name: "Download" })).toBeTruthy();
+      fireEvent.click(within(drawer).getByRole("button", { name: "Close" }));
+      expect(screen.queryByRole("dialog")).toBeNull();
+    });
+
+    it("says so when the file is not in the list, instead of failing", async () => {
+      const api = createApiClient();
+      vi.spyOn(api, "listArtifacts").mockResolvedValue([]);
+      mount(api, "gone.md");
+      fireEvent.click(screen.getByRole("button", { name: "gone.md" }));
+      expect(await screen.findByText(/This file is not in the list yet/)).toBeTruthy();
+    });
   });
 });

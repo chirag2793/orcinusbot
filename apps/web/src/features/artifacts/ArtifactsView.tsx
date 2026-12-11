@@ -1,29 +1,14 @@
 import * as React from "react";
 import { FormattedMessage, useIntl } from "react-intl";
-import type {
-  Artifact,
-  ArtifactKind,
-  ArtifactPreview,
-  ArtifactVersion,
-  BotRecord,
-} from "../../api/types";
-import {
-  Archive,
-  Code2,
-  File as FileIcon,
-  FileText,
-  Files,
-  Image as ImageIcon,
-  Presentation,
-  Sheet,
-  X,
-  type LucideIcon,
-} from "lucide-react";
+import type { Artifact, ArtifactKind, BotRecord } from "../../api/types";
+import { Files } from "lucide-react";
 import { EmptyState } from "../../components/EmptyState";
-import { Badge, Banner, Button, Input } from "../../components/ui";
+import { Banner, Input } from "../../components/ui";
 import { formatExplicitTimestamp } from "../../i18n";
 import { useUgglaApp } from "../../state/sessionStore";
 import { BotPicker } from "../memory/BotPicker";
+import { FilePanel } from "./FilePanel";
+import { describeError as describe, formatSize, KIND_ICONS } from "./fileUtils";
 import { SharedFolders } from "./SharedFolders";
 
 const KIND_ORDER: readonly ArtifactKind[] = [
@@ -52,33 +37,6 @@ const KIND_LABELS: Readonly<Record<ArtifactKind, { id: string; defaultMessage: s
   other: { id: "files.kind.other", defaultMessage: "Other files" },
 };
 
-const KIND_ICONS: Readonly<Record<ArtifactKind, LucideIcon>> = {
-  document: FileText,
-  spreadsheet: Sheet,
-  presentation: Presentation,
-  pdf: FileText,
-  markdown: FileText,
-  image: ImageIcon,
-  text: FileText,
-  code: Code2,
-  archive: Archive,
-  other: FileIcon,
-};
-
-function describe(err: unknown): string {
-  return err instanceof Error ? err.message : String(err);
-}
-
-function formatSize(bytes: number): string {
-  if (bytes < 1024) {
-    return `${String(bytes)} B`;
-  }
-  if (bytes < 1024 * 1024) {
-    return `${(bytes / 1024).toFixed(1)} KB`;
-  }
-  return `${(bytes / (1024 * 1024)).toFixed(1)} MB`;
-}
-
 /** What each bot has produced: its files by kind, a preview of text, a download, and earlier
  *  versions that can be put back. */
 export function ArtifactsView({
@@ -95,8 +53,6 @@ export function ArtifactsView({
   const Heading = fixedBot ? "h3" : "h1";
   const [files, setFiles] = React.useState<readonly Artifact[] | null>(null);
   const [selected, setSelected] = React.useState<Artifact | null>(null);
-  const [preview, setPreview] = React.useState<ArtifactPreview | null>(null);
-  const [versions, setVersions] = React.useState<readonly ArtifactVersion[]>([]);
   const [error, setError] = React.useState<string | null>(null);
   const [reload, setReload] = React.useState(0);
   const [kind, setKind] = React.useState<ArtifactKind | "all">("all");
@@ -128,56 +84,6 @@ export function ArtifactsView({
   }, [api, botId, reload]);
 
   const selectedPath = selected?.path ?? null;
-  const selectedPreviewable = selected?.previewable === true && selected.kind !== "image";
-  React.useEffect(() => {
-    setPreview(null);
-    setVersions([]);
-    if (botId === null || selectedPath === null) {
-      return;
-    }
-    let stopped = false;
-    if (selectedPreviewable) {
-      api
-        .previewArtifact(botId, selectedPath)
-        .then((next) => {
-          if (!stopped) {
-            setPreview(next);
-          }
-        })
-        .catch((err: unknown) => {
-          if (!stopped) {
-            setError(describe(err));
-          }
-        });
-    }
-    api
-      .artifactHistory(botId, selectedPath)
-      .then((next) => {
-        if (!stopped) {
-          setVersions(next);
-        }
-      })
-      .catch(() => {
-        // No earlier versions on this server.
-      });
-    return () => {
-      stopped = true;
-    };
-  }, [api, botId, selectedPath, selectedPreviewable, reload]);
-
-  const restore = (versionId: string): void => {
-    if (botId === null) {
-      return;
-    }
-    api
-      .restoreArtifactVersion(botId, versionId)
-      .then(() => {
-        setReload((n) => n + 1);
-      })
-      .catch((err: unknown) => {
-        setError(describe(err));
-      });
-  };
 
   const needle = query.trim().toLowerCase();
   const kindsPresent = KIND_ORDER.filter((k) => (files ?? []).some((f) => f.kind === k));
@@ -346,85 +252,16 @@ export function ArtifactsView({
                 { name: selected.name },
               )}
             >
-              <div className="file-panel__head">
-                <h2>{selected.name}</h2>
-                <Button
-                  size="sm"
-                  variant="ghost"
-                  aria-label={intl.formatMessage({ id: "files.close", defaultMessage: "Close" })}
-                  onClick={() => {
-                    setSelected(null);
-                  }}
-                >
-                  <X size={16} aria-hidden="true" />
-                </Button>
-              </div>
-              <div className="work-card__meta">
-                {formatSize(selected.size)} · {formatExplicitTimestamp(selected.modified_at, "UTC")}
-              </div>
-              <div>
-                <Button asChild size="sm" variant="secondary">
-                  <a href={api.artifactDownloadUrl(bot.id, selected.path)} download={selected.name}>
-                    <FormattedMessage id="files.download" defaultMessage="Download" />
-                  </a>
-                </Button>
-              </div>
-              {preview !== null ? (
-                <>
-                  <pre className="file-panel__preview">{preview.text}</pre>
-                  {preview.truncated ? (
-                    <Badge variant="neutral">
-                      <FormattedMessage
-                        id="files.truncated"
-                        defaultMessage="Only the start is shown. Download the file for the rest."
-                      />
-                    </Badge>
-                  ) : null}
-                </>
-              ) : null}
-              {selected.kind === "image" ? (
-                <img
-                  src={api.artifactDownloadUrl(bot.id, selected.path)}
-                  alt={intl.formatMessage(
-                    { id: "files.imageAlt", defaultMessage: "Preview of {name}" },
-                    { name: selected.name },
-                  )}
-                  className="files__image"
-                />
-              ) : null}
-              {versions.length > 0 ? (
-                <section className="stack" aria-label="Versions">
-                  <h3>
-                    <FormattedMessage id="files.versions" defaultMessage="Earlier versions" />
-                  </h3>
-                  <ul className="timeline">
-                    {versions.map((v) => (
-                      <li key={v.id}>
-                        <span>
-                          {formatExplicitTimestamp(v.saved_at, "UTC")} ·{" "}
-                          {v.existed ? (
-                            formatSize(v.size)
-                          ) : (
-                            <FormattedMessage
-                              id="files.created"
-                              defaultMessage="Before the file existed"
-                            />
-                          )}
-                        </span>
-                        <Button
-                          size="sm"
-                          variant="secondary"
-                          onClick={() => {
-                            restore(v.id);
-                          }}
-                        >
-                          <FormattedMessage id="files.restore" defaultMessage="Restore" />
-                        </Button>
-                      </li>
-                    ))}
-                  </ul>
-                </section>
-              ) : null}
+              <FilePanel
+                botId={bot.id}
+                file={selected}
+                onClose={() => {
+                  setSelected(null);
+                }}
+                onRestored={() => {
+                  setReload((n) => n + 1);
+                }}
+              />
             </aside>
           ) : null}
         </div>

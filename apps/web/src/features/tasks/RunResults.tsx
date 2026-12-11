@@ -1,6 +1,13 @@
+import * as React from "react";
 import type { ReactElement } from "react";
+import * as Dialog from "@radix-ui/react-dialog";
+import { Globe } from "lucide-react";
 import { FormattedMessage } from "react-intl";
-import type { ActivityStep } from "../../api/types";
+import type { ActivityStep, Artifact } from "../../api/types";
+import { Banner } from "../../components/ui";
+import { useUgglaApp } from "../../state/sessionStore";
+import { FilePanel } from "../artifacts/FilePanel";
+import { KIND_ICONS, kindOfName } from "../artifacts/fileUtils";
 
 /** What a finished run made, taken from what its steps did. */
 export interface RunResult {
@@ -58,13 +65,99 @@ export function resultsOf(steps: readonly ActivityStep[]): readonly RunResult[] 
   return results;
 }
 
-/** What the run made, shown under its reply so the outcome is easy to find. Names are shown as
- *  text; the links go to the Files and Pages screens. */
+/** A tool writes a path as the bot saw it. The Files list names it from the workspace root. */
+function workspacePath(label: string): string {
+  return label
+    .replace(/^\.\//, "")
+    .replace(/^\/?workspace\//, "")
+    .replace(/^\//, "");
+}
+
+/** A file a run made, opened beside the conversation: the same panel as the Files page. */
+function ResultDrawer({
+  botId,
+  label,
+  onClose,
+}: {
+  readonly botId: string;
+  readonly label: string;
+  readonly onClose: () => void;
+}): ReactElement {
+  const { api } = useUgglaApp();
+  const [file, setFile] = React.useState<Artifact | null | "missing">(null);
+
+  React.useEffect(() => {
+    let stopped = false;
+    const want = workspacePath(label);
+    api
+      .listArtifacts(botId)
+      .then((list) => {
+        if (!stopped) {
+          setFile(list.find((a) => a.path === want || a.path === label) ?? "missing");
+        }
+      })
+      .catch(() => {
+        if (!stopped) {
+          setFile("missing");
+        }
+      });
+    return () => {
+      stopped = true;
+    };
+  }, [api, botId, label]);
+
+  return (
+    <Dialog.Root
+      open
+      onOpenChange={(open) => {
+        if (!open) {
+          onClose();
+        }
+      }}
+    >
+      <Dialog.Portal>
+        <Dialog.Overlay className="ui-dialog-overlay" />
+        <Dialog.Content
+          className="file-drawer"
+          aria-labelledby="result-drawer-title"
+          aria-describedby={undefined}
+        >
+          {file === null ? (
+            <Dialog.Title className="sr-only" id="result-drawer-title">
+              {label}
+            </Dialog.Title>
+          ) : file === "missing" ? (
+            <>
+              <Dialog.Title className="file-panel__title" id="result-drawer-title">
+                {label}
+              </Dialog.Title>
+              <Banner variant="info" role="status">
+                <FormattedMessage
+                  id="results.notListed"
+                  defaultMessage="This file is not in the list yet. Open Files to look for it."
+                />
+              </Banner>
+            </>
+          ) : (
+            <FilePanel botId={botId} file={file} onClose={onClose} titleId="result-drawer-title" />
+          )}
+        </Dialog.Content>
+      </Dialog.Portal>
+    </Dialog.Root>
+  );
+}
+
+/** What the run made, shown under its reply as cards so the outcome is easy to find. Names are
+ *  shown as text. With a bot, a file opens in a panel beside the chat; links go to the Files and
+ *  Pages screens. */
 export function RunResults({
   results,
+  botId,
 }: {
   readonly results: readonly RunResult[];
+  readonly botId?: string | undefined;
 }): ReactElement | null {
+  const [open, setOpen] = React.useState<string | null>(null);
   if (results.length === 0) {
     return null;
   }
@@ -74,19 +167,51 @@ export function RunResults({
         <FormattedMessage id="results.title" defaultMessage="Made in this run" />
       </h3>
       <ul className="run-results__list">
-        {results.map((result) => (
-          <li key={`${result.kind}:${result.label}`}>
-            <span className="run-results__name">{result.label}</span>{" "}
-            <a href={result.kind === "page" ? "/pages" : "/files"}>
-              {result.kind === "page" ? (
-                <FormattedMessage id="results.openPages" defaultMessage="Open in Pages" />
+        {results.map((result) => {
+          const Icon = result.kind === "page" ? Globe : KIND_ICONS[kindOfName(result.label)];
+          const card = (
+            <>
+              <span className="file-card__icon" aria-hidden="true">
+                <Icon size={18} />
+              </span>
+              <span className="run-results__name">{result.label}</span>
+            </>
+          );
+          return (
+            <li key={`${result.kind}:${result.label}`} className="run-results__item">
+              {botId !== undefined && result.kind === "file" ? (
+                <button
+                  type="button"
+                  className="run-results__card"
+                  onClick={() => {
+                    setOpen(result.label);
+                  }}
+                >
+                  {card}
+                </button>
               ) : (
-                <FormattedMessage id="results.openFiles" defaultMessage="Open in Files" />
+                <span className="run-results__card run-results__card--static">{card}</span>
               )}
-            </a>
-          </li>
-        ))}
+              <a href={result.kind === "page" ? "/pages" : "/files"}>
+                {result.kind === "page" ? (
+                  <FormattedMessage id="results.openPages" defaultMessage="Open in Pages" />
+                ) : (
+                  <FormattedMessage id="results.openFiles" defaultMessage="Open in Files" />
+                )}
+              </a>
+            </li>
+          );
+        })}
       </ul>
+      {botId !== undefined && open !== null ? (
+        <ResultDrawer
+          botId={botId}
+          label={open}
+          onClose={() => {
+            setOpen(null);
+          }}
+        />
+      ) : null}
     </section>
   );
 }

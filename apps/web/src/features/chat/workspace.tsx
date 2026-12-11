@@ -5,6 +5,7 @@ import type { BotLook } from "../../avatars/botLook";
 import { formatExplicitTimestamp } from "../../i18n";
 import { useUgglaApp } from "../../state/sessionStore";
 import { BotDialogs } from "./BotDialogs";
+import type { BotTemplate } from "./botTemplates";
 
 /** What the provider reported when the page loaded; empty when it could not list models. */
 export const NO_MODELS: ModelsView = {
@@ -36,6 +37,10 @@ export interface Workspace {
   readonly auditFeedback: string | null;
   readonly dialog: BotDialog;
   readonly setDialog: (dialog: BotDialog) => void;
+  /** The template the create-bot form starts from, if one was chosen first. */
+  readonly template: BotTemplate | null;
+  /** Opens the create-bot form with a template filled in. */
+  readonly startFromTemplate: (template: BotTemplate) => void;
   readonly setError: (message: string | null) => void;
   readonly selectBot: (botId: string) => void;
   readonly selectSession: (session: SessionRecord) => void;
@@ -87,6 +92,13 @@ export function WorkspaceProvider({
   const [errorMessage, setError] = React.useState<string | null>(null);
   const [auditFeedback, setAudit] = React.useState<string | null>(null);
   const [dialog, setDialog] = React.useState<BotDialog>(null);
+  const [template, setTemplate] = React.useState<BotTemplate | null>(null);
+  // A template only applies to the form it opened.
+  React.useEffect(() => {
+    if (dialog !== "create") {
+      setTemplate(null);
+    }
+  }, [dialog]);
   // A notice is a toast: it goes away by itself.
   React.useEffect(() => {
     if (auditFeedback === null) {
@@ -211,6 +223,11 @@ export function WorkspaceProvider({
     auditFeedback,
     dialog,
     setDialog,
+    template,
+    startFromTemplate: (next) => {
+      setTemplate(next);
+      setDialog("create");
+    },
     setError,
     selectBot: (id) => {
       setBotId(id);
