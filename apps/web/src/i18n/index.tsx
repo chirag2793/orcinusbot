@@ -31,6 +31,43 @@ export function resolveLocale(input?: string | null): SupportedLocale {
   return DEFAULT_LOCALE;
 }
 
+const LOCALE_STORAGE_KEY = "uggla.locale";
+
+/**
+ * The language to show: the one the person chose, else the browser's, else English. A language
+ * the app has no catalog for is never returned.
+ */
+export function detectLocale(): SupportedLocale {
+  try {
+    const stored = globalThis.localStorage.getItem(LOCALE_STORAGE_KEY);
+    if (stored !== null && (SUPPORTED_LOCALES as readonly string[]).includes(stored)) {
+      return stored as SupportedLocale;
+    }
+  } catch {
+    // Storage may be blocked; the browser's language still applies.
+  }
+  const preferred = typeof navigator === "undefined" ? [] : [...navigator.languages];
+  for (const tag of preferred) {
+    const lower = tag.trim().toLowerCase();
+    const match = (SUPPORTED_LOCALES as readonly string[]).find(
+      (supported) => lower === supported || lower.startsWith(`${supported}-`),
+    );
+    if (match !== undefined) {
+      return match as SupportedLocale;
+    }
+  }
+  return DEFAULT_LOCALE;
+}
+
+/** Remembers the person's choice of language for next time. */
+export function saveLocale(locale: SupportedLocale): void {
+  try {
+    globalThis.localStorage.setItem(LOCALE_STORAGE_KEY, locale);
+  } catch {
+    // The choice applies until the page is reloaded.
+  }
+}
+
 /**
  * Checks whether an IANA time zone identifier is recognized by Intl.DateTimeFormat.
  */

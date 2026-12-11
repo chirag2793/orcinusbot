@@ -13,6 +13,7 @@ import {
 import { FormattedMessage, useIntl } from "react-intl";
 import { ApiError } from "../../api/client";
 import { AnswerContext, RunSteps } from "../tasks/ActivityTimeline";
+import { RunResults, resultsOf } from "../tasks/RunResults";
 import { BackgroundTasks } from "../tasks/BackgroundTasks";
 import {
   createInitialAgentEventState,
@@ -496,6 +497,7 @@ const TimelineRunRow = React.memo(function TimelineRunRow({
               />
             </p>
           ) : null}
+          {!active ? <RunResults results={resultsOf(run.steps)} /> : null}
         </div>
         <div className="turn__meta">
           {run.tainted ? <TaintBadge /> : null}

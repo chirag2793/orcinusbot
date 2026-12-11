@@ -338,6 +338,8 @@ jobs:
         run: pnpm --dir apps/web run format:check
       - name: OpenAPI contract drift check
         run: pnpm --dir apps/web run check:openapi-drift
+      - name: Every UI message is in the English catalog
+        run: pnpm --dir apps/web run i18n:check
       - name: Web dependency license check
         run: pnpm --dir apps/web run check:licenses
       - name: Web dependency vulnerability audit (high+)

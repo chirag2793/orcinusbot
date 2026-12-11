@@ -16,6 +16,13 @@ what does not yet, and how to report a problem.
 - Bots can edit part of a file (`edit_file`, undoable), list folders, find files by name and search
   inside files.
 - The bot computer image includes Word, Excel, PowerPoint and PDF tooling and LibreOffice.
+- A chat turn lists the files and pages the run made, under its reply, with links to Files and
+  Pages; failed or stopped writes are not listed as made.
+- The English message catalog now has every UI message (`pnpm i18n:sync`; CI checks it), a
+  language is chosen from a saved choice, then the browser, and a new language is checked for
+  the same keys and placeholders. No second language ships yet.
+- A stylesheet check keeps literal colours out of the CSS so light, dark and high-contrast reach
+  every element.
 - A model that keeps failing hands over to the approved fallback models on the same provider,
   optionally cheapest first (Usage & Limits).
 - Bots can ask you a question with choices (`ask_user`; the choices show as buttons), and send a

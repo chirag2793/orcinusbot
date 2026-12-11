@@ -1,3 +1,4 @@
+import type * as React from "react";
 import { createElement } from "react";
 import { describe, expect, it } from "vitest";
 import { render, screen } from "@testing-library/react";
@@ -6,10 +7,12 @@ import enMessages from "./en.json";
 import {
   AppIntlProvider,
   DEFAULT_TIMEZONE,
+  detectLocale,
   formatExplicitTimestamp,
   MESSAGES,
   resolveLocale,
   resolveTimeZone,
+  saveLocale,
   SUPPORTED_LOCALES,
 } from "./index.tsx";
 
@@ -28,7 +31,10 @@ const REQUIRED_DOMAIN_PREFIXES = [
   "error.",
 ] as const;
 
-const SAMPLE_ICU_VALUES: Readonly<Record<string, string | number>> = {
+const SAMPLE_ICU_VALUES: Readonly<
+  Record<string, string | number | ((chunks: React.ReactNode[]) => React.ReactNode)>
+> = {
+  link: (chunks) => chunks,
   deviceId: "dev-01",
   addr: "127.0.0.1:8081",
   version: "0.1.0",
@@ -38,6 +44,31 @@ const SAMPLE_ICU_VALUES: Readonly<Record<string, string | number>> = {
   role: "admin",
   count: 2,
   n: 2,
+  policyName: "Acme policy",
+  stepNo: 3,
+  runId: "run-1",
+  bot: "Researcher",
+  cost: "€1.20",
+  minutes: 5,
+  grantId: "grant-1",
+  botLabel: "Researcher",
+  publisher: "Acme",
+  visibility: "public",
+  createdAt: "Dec 07, 2026, 10:00:00 UTC",
+  tools: "read, search",
+  holderSubject: "alice@acme.test",
+  remainingSeconds: 30,
+  sandboxId: "sbx-1",
+  transport: "websocket",
+  hint: "sk-…1234",
+  provider: "Anthropic",
+  when: "Dec 07, 2026",
+  where: "this server",
+  slug: "weekly",
+  path: "reports/q3.md",
+  period: "monthly",
+  origin: "https://example.com",
+  keyId: "key-1",
   botName: "Researcher",
   connectorId: "github",
   name: "GitHub",
@@ -100,6 +131,53 @@ function hasBalancedBraces(template: string): boolean {
   return depth === 0;
 }
 
+/** The {placeholders} and <tags> a message uses, so translations can be held to the same set. */
+function placeholdersOf(message: string): string[] {
+  const names = new Set<string>();
+  for (const match of message.matchAll(/\{\s*(\w+)\s*[,}]/g)) {
+    names.add(match[1] ?? "");
+  }
+  for (const match of message.matchAll(/<(\w+)>/g)) {
+    names.add(`<${match[1] ?? ""}>`);
+  }
+  return [...names].sort();
+}
+
+describe("every language has the same messages as English", () => {
+  it.each(Object.entries(MESSAGES).filter(([tag]) => tag !== "en"))(
+    "%s has the same keys and placeholders as en",
+    (_tag, catalog) => {
+      const missing = Object.keys(enMessages).filter((key) => !(key in catalog));
+      const extra = Object.keys(catalog).filter((key) => !(key in enMessages));
+      const changed = Object.entries(catalog)
+        .filter(
+          ([key, text]) =>
+            key in enMessages &&
+            placeholdersOf(text).join() !==
+              placeholdersOf((enMessages as Record<string, string>)[key] ?? "").join(),
+        )
+        .map(([key]) => key);
+      expect({ missing, extra, changed }).toEqual({ missing: [], extra: [], changed: [] });
+    },
+  );
+
+  it("shows the person's saved language, then the browser's, then English", () => {
+    globalThis.localStorage.clear();
+    expect(detectLocale()).toBe("en");
+    saveLocale("en");
+    expect(globalThis.localStorage.getItem("uggla.locale")).toBe("en");
+    globalThis.localStorage.setItem("uggla.locale", "xx");
+    expect(detectLocale()).toBe("en");
+    globalThis.localStorage.clear();
+  });
+
+  it("finds placeholders and tags in a message", () => {
+    expect(
+      placeholdersOf("Hi {name}, <link>go</link> {count, plural, one {# item} other {# items}}"),
+    ).toEqual(["<link>", "count", "name"]);
+  });
+});
+
 describe("i18n catalog and ICU validation", () => {
   it("exposes supported locales and UTC default timezone", () => {
     expect(SUPPORTED_LOCALES).toEqual(["en"]);
@@ -134,7 +212,10 @@ describe("i18n catalog and ICU validation", () => {
 
     for (const [id, message] of Object.entries(enMessages)) {
       expect(message.trim().length, `Empty message for key ${id}`).toBeGreaterThan(0);
-      expect(message, `Empty placeholder {} in ${id}`).not.toContain("{}");
+      // An empty branch of a select or plural (`none {}`) is fine; an empty placeholder is not.
+      expect(message.replace(/\b\w+\s*\{\}/g, ""), `Empty placeholder {} in ${id}`).not.toContain(
+        "{}",
+      );
       expect(hasBalancedBraces(message), `Unbalanced braces in ${id}`).toBe(true);
 
       const formatted = intl.formatMessage({ id }, SAMPLE_ICU_VALUES);

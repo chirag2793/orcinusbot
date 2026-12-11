@@ -3,7 +3,7 @@ import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
 import { createApiClient, type UgglaApiClient } from "../api/client";
 import { UgglaWsClient, type WsConnectionState } from "../api/wsClient";
 import type { PolicyLockState, UiSession } from "../api/types";
-import { AppIntlProvider, DEFAULT_TIMEZONE, resolveTimeZone } from "../i18n";
+import { AppIntlProvider, DEFAULT_TIMEZONE, detectLocale, resolveTimeZone } from "../i18n";
 import { LOGIN_ENABLED } from "../features/auth/flags";
 import { applyTheme, getSystemPreferredTheme, isThemeName, type ThemeName } from "../tokens/themes";
 
@@ -398,7 +398,7 @@ export function UgglaAppProvider({
 
   return (
     <QueryClientProvider client={queryClient}>
-      <AppIntlProvider locale="en" timeZone={timeZone}>
+      <AppIntlProvider locale={detectLocale()} timeZone={timeZone}>
         <UgglaAppContext.Provider value={value}>{children}</UgglaAppContext.Provider>
       </AppIntlProvider>
     </QueryClientProvider>
