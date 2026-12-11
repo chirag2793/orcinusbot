@@ -11,6 +11,10 @@ test.describe("US2: Bots & Streaming Chat (T007)", () => {
   test("creates a bot, sends a message, streams reply, and shows collapsible tool trace with secret redaction", async ({
     page,
   }) => {
+    // The raw trace of a step is part of Advanced.
+    await page.addInitScript(() => {
+      localStorage.setItem("uggla.interface-mode", "advanced");
+    });
     await openApp(page);
     await navigateViaNav(page, /chat/i);
 
@@ -34,7 +38,7 @@ test.describe("US2: Bots & Streaming Chat (T007)", () => {
     const messageBox = page.getByRole("textbox", { name: /message input/i });
     await expect(messageBox).toBeVisible();
     await messageBox.fill("Check secret handling in workspace");
-    await page.getByRole("button", { name: /send/i }).click();
+    await page.getByRole("button", { name: "Send", exact: true }).click();
 
     await expect(page.getByText(/here is your streamed reply\./i)).toBeVisible();
 
@@ -56,7 +60,7 @@ test.describe("US2: Bots & Streaming Chat (T007)", () => {
 
     const messageBox = page.getByRole("textbox", { name: /message input/i });
     await messageBox.fill("Run a slow streaming analysis");
-    await page.getByRole("button", { name: /send/i }).click();
+    await page.getByRole("button", { name: "Send", exact: true }).click();
 
     const cancelBtn = page.getByRole("button", { name: /cancel|stop generating/i });
     await expect(cancelBtn).toBeVisible();
@@ -73,7 +77,7 @@ test.describe("US2: Bots & Streaming Chat (T007)", () => {
 
     const messageBox = page.getByRole("textbox", { name: /message input/i });
     await messageBox.fill("Run a slow long stream for reconnect verification");
-    await page.getByRole("button", { name: /send/i }).click();
+    await page.getByRole("button", { name: "Send", exact: true }).click();
 
     // Wait for first delta to arrive, then drop WS mid-stream on the server.
     await expect(page.getByText(/analyzing your request/i)).toBeVisible();
@@ -89,12 +93,16 @@ test.describe("US2: Bots & Streaming Chat (T007)", () => {
   });
 
   test("neutralizes XSS payloads in tainted tool output via SafeMarkdown", async ({ page }) => {
+    // The raw trace of a step is part of Advanced.
+    await page.addInitScript(() => {
+      localStorage.setItem("uggla.interface-mode", "advanced");
+    });
     await openApp(page);
     await navigateViaNav(page, /chat/i);
 
     const messageBox = page.getByRole("textbox", { name: /message input/i });
     await messageBox.fill("Inspect xss payload");
-    await page.getByRole("button", { name: /send/i }).click();
+    await page.getByRole("button", { name: "Send", exact: true }).click();
 
     await expect(page.getByText(/here is your streamed reply\./i)).toBeVisible();
 
@@ -157,13 +165,13 @@ test.describe("US2: Bots & Streaming Chat (T007)", () => {
     await page
       .getByRole("textbox", { name: /message input/i })
       .fill("Check the containers in the background");
-    await page.getByRole("button", { name: /send/i }).click();
+    await page.getByRole("button", { name: "Send", exact: true }).click();
 
     const pill = page.getByRole("button", { name: /1 task running in the background/i });
     await pill.click();
     await page.getByRole("button", { name: /check container updates/i }).click();
     const dialog = page.getByRole("dialog");
-    await expect(dialog.getByText("Reviewing files")).toBeVisible();
+    await expect(dialog.getByText(/Review(ing|ed) files/)).toBeVisible();
     await expect(dialog.getByText("Found the compose file.")).toBeVisible();
     const results = await new AxeBuilder({ page }).include(".task-dialog").analyze();
     expect(results.violations).toEqual([]);

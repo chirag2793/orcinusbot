@@ -8,6 +8,7 @@ import { useUgglaApp } from "../../state/sessionStore";
 import {
   buildSignedApprovalPayload,
   isHighRiskClass,
+  isOneAtATime,
   normalizeOrigin,
 } from "../approvals/decision";
 import { usePendingApprovals } from "../approvals/usePendingApprovals";
@@ -156,14 +157,26 @@ export function InlineApprovals({
                   >
                     <FormattedMessage id="chat.approveOnce" defaultMessage="Approve once" />
                   </Button>
-                  <Button
-                    size="sm"
-                    variant="ghost"
-                    disabled={busyId !== null}
-                    onClick={() => void decide(approval, true, "run")}
-                  >
-                    <FormattedMessage id="chat.approveRun" defaultMessage="Approve for this run" />
-                  </Button>
+                  {isOneAtATime(approval) ? (
+                    <span className="inline-approval__note">
+                      <FormattedMessage
+                        id="chat.approveOneFile"
+                        defaultMessage="Replacing or deleting your files is approved one at a time."
+                      />
+                    </span>
+                  ) : (
+                    <Button
+                      size="sm"
+                      variant="ghost"
+                      disabled={busyId !== null}
+                      onClick={() => void decide(approval, true, "run")}
+                    >
+                      <FormattedMessage
+                        id="chat.approveRun"
+                        defaultMessage="Approve for this run"
+                      />
+                    </Button>
+                  )}
                   <Button
                     size="sm"
                     variant="secondary"

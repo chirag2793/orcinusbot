@@ -642,7 +642,7 @@ describe("BotsAndChatView", () => {
     expect(screen.getByText(/voice transcript inserted/i)).toBeInTheDocument();
   });
 
-  it("attaches a file through the files API and notes it in the draft without sending", async () => {
+  it("shows an attached file as a card, and sends it with the message as a card", async () => {
     const user = userEvent.setup();
     const harness = createTestHarness();
     const upload = vi.spyOn(harness.api, "uploadBotFile").mockResolvedValue({
@@ -669,11 +669,47 @@ describe("BotsAndChatView", () => {
         content_base64: "aGVsbG8=",
       });
     });
-    await waitFor(() => {
-      expect(composer.value).toContain("notes.txt");
-    });
-    expect(composer.value.startsWith("Read this:")).toBe(true);
+    // A card above the text box, not text in it; nothing is sent yet.
+    const card = await screen.findByRole("list", { name: /attached files/i });
+    expect(await within(card).findByText("5 B")).toBeTruthy();
+    expect(within(card).getByText("notes.txt")).toBeTruthy();
+    expect(composer.value).toBe("Read this:");
     expect(harness.spies.postMessage).not.toHaveBeenCalled();
+
+    await user.click(screen.getByRole("button", { name: /^send$/i }));
+    await waitFor(() => {
+      expect(harness.spies.postMessage).toHaveBeenCalledWith(
+        SESSION_1.id,
+        expect.objectContaining({ content: "Read this:\n[Attached file: notes.txt]" }),
+      );
+    });
+    // The sent message shows the file as a card, not the note text.
+    const sent = await screen.findByRole("list", { name: /attached files/i });
+    expect(within(sent).getByText("notes.txt")).toBeTruthy();
+    expect(screen.queryByText(/\[Attached file:/)).toBeNull();
+  });
+
+  it("lets a file be taken off before sending", async () => {
+    const user = userEvent.setup();
+    const harness = createTestHarness();
+    vi.spyOn(harness.api, "uploadBotFile").mockResolvedValue({
+      id: "file-2",
+      org_id: "org-1",
+      bot_id: BOT_1.id,
+      name: "draft.md",
+      size_bytes: 2048,
+      digest: [],
+      direction: "from_user",
+      tainted: true,
+      created_at: "2026-01-10T12:00:00Z",
+    });
+    renderChatView(harness, { initialBotId: BOT_1.id, initialSessionId: SESSION_1.id });
+    await screen.findByLabelText(/message input/i);
+    const input = screen.getByLabelText<HTMLInputElement>(/attach a file/i, { selector: "input" });
+    await user.upload(input, new File(["x".repeat(2048)], "draft.md"));
+    await user.click(await screen.findByRole("button", { name: /remove draft\.md/i }));
+    expect(screen.queryByRole("list", { name: /attached files/i })).toBeNull();
+    expect(screen.getByRole("button", { name: /^send$/i })).toBeDisabled();
   });
 
   it("refuses a file over 10 MiB without calling the API", async () => {
@@ -790,7 +826,7 @@ describe("BotsAndChatView", () => {
     ]);
     renderChatView(harness, { initialBotId: BOT_1.id, initialSessionId: SESSION_1.id });
 
-    expect(await screen.findByText("Reviewing files")).toBeTruthy();
+    expect(await screen.findByText("Reviewed files")).toBeTruthy();
     expect(screen.getByText("Looking now.")).toBeTruthy();
     await waitFor(() => {
       expect(screen.getAllByText("All good.")).toHaveLength(1);
@@ -824,5 +860,54 @@ describe("BotsAndChatView", () => {
     const turn = container.querySelector('[data-run-id="r1"]')?.textContent ?? "";
     expect(turn.indexOf("First.")).toBeLessThan(turn.indexOf("Running a command"));
     expect(turn.indexOf("Running a command")).toBeLessThan(turn.indexOf("Second."));
+  });
+
+  it("keeps a run in place when a message sent while it works joins it", async () => {
+    const user = userEvent.setup();
+    const harness = createTestHarness();
+    const { container } = renderChatView(harness, {
+      initialBotId: BOT_1.id,
+      initialSessionId: SESSION_1.id,
+    });
+    await waitFor(() => {
+      expect(harness.sockets.length).toBeGreaterThan(0);
+    });
+    const socket = harness.sockets[0] as MockWebSocket;
+    act(() => {
+      socket.simulateOpen();
+    });
+
+    const composer = screen.getByLabelText(/message input/i);
+    await user.type(composer, "Make a palindrome image");
+    await user.click(screen.getByRole("button", { name: /^send$/i }));
+    await screen.findByText("Make a palindrome image");
+    act(() => {
+      socket.simulateMessage({
+        session_id: SESSION_1.id,
+        event_seq: 1,
+        tool_call: { run_id: "run-1", call_id: "c1", tool: "shell_exec", args_redacted: "{}" },
+      });
+    });
+    await screen.findAllByText("Running a command");
+
+    // The server steers the second message into the run already going and returns its id.
+    const steer = harness.spies.postMessage.getMockImplementation();
+    harness.spies.postMessage.mockImplementationOnce(async (sessionId, req) => {
+      const resp = await steer?.(sessionId, req);
+      return { ...(resp as PostMessageResp), run_id: "run-1" };
+    });
+    await new Promise((resolve) => setTimeout(resolve, 5));
+    await user.type(composer, "Also write it in C");
+    await user.click(screen.getByRole("button", { name: /^send$/i }));
+    await screen.findByText("Also write it in C");
+
+    const order = Array.from(container.querySelectorAll("[data-timeline-item='true']")).map(
+      (el) => el.getAttribute("data-run-id") ?? el.textContent,
+    );
+    const runAt = order.indexOf("run-1");
+    const firstAt = order.findIndex((text) => text.includes("Make a palindrome image"));
+    const secondAt = order.findIndex((text) => text.includes("Also write it in C"));
+    expect(firstAt).toBeLessThan(runAt);
+    expect(runAt).toBeLessThan(secondAt);
   });
 });

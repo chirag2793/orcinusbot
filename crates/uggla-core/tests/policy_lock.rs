@@ -9,12 +9,18 @@ fn lock_forbids_each_flagged_surface() {
         disable_chrome_ext: true,
         require_verified_marketplace: true,
         disable_cloud_stt: true,
+        disable_windows_guest: true,
+        disable_macos_guest: true,
+        disable_guest_gpu: true,
     };
     for surface in [
         Surface::LocalPc,
         Surface::ChromeExt,
         Surface::UnverifiedMarketplace,
         Surface::CloudStt,
+        Surface::WindowsGuest,
+        Surface::MacosGuest,
+        Surface::GuestGpu,
     ] {
         assert_eq!(may_enable(&all_locked, surface), Err(Locked));
         // User preference must never override an enterprise lock.
@@ -29,16 +35,25 @@ fn default_lock_allows_enabling_but_risky_surfaces_default_off() {
 
     assert!(!local_defaults.local_pc_enabled);
     assert!(!local_defaults.chrome_ext_enabled);
+    assert!(!local_defaults.windows_guest_enabled);
+    assert!(!local_defaults.macos_guest_enabled);
+    assert!(!local_defaults.guest_gpu_enabled);
 
-    // Without explicit opt-in, LocalPc and ChromeExt remain off even with unlocked policy.
+    // Without explicit opt-in, extra surfaces remain off even with unlocked policy.
     assert!(!local_defaults.is_enabled(Surface::LocalPc, &default_lock));
     assert!(!local_defaults.is_enabled(Surface::ChromeExt, &default_lock));
+    assert!(!local_defaults.is_enabled(Surface::WindowsGuest, &default_lock));
+    assert!(!local_defaults.is_enabled(Surface::MacosGuest, &default_lock));
+    assert!(!local_defaults.is_enabled(Surface::GuestGpu, &default_lock));
 
     // Explicit opt-in succeeds when unlocked, and is overridden to false if locked.
     let opted_in = LocalSurfaceSettings {
         local_pc_enabled: true,
         chrome_ext_enabled: true,
         cloud_stt_enabled: true,
+        windows_guest_enabled: true,
+        macos_guest_enabled: true,
+        guest_gpu_enabled: true,
     };
     assert!(opted_in.is_enabled(Surface::LocalPc, &default_lock));
     assert!(opted_in.is_enabled(Surface::ChromeExt, &default_lock));

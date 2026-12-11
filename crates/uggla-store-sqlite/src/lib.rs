@@ -6,6 +6,7 @@ mod repo_003;
 mod repo_005;
 mod repo_006;
 mod repo_007;
+mod repo_011;
 mod repo_013;
 mod repo_017;
 mod repo_pages;
@@ -263,6 +264,9 @@ fn map_sqlx_error(err: sqlx::Error) -> StoreError {
         let msg = db_err.message().to_string();
         if msg.contains("audit is append-only") {
             return StoreError::AuditImmutable(msg);
+        }
+        if msg.contains("locked by enterprise policy") {
+            return StoreError::Constraint(msg);
         }
         return match code.as_ref() {
             "2067" | "1555" => StoreError::Conflict(msg),
@@ -533,6 +537,10 @@ impl OrgScope for SqliteOrgScope {
     }
 
     fn run_pauses(&self) -> &dyn uggla_store::RunPauseRepo {
+        self
+    }
+
+    fn extra_surfaces(&self) -> &dyn uggla_store::ExtraSurfacesRepo {
         self
     }
 }

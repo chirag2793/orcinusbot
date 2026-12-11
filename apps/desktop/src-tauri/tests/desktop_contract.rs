@@ -340,6 +340,7 @@ async fn policy_lock_verifies_signature_persists_last_good_and_fails_closed_on_e
         disable_chrome_ext: true,
         require_verified_marketplace: true,
         disable_cloud_stt: true,
+        ..Default::default()
     };
     let doc = sign_policy_document(
         org,

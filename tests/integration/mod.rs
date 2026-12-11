@@ -3,6 +3,7 @@ mod browser_live_013;
 mod budget_and_limits;
 mod budget_concurrency;
 mod desktop_policy_lock_007;
+mod extra_surfaces_011;
 mod gdpr;
 mod local_browser_016;
 mod packaging_006;

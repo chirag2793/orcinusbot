@@ -43,3 +43,10 @@ Path-escape fuzzing (symlinks, junctions, `..`, case folding, Unicode normalisat
 
 ## Complexity Tracking
 Five crates/apps are inherent; every one is independently deferrable (R7).
+
+## 7. Threat Model & Residual Risks
+- **Threat Model**: [../../docs/threat-models/011-extra-surfaces.md](../../docs/threat-models/011-extra-surfaces.md)
+- **Research Decisions Confirmed**: R1–R7 confirmed by `@chirag2793` on 2026-12-10.
+- **Residual Risks**:
+  - Local-PC and Chrome extension intentionally bypass VM isolation; mitigated by default-off opt-in, canonical root / active-tab scoping, per-action approvals (no always-allow for delete/overwrite), instant revoke ≤ 1 s, and `EnterprisePolicyLock`. Owner: `@chirag2793`, Review Date: `2027-03-01`.
+  - GPU side-channel and device-reset review, Chrome Web Store review, and Apple/Windows legal review are tracked as deferred post-exit gates (T031). Owner: `@chirag2793`, Review Date: `2027-03-01`.

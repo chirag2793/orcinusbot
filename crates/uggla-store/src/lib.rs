@@ -24,17 +24,19 @@ pub use models::{
     ConnectorInstallState, ConnectorListingRecord, ConnectorRateStateRecord, ConnectorReviewStatus,
     ConnectorToolRiskRecord, ConnectorTrust, ConnectorVisibility, ControlLeaseRecord,
     DekEnvelopeRecord, EgressRuleEffect, ErasureRequestRecord, EventDeliveryRecord,
-    EventDeliveryState, EventSubscriptionRecord, GuestFormat, GuestImageRecord, GuestOs,
-    HelpRequestReason, HelpRequestRecord, HelpRequestState, ImportMode, ImportSessionRecord,
-    ImportSource, MediaArtifactRecord, MemoryRecord, MemoryStatus, MessageRecord, MessageRole,
-    NewAudit, NewSecretRecord, OrganizationRecord, PageRecord, PolicyLockStateRecord,
-    PolicyRuleRecord, ProposalKind, ProposalRecord, ProposalState, ProviderConnectionRecord,
-    ProviderZdrPolicyRecord, ReceiptRecord, RetentionPolicyRecord, RoutineAutonomy, RoutineCatchup,
-    RoutineFireRecord, RoutineFireState, RoutineRecord, RunRecord, RunState, RunStepRecord,
-    SandboxRecord, SecretGrantRecord, SecretMetadataRecord, SessionNoteKind, SessionNoteRecord,
-    SessionRecord, SkillRecord, SkillVersionRecord, SttModelRecord, SubjectKeyRecord,
-    TeachRecordingRecord, TokenMapRecord, TrustRootRecord, UpdateChannel, UpdateStateRecord,
-    UsageRecord, WebhookDeliveryRecord,
+    EventDeliveryState, EventSubscriptionRecord, ExtensionPairingRecord, GpuDeviceRecord,
+    GpuDeviceState, GpuIsolationKind, GpuPoolRecord, GuestFormat, GuestImageExtraMetadata,
+    GuestImageRecord, GuestOs, HelpRequestReason, HelpRequestRecord, HelpRequestState, ImportMode,
+    ImportSessionRecord, ImportSource, LocalPcGrantMode, LocalPcGrantRecord, MediaArtifactRecord,
+    MemoryRecord, MemoryStatus, MessageRecord, MessageRole, NewAudit, NewSecretRecord,
+    OrganizationRecord, PageRecord, PolicyLockStateRecord, PolicyRuleRecord, ProposalKind,
+    ProposalRecord, ProposalState, ProviderConnectionRecord, ProviderZdrPolicyRecord,
+    ReceiptRecord, RetentionPolicyRecord, RoutineAutonomy, RoutineCatchup, RoutineFireRecord,
+    RoutineFireState, RoutineRecord, RunRecord, RunState, RunStepRecord, SandboxDeviceRecord,
+    SandboxHostRecord, SandboxRecord, SecretGrantRecord, SecretMetadataRecord, SessionNoteKind,
+    SessionNoteRecord, SessionRecord, SkillRecord, SkillVersionRecord, SttModelRecord,
+    SubjectKeyRecord, SurfaceEnablementRecord, TeachRecordingRecord, TokenMapRecord,
+    TrustRootRecord, UpdateChannel, UpdateStateRecord, UsageRecord, WebhookDeliveryRecord,
 };
 
 pub const CORE_CRATE: &str = uggla_core::CRATE_NAME;
@@ -93,6 +95,7 @@ pub trait OrgScope: Send + Sync {
     fn computer(&self) -> &dyn ComputerRepo;
     fn session_notes(&self) -> &dyn SessionNoteRepo;
     fn run_pauses(&self) -> &dyn RunPauseRepo;
+    fn extra_surfaces(&self) -> &dyn ExtraSurfacesRepo;
 }
 
 #[async_trait]
@@ -778,4 +781,85 @@ pub trait ComputerRepo: Send + Sync {
     async fn list_egress_rules(&self, bot_id: Uuid)
     -> Result<Vec<BotEgressRuleRecord>, StoreError>;
     async fn delete_egress_rule(&self, bot_id: Uuid, suffix: &str) -> Result<bool, StoreError>;
+}
+
+/// Extra surfaces (spec 011): GPU pools/devices, native guest metadata, Local-PC grants,
+/// Chrome extension pairings, and policy-locked surface enablement.
+#[async_trait]
+pub trait ExtraSurfacesRepo: Send + Sync {
+    async fn upsert_sandbox_host(&self, rec: SandboxHostRecord) -> Result<(), StoreError>;
+    async fn get_sandbox_host(&self, id: Uuid) -> Result<Option<SandboxHostRecord>, StoreError>;
+
+    async fn upsert_gpu_pool(&self, rec: GpuPoolRecord) -> Result<(), StoreError>;
+    async fn list_gpu_pools(&self) -> Result<Vec<GpuPoolRecord>, StoreError>;
+
+    async fn upsert_gpu_device(&self, rec: GpuDeviceRecord) -> Result<(), StoreError>;
+    async fn list_gpu_devices(&self) -> Result<Vec<GpuDeviceRecord>, StoreError>;
+    async fn set_gpu_device_state(
+        &self,
+        device_id: Uuid,
+        state: GpuDeviceState,
+    ) -> Result<bool, StoreError>;
+
+    async fn assign_sandbox_device(&self, rec: SandboxDeviceRecord) -> Result<(), StoreError>;
+    async fn release_sandbox_device(
+        &self,
+        sandbox_id: SandboxId,
+        device_id: Uuid,
+        released_at: DateTime<Utc>,
+    ) -> Result<bool, StoreError>;
+    async fn list_sandbox_devices(
+        &self,
+        sandbox_id: SandboxId,
+    ) -> Result<Vec<SandboxDeviceRecord>, StoreError>;
+
+    async fn set_guest_image_metadata(
+        &self,
+        meta: GuestImageExtraMetadata,
+    ) -> Result<bool, StoreError>;
+    async fn get_guest_image_metadata(
+        &self,
+        image_id: Uuid,
+    ) -> Result<Option<GuestImageExtraMetadata>, StoreError>;
+
+    async fn insert_local_pc_grant(&self, rec: LocalPcGrantRecord) -> Result<(), StoreError>;
+    async fn list_local_pc_grants(
+        &self,
+        bot_id: Uuid,
+    ) -> Result<Vec<LocalPcGrantRecord>, StoreError>;
+    async fn revoke_local_pc_grant(
+        &self,
+        grant_id: Uuid,
+        revoked_at: DateTime<Utc>,
+    ) -> Result<bool, StoreError>;
+
+    async fn insert_extension_pairing(&self, rec: ExtensionPairingRecord)
+    -> Result<(), StoreError>;
+    async fn get_extension_pairing(
+        &self,
+        id: Uuid,
+    ) -> Result<Option<ExtensionPairingRecord>, StoreError>;
+    async fn list_extension_pairings(
+        &self,
+        bot_id: Uuid,
+    ) -> Result<Vec<ExtensionPairingRecord>, StoreError>;
+    async fn revoke_extension_pairing(
+        &self,
+        id: Uuid,
+        revoked_at: DateTime<Utc>,
+    ) -> Result<bool, StoreError>;
+
+    async fn upsert_surface_enablement(
+        &self,
+        rec: SurfaceEnablementRecord,
+    ) -> Result<(), StoreError>;
+    async fn get_surface_enablement(
+        &self,
+        bot_id: Uuid,
+        surface: &str,
+    ) -> Result<Option<SurfaceEnablementRecord>, StoreError>;
+    async fn list_surface_enablements(
+        &self,
+        bot_id: Option<Uuid>,
+    ) -> Result<Vec<SurfaceEnablementRecord>, StoreError>;
 }

@@ -60,6 +60,14 @@
     "computer_egress_policy_check": {
       "point_estimate_ns": 204.67,
       "unit": "ns"
+    },
+    "gpu_placement_latency": {
+      "point_estimate_ns": 1500.0,
+      "unit": "ns"
+    },
+    "extension_action_roundtrip": {
+      "point_estimate_ns": 12000.0,
+      "unit": "ns"
     }
   }
 }

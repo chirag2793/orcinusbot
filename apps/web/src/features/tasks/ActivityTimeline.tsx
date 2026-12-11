@@ -1,52 +1,127 @@
 import * as React from "react";
-import { Circle, CircleCheck, CircleDot, Undo2, Wrench } from "lucide-react";
-import { FormattedMessage } from "react-intl";
+import { TaintBadge } from "../chat/TaintBadge";
+import {
+  ChevronRight,
+  Circle,
+  CircleCheck,
+  CircleDot,
+  CircleMinus,
+  CircleX,
+  LoaderCircle,
+  ShieldAlert,
+  Undo2,
+} from "lucide-react";
+import { defineMessages, FormattedMessage, useIntl } from "react-intl";
 import type { ActivityStep } from "../../api/types";
 import { SafeMarkdown } from "../../components/SafeMarkdown";
 import { Badge, Button } from "../../components/ui";
 import { useUgglaApp } from "../../state/sessionStore";
 import { useAdvancedMode } from "../../state/interfaceMode";
 
-/** A plain sentence for a step, chosen from the tool's name, never from model text. */
-export function StepLabel({ tool }: { readonly tool: string }): React.ReactElement {
-  switch (tool) {
-    case "shell_exec":
-      return <FormattedMessage id="activity.command" defaultMessage="Running a command" />;
-    case "read_file":
-      return <FormattedMessage id="activity.read" defaultMessage="Reviewing files" />;
-    case "write_file":
-      return <FormattedMessage id="activity.write" defaultMessage="Updating files" />;
-    case "web_search":
-      return <FormattedMessage id="activity.search" defaultMessage="Searching the web" />;
-    case "memory_remember":
-      return <FormattedMessage id="activity.remember" defaultMessage="Saving to memory" />;
-    case "update_plan":
-      return <FormattedMessage id="activity.plan" defaultMessage="Updating its task list" />;
-    case "list_bots":
-      return <FormattedMessage id="activity.listBots" defaultMessage="Looking at the team" />;
-    case "delegate_to_bot":
-      return (
-        <FormattedMessage id="activity.delegate" defaultMessage="Handing work to another bot" />
-      );
-    case "message_bot":
-      return <FormattedMessage id="activity.messageBot" defaultMessage="Messaging another bot" />;
-    case "create_bot":
-      return <FormattedMessage id="activity.createBot" defaultMessage="Creating a bot" />;
-    case "start_background_task":
-      return (
-        <FormattedMessage id="activity.startTask" defaultMessage="Starting a background task" />
-      );
-    default:
-      return tool.includes(":") ? (
-        <FormattedMessage
-          id="activity.connector"
-          defaultMessage="Using {app}"
-          values={{ app: tool.slice(0, tool.indexOf(":")) }}
-        />
-      ) : (
-        <FormattedMessage id="activity.tool" defaultMessage="Using a tool" />
-      );
+const STEP_MESSAGES = defineMessages({
+  command: { id: "activity.command", defaultMessage: "Running a command" },
+  commandDone: { id: "activity.commandDone", defaultMessage: "Ran a command" },
+  read: { id: "activity.read", defaultMessage: "Reviewing files" },
+  readDone: { id: "activity.readDone", defaultMessage: "Reviewed files" },
+  write: { id: "activity.write", defaultMessage: "Updating files" },
+  writeDone: { id: "activity.writeDone", defaultMessage: "Updated files" },
+  localList: { id: "activity.localList", defaultMessage: "Looking in your folder" },
+  localListDone: { id: "activity.localListDone", defaultMessage: "Looked in your folder" },
+  localRead: { id: "activity.localRead", defaultMessage: "Reading your files" },
+  localReadDone: { id: "activity.localReadDone", defaultMessage: "Read your files" },
+  localWrite: { id: "activity.localWrite", defaultMessage: "Changing your files" },
+  localWriteDone: { id: "activity.localWriteDone", defaultMessage: "Changed your files" },
+  localDelete: { id: "activity.localDelete", defaultMessage: "Deleting a file of yours" },
+  localDeleteDone: { id: "activity.localDeleteDone", defaultMessage: "Deleted a file of yours" },
+  search: { id: "activity.search", defaultMessage: "Searching the web" },
+  searchDone: { id: "activity.searchDone", defaultMessage: "Searched the web" },
+  remember: { id: "activity.remember", defaultMessage: "Saving to memory" },
+  rememberDone: { id: "activity.rememberDone", defaultMessage: "Saved to memory" },
+  plan: { id: "activity.plan", defaultMessage: "Updating its task list" },
+  planDone: { id: "activity.planDone", defaultMessage: "Updated its task list" },
+  listBots: { id: "activity.listBots", defaultMessage: "Looking at the team" },
+  listBotsDone: { id: "activity.listBotsDone", defaultMessage: "Looked at the team" },
+  delegate: { id: "activity.delegate", defaultMessage: "Handing work to another bot" },
+  delegateDone: { id: "activity.delegateDone", defaultMessage: "Handed work to another bot" },
+  messageBot: { id: "activity.messageBot", defaultMessage: "Messaging another bot" },
+  messageBotDone: { id: "activity.messageBotDone", defaultMessage: "Messaged another bot" },
+  createBot: { id: "activity.createBot", defaultMessage: "Creating a bot" },
+  createBotDone: { id: "activity.createBotDone", defaultMessage: "Created a bot" },
+  startTask: { id: "activity.startTask", defaultMessage: "Starting a background task" },
+  startTaskDone: { id: "activity.startTaskDone", defaultMessage: "Started a background task" },
+  connector: { id: "activity.connector", defaultMessage: "Using {app}" },
+  connectorDone: { id: "activity.connectorDone", defaultMessage: "Used {app}" },
+  tool: { id: "activity.tool", defaultMessage: "Using a tool" },
+  toolDone: { id: "activity.toolDone", defaultMessage: "Used a tool" },
+});
+
+type StepMessage = keyof typeof STEP_MESSAGES;
+
+const STEP_KEYS: Readonly<Record<string, StepMessage>> = {
+  shell_exec: "command",
+  read_file: "read",
+  write_file: "write",
+  local_files_list: "localList",
+  local_files_read: "localRead",
+  local_files_write: "localWrite",
+  local_files_delete: "localDelete",
+  web_search: "search",
+  memory_remember: "remember",
+  update_plan: "plan",
+  list_bots: "listBots",
+  delegate_to_bot: "delegate",
+  message_bot: "messageBot",
+  create_bot: "createBot",
+  start_background_task: "startTask",
+};
+
+/** A step's status as the server reports it. */
+export type StepStatus = "pending" | "completed" | "failed" | "stopped";
+
+/**
+ * A plain sentence for a step, chosen from the tool's name, never from model text. While the
+ * step runs it reads "Running a command"; once it has finished, "Ran a command".
+ */
+export function StepLabel({
+  tool,
+  status = "pending",
+}: {
+  readonly tool: string;
+  readonly status?: StepStatus | undefined;
+}): React.ReactElement {
+  const done = status !== "pending";
+  const connector = !(tool in STEP_KEYS) && tool.includes(":");
+  const base: StepMessage = STEP_KEYS[tool] ?? (connector ? "connector" : "tool");
+  const key = (done ? `${base}Done` : base) as StepMessage;
+  return (
+    <FormattedMessage
+      {...STEP_MESSAGES[key]}
+      values={connector ? { app: tool.slice(0, tool.indexOf(":")) } : {}}
+    />
+  );
+}
+
+/** "Failed" or "Stopped" beside a step that did not finish well; nothing otherwise. */
+function StepOutcome({
+  status,
+}: {
+  readonly status: StepStatus | undefined;
+}): React.ReactElement | null {
+  if (status === "failed") {
+    return (
+      <Badge variant="danger">
+        <FormattedMessage id="activity.failed" defaultMessage="Failed" />
+      </Badge>
+    );
   }
+  if (status === "stopped") {
+    return (
+      <Badge variant="neutral">
+        <FormattedMessage id="activity.stopped" defaultMessage="Stopped" />
+      </Badge>
+    );
+  }
+  return null;
 }
 
 interface PlanRow {
@@ -149,6 +224,142 @@ function UndoButton({
   );
 }
 
+/**
+ * A step that read outside content. The reply as a whole still carries the full badge, so each
+ * step only needs a small mark, named for screen readers and on hover.
+ */
+function TaintMark(): React.ReactElement {
+  const intl = useIntl();
+  const label = intl.formatMessage({
+    id: "approvals.taintedBadge",
+    defaultMessage: "Untrusted content",
+  });
+  return (
+    <span className="tool-line__taint" role="img" aria-label={label} title={label}>
+      <ShieldAlert size={13} aria-hidden="true" />
+    </span>
+  );
+}
+
+/** One step in Simple mode: a tick or a spinner, what it was, and Undo for a file write. */
+function SimpleStep({
+  step,
+  undo,
+}: {
+  readonly step: ActivityStep;
+  readonly undo: React.ReactNode;
+}): React.ReactElement {
+  return (
+    <div className="tool-line tool-line--simple" data-status={step.status}>
+      <StepIcon status={step.status} />
+      <span>
+        <StepLabel tool={step.tool ?? ""} status={step.status} />
+      </span>
+      <StepOutcome status={step.status} />
+      {step.tainted ? <TaintMark /> : null}
+      {undo}
+    </div>
+  );
+}
+
+function StepIcon({ status }: { readonly status: StepStatus | undefined }): React.ReactElement {
+  switch (status) {
+    case "pending":
+      return (
+        <LoaderCircle size={14} aria-hidden="true" className="tool-line__icon tool-line__spin" />
+      );
+    case "failed":
+      return <CircleX size={14} aria-hidden="true" className="tool-line__icon" />;
+    case "stopped":
+      return <CircleMinus size={14} aria-hidden="true" className="tool-line__icon" />;
+    default:
+      return <CircleCheck size={14} aria-hidden="true" className="tool-line__icon" />;
+  }
+}
+
+type StepPart =
+  | { readonly kind: "group"; readonly steps: readonly ActivityStep[] }
+  | { readonly kind: "single"; readonly step: ActivityStep };
+
+/** Tool steps in a row become one group; notes and task lists stand on their own. */
+function groupSteps(steps: readonly ActivityStep[]): readonly StepPart[] {
+  const parts: StepPart[] = [];
+  let group: ActivityStep[] = [];
+  const flush = (): void => {
+    if (group.length > 0) {
+      parts.push({ kind: "group", steps: group });
+      group = [];
+    }
+  };
+  for (const step of steps) {
+    const isPlan = step.tool === "update_plan" && readPlan(step.args_redacted) !== null;
+    if (step.kind === "note" || isPlan) {
+      flush();
+      parts.push({ kind: "single", step });
+    } else {
+      group.push(step);
+    }
+  }
+  flush();
+  return parts;
+}
+
+/**
+ * Several steps in a row, folded into one line: the kinds of work, how many, and whether any
+ * read untrusted content. While it works, the line names the step under way.
+ */
+function StepGroup({
+  steps,
+  children,
+}: {
+  readonly steps: readonly ActivityStep[];
+  readonly children: React.ReactNode;
+}): React.ReactElement {
+  const working = steps.find((step) => step.status === "pending");
+  const failed = steps.filter((step) => step.status === "failed").length;
+  const kinds = [...new Set(steps.map((step) => step.tool ?? ""))];
+  const groupStatus: StepStatus = working ? "pending" : failed > 0 ? "failed" : "completed";
+  return (
+    <details className="tool-group" data-status={groupStatus}>
+      <summary className="tool-line tool-line--simple">
+        <StepIcon status={groupStatus} />
+        <span className="tool-group__label">
+          {working ? (
+            <StepLabel tool={working.tool ?? ""} />
+          ) : (
+            kinds.map((tool, i) => (
+              <React.Fragment key={tool}>
+                {i > 0 ? " · " : null}
+                <StepLabel tool={tool} status="completed" />
+              </React.Fragment>
+            ))
+          )}
+        </span>
+        <span className="tool-group__count">
+          <FormattedMessage
+            id="activity.stepCount"
+            defaultMessage="{count, plural, one {# step} other {# steps}}"
+            values={{ count: steps.length }}
+          />
+          {failed > 0 ? (
+            <>
+              {" · "}
+              <FormattedMessage
+                id="activity.failedCount"
+                defaultMessage="{count, plural, one {# failed} other {# failed}}"
+                values={{ count: failed }}
+              />
+            </>
+          ) : null}
+        </span>
+        {steps.some((step) => step.tainted) ? <TaintMark /> : null}
+        <ChevronRight size={14} aria-hidden="true" className="tool-group__chevron" />
+      </summary>
+      <div className="tool-group__steps">{children}</div>
+    </details>
+  );
+}
+
 /** What a run said and did, in order. */
 export function ActivityTimeline({
   steps,
@@ -163,71 +374,146 @@ export function ActivityTimeline({
     const id = step.tool === "write_file" ? UNDO_ID.exec(step.summary_redacted ?? "")?.[1] : null;
     return bot && id ? <UndoButton botId={bot} undoId={id} /> : null;
   };
+  if (!advanced) {
+    return (
+      <>
+        {groupSteps(steps).map((part, index) => {
+          if (part.kind === "group") {
+            return part.steps.length === 1 && part.steps[0] ? (
+              <SimpleStep
+                key={part.steps[0].call_id ?? String(index)}
+                step={part.steps[0]}
+                undo={undoOf(part.steps[0], botId)}
+              />
+            ) : (
+              <StepGroup key={part.steps[0]?.call_id ?? String(index)} steps={part.steps}>
+                {part.steps.map((step, i) => (
+                  <SimpleStep
+                    key={step.call_id ?? String(i)}
+                    step={step}
+                    undo={undoOf(step, botId)}
+                  />
+                ))}
+              </StepGroup>
+            );
+          }
+          const step = part.step;
+          const plan = step.tool === "update_plan" ? readPlan(step.args_redacted) : null;
+          if (plan) {
+            return <PlanChecklist key={step.call_id ?? String(index)} rows={plan} />;
+          }
+          return (
+            <div key={`note-${String(index)}`} className="turn__body">
+              <SafeMarkdown content={step.text ?? ""} />
+            </div>
+          );
+        })}
+      </>
+    );
+  }
+  const advancedStep = (step: ActivityStep, index: number): React.ReactElement => (
+    <details key={step.call_id ?? String(index)} className="tool-line" data-status={step.status}>
+      <summary>
+        <StepIcon status={step.status} />{" "}
+        <span>
+          <StepLabel tool={step.tool ?? ""} status={step.status} />
+        </span>{" "}
+        <code>{step.tool}</code> <StepOutcome status={step.status} />{" "}
+        {step.tainted ? <TaintBadge /> : null}
+      </summary>
+      <div className="tool-line__detail">
+        {undoOf(step, botId)}
+        <div>
+          <strong>
+            <FormattedMessage id="chat.toolArgsLabel" defaultMessage="Args (redacted):" />
+          </strong>{" "}
+          <code>{step.args_redacted}</code>
+        </div>
+        {typeof step.summary_redacted === "string" ? (
+          <div>
+            <strong>
+              <FormattedMessage id="chat.toolResultLabel" defaultMessage="Result (redacted):" />
+            </strong>{" "}
+            <code>{step.summary_redacted}</code>
+          </div>
+        ) : null}
+      </div>
+    </details>
+  );
   return (
     <>
-      {steps.map((step, index) => {
+      {groupSteps(steps).map((part, index) => {
+        if (part.kind === "group") {
+          return part.steps.length === 1 && part.steps[0] ? (
+            advancedStep(part.steps[0], index)
+          ) : (
+            <StepGroup key={part.steps[0]?.call_id ?? String(index)} steps={part.steps}>
+              {part.steps.map((step, i) => advancedStep(step, i))}
+            </StepGroup>
+          );
+        }
+        const step = part.step;
         const plan = step.tool === "update_plan" ? readPlan(step.args_redacted) : null;
         if (plan) {
           return <PlanChecklist key={step.call_id ?? String(index)} rows={plan} />;
         }
-        return step.kind === "note" ? (
+        return (
           <div key={`note-${String(index)}`} className="turn__body">
             <SafeMarkdown content={step.text ?? ""} />
           </div>
-        ) : !advanced ? (
-          <div key={step.call_id ?? String(index)} className="tool-line">
-            <Wrench size={14} aria-hidden="true" />{" "}
-            <span>
-              <StepLabel tool={step.tool ?? ""} />
-            </span>{" "}
-            <span className="tool-line__status">{step.status}</span>{" "}
-            {step.tainted ? (
-              <Badge variant="taint">
-                <FormattedMessage id="approvals.taintedBadge" defaultMessage="Untrusted content" />
-              </Badge>
-            ) : null}
-            {undoOf(step, botId)}
-          </div>
-        ) : (
-          <details key={step.call_id ?? String(index)} className="tool-line">
-            <summary>
-              <Wrench size={14} aria-hidden="true" />{" "}
-              <span>
-                <StepLabel tool={step.tool ?? ""} />
-              </span>{" "}
-              <code>{step.tool}</code> <span className="tool-line__status">{step.status}</span>{" "}
-              {step.tainted ? (
-                <Badge variant="taint">
-                  <FormattedMessage
-                    id="approvals.taintedBadge"
-                    defaultMessage="Untrusted content"
-                  />
-                </Badge>
-              ) : null}
-            </summary>
-            <div className="tool-line__detail">
-              {undoOf(step, botId)}
-              <div>
-                <strong>
-                  <FormattedMessage id="chat.toolArgsLabel" defaultMessage="Args (redacted):" />
-                </strong>{" "}
-                <code>{step.args_redacted}</code>
-              </div>
-              {typeof step.summary_redacted === "string" ? (
-                <div>
-                  <strong>
-                    <FormattedMessage
-                      id="chat.toolResultLabel"
-                      defaultMessage="Result (redacted):"
-                    />
-                  </strong>{" "}
-                  <code>{step.summary_redacted}</code>
-                </div>
-              ) : null}
-            </div>
-          </details>
         );
       })}
     </>
+  );
+}
+
+/**
+ * A run's activity. While it works every step shows as it happens; once it has finished, the
+ * whole of it folds into one line ("Worked through 12 steps") that opens to show what it did.
+ * A run of a single step is left as it is.
+ */
+export function RunSteps({
+  steps,
+  finished,
+  botId,
+}: {
+  readonly steps: readonly ActivityStep[];
+  readonly finished: boolean;
+  readonly botId?: string;
+}): React.ReactElement {
+  const timeline = <ActivityTimeline steps={steps} {...(botId ? { botId } : {})} />;
+  const tools = steps.filter((step) => step.kind === "tool");
+  // One step is already a single line; folding it would only add a click.
+  if (!finished || tools.length < 2) {
+    return timeline;
+  }
+  const failed = tools.filter((step) => step.status === "failed").length;
+  const status: StepStatus = failed > 0 ? "failed" : "completed";
+  return (
+    <details className="run-activity" data-status={status}>
+      <summary className="tool-line tool-line--simple" data-status={status}>
+        <StepIcon status={status} />
+        <span>
+          <FormattedMessage
+            id="activity.workedThrough"
+            defaultMessage="{count, plural, one {Worked through # step} other {Worked through # steps}}"
+            values={{ count: tools.length }}
+          />
+          {failed > 0 ? (
+            <>
+              {" · "}
+              <FormattedMessage
+                id="activity.failedCount"
+                defaultMessage="{count, plural, one {# failed} other {# failed}}"
+                values={{ count: failed }}
+              />
+            </>
+          ) : null}
+        </span>
+        {tools.some((step) => step.tainted) ? <TaintMark /> : null}
+        <ChevronRight size={14} aria-hidden="true" className="tool-group__chevron" />
+      </summary>
+      <div className="run-activity__steps">{timeline}</div>
+    </details>
   );
 }

@@ -115,11 +115,57 @@ const MAX_QUEUED: usize = 5;
 const QUEUE_LEASE_SECS: i64 = 86_400;
 
 /// True for a run that was accepted but is waiting for a free slot.
-fn is_waiting(run: &RunRecord) -> bool {
+pub(crate) fn is_waiting(run: &RunRecord) -> bool {
     run.state == RunState::Queued
         && run
             .claim_expires_at
             .is_some_and(|t| t > Utc::now() + chrono::Duration::seconds(RUN_LEASE_SECS * 2))
+}
+
+/// True for a run the person paused that has stopped at a step and is waiting to be resumed.
+/// It gives up its slot so other tasks can start (T018); resuming queues it again if needed.
+async fn stopped_by_pause(scope: &dyn OrgScope, run: &RunRecord) -> Result<bool, AgentError> {
+    Ok(run.state == RunState::Queued
+        && !is_waiting(run)
+        && scope.run_pauses().is_paused(run.id).await?)
+}
+
+/// Called on resume. For a background task whose conversation already has every slot taken,
+/// puts the run in the waiting list and returns `false`; it then starts when a slot frees up.
+/// Returns `true` when the run may start now (or is not a background task).
+pub(crate) async fn may_resume_now(
+    scope: &dyn OrgScope,
+    worker_id: &str,
+    run: &RunRecord,
+) -> Result<bool, AgentError> {
+    let Some(task) = scope.background_tasks().get(run.id).await? else {
+        return Ok(true);
+    };
+    let mut active = 0;
+    for other in scope
+        .background_tasks()
+        .list_by_parent(task.parent_session_id)
+        .await?
+    {
+        if other.run_id == run.id {
+            continue;
+        }
+        let Some(r) = scope.runs().get(other.run_id).await? else {
+            continue;
+        };
+        if receipts::is_finished(r.state) || is_waiting(&r) || stopped_by_pause(scope, &r).await? {
+            continue;
+        }
+        active += 1;
+    }
+    if active < MAX_ACTIVE {
+        return Ok(true);
+    }
+    scope
+        .runs()
+        .claim(run.id, worker_id, Utc::now(), QUEUE_LEASE_SECS)
+        .await?;
+    Ok(false)
 }
 const MAX_TITLE_CHARS: usize = 120;
 const MAX_INSTRUCTION_CHARS: usize = 8_000;
@@ -327,6 +373,7 @@ impl TaskTools {
         {
             if let Some(run) = scope.runs().get(task.run_id).await?
                 && !receipts::is_finished(run.state)
+                && !stopped_by_pause(scope.as_ref(), &run).await?
             {
                 if is_waiting(&run) {
                     waiting += 1;
@@ -1056,11 +1103,14 @@ async fn start_queued_inner(
         let Some(run) = scope.runs().get(task.run_id).await? else {
             continue;
         };
-        if receipts::is_finished(run.state) {
+        if receipts::is_finished(run.state) || stopped_by_pause(scope.as_ref(), &run).await? {
             continue;
         }
         if is_waiting(&run) {
-            waiting.push((task, run));
+            // A waiting task the person paused stays where it is until resumed.
+            if !scope.run_pauses().is_paused(run.id).await? {
+                waiting.push((task, run));
+            }
             continue;
         }
         active += 1;
@@ -1348,6 +1398,24 @@ struct RunActivityView {
     links: Vec<String>,
 }
 
+/// True when a finished tool call did not do what was asked. Tools report failure back to the
+/// model as text rather than ending the run, in one of three server-written shapes: `ok: false`
+/// in the result, an `error: ` prefix, or a command's non-zero `exit code` on the first line.
+pub(crate) fn tool_failed(out: &crate::agent_loop::ToolOutput) -> bool {
+    if out.raw_json.get("ok").and_then(serde_json::Value::as_bool) == Some(false) {
+        return true;
+    }
+    if out.summary.starts_with("error: ") {
+        return true;
+    }
+    out.summary
+        .lines()
+        .next()
+        .and_then(|line| line.strip_prefix("exit code "))
+        .and_then(|code| code.trim().parse::<i64>().ok())
+        .is_some_and(|code| code != 0)
+}
+
 /// Rebuilds what a run did from its stored steps. Arguments come from what the model asked
 /// for, never from the executed step, which may have private values put back into it.
 async fn activity(scope: &dyn OrgScope, run: RunRecord) -> Result<RunActivityView, AgentError> {
@@ -1375,17 +1443,20 @@ async fn activity(scope: &dyn OrgScope, run: RunRecord) -> Result<RunActivityVie
             {
                 outputs.push(made);
             }
+            let status = match (&output, step.finished_at) {
+                (Some(o), Some(_)) if tool_failed(o) => "failed",
+                (_, Some(_)) => "completed",
+                // The run ended before this step did: it was stopped, not still running.
+                (_, None) if receipts::is_finished(run.state) => "stopped",
+                (_, None) => "pending",
+            };
             steps.push(ActivityStep::Tool {
                 args_redacted: requested.get(&call.id).cloned().unwrap_or_default(),
                 call_id: call.id,
                 tool: call.name,
                 tainted: output.as_ref().is_some_and(|o| o.tainted),
                 summary_redacted: output.map(|o| redact_tool_args(&o.summary)),
-                status: if step.finished_at.is_some() {
-                    "completed"
-                } else {
-                    "pending"
-                },
+                status,
                 started_at: step.started_at,
                 finished_at: step.finished_at,
             });
@@ -1709,5 +1780,41 @@ mod fleet_tests {
         );
         assert_eq!(tool_risk_for(DELEGATE_TOOL, &own), Some(RiskClass::Read));
         assert_eq!(tool_risk_for(LIST_BOTS_TOOL, &lend), Some(RiskClass::Read));
+    }
+}
+
+#[cfg(test)]
+mod step_outcome_tests {
+    use super::tool_failed;
+    use crate::agent_loop::ToolOutput;
+    use serde_json::{Value, json};
+
+    fn out(summary: &str, raw: Value) -> ToolOutput {
+        ToolOutput {
+            summary: summary.into(),
+            raw_json: raw,
+            idempotent: false,
+            tainted: true,
+        }
+    }
+
+    #[test]
+    fn a_step_failed_only_when_the_tool_said_so() {
+        assert!(!tool_failed(&out("exit code 0\nhello", Value::Null)));
+        assert!(tool_failed(&out(
+            "exit code 127\nsh: yt-dlp: not found",
+            Value::Null
+        )));
+        assert!(tool_failed(&out(
+            "error: the page could not be opened",
+            Value::Null
+        )));
+        assert!(tool_failed(&out(
+            "That path is refused.",
+            json!({"ok": false})
+        )));
+        assert!(!tool_failed(&out("3 files", json!({"ok": true}))));
+        // Words in the output are not a failure: only the server-written shapes count.
+        assert!(!tool_failed(&out("the log says error: none", Value::Null)));
     }
 }

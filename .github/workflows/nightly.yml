@@ -471,9 +471,59 @@ jobs:
           echo "Deferred Track 2 (Owner: @chirag2793, stage: post-S2 study): Real-site compatibility study across top web workflows."
           echo "Deferred Track 3 (Owner: @chirag2793, stage: release readiness): 3 consecutive green nightly runs covering fuzz-013 & nightly-013-computer."
 
+  fuzz-011:
+    name: 011 Extra Surfaces Extended Fuzz (1h budget) [@chirag2793]
+    runs-on: ubuntu-24.04
+    steps:
+      - uses: actions/checkout@v4
+      - uses: dtolnay/rust-toolchain@nightly
+      - name: Run 011 fuzz targets (1h budget across path_confine, extdriver_protocol, native_guest_ax_tree)
+        run: |
+          cargo install --locked cargo-fuzz || true
+          if command -v cargo-fuzz >/dev/null 2>&1; then
+            for t in localpc_path_confine extdriver_protocol native_guest_ax_tree; do
+              cargo +nightly fuzz run --fuzz-dir crates/uggla-sandbox/fuzz --target x86_64-unknown-linux-gnu "$t" -- -max_total_time=1200
+            done
+          fi
+      - name: Switch to pinned stable for smoke mutations
+        uses: dtolnay/rust-toolchain@master
+        with:
+          toolchain: "1.100.1"
+      - name: Run fuzz_011 deterministic mutations
+        run: cargo test --locked -p uggla-tests --test security fuzz_011 -- --nocapture
+
+  nightly-011-extra-surfaces:
+    name: 011 Path-Escape, GPU Placement, Extension Lint & Leak Canaries [@chirag2793]
+    runs-on: ubuntu-24.04
+    steps:
+      - uses: actions/checkout@v4
+      - uses: dtolnay/rust-toolchain@master
+        with:
+          toolchain: "1.100.1"
+      - name: Run 011 nightly verification & extension manifest lint
+        run: |
+          node apps/chrome-extension/scripts/build-extension.mjs --lint-only
+          cargo test --locked -p uggla-localpc -p uggla-extdriver -p uggla-guest-windows -p uggla-guest-macos
+          cargo test --locked -p uggla-sandbox --test gpu_placement
+          cargo test --locked -p uggla-tests --test props extra_surfaces_011 -- --nocapture
+          cargo test --locked -p uggla-tests --test integration extra_surfaces_011 -- --nocapture
+          cargo test --locked -p uggla-tests --test security -- failure_injection_011 leak_canaries_011 fuzz_011 --nocapture
+
+  deferred-011-tracks:
+    name: 011 Deferred Tracks (Store, Legal & GPU Side-Channel Reviews) [@chirag2793]
+    if: github.event.schedule == '0 2 * * 1' || github.event_name == 'workflow_dispatch'
+    runs-on: ubuntu-24.04
+    steps:
+      - uses: actions/checkout@v4
+      - name: Deferred external review tracks (T031)
+        run: |
+          echo "Deferred Track 1 (Owner: @chirag2793, stage: post-build): Chrome Web Store extension submission review."
+          echo "Deferred Track 2 (Owner: @chirag2793, stage: post-build): Apple/Windows guest OS licensing legal review."
+          echo "Deferred Track 3 (Owner: @chirag2793, stage: post-build): GPU side-channel and device-reset security review."
+
   notify-on-failure:
     name: Notify Owner on Nightly Failure (@chirag2793)
-    needs: [coverage-and-mutation, nightly-fuzz, soak-and-chaos-002, fuzz-002, fuzz-003, erasure-and-soak-003, fuzz-005, nightly-005-connectors, fuzz-006, nightly-006-routines, fuzz-007, nightly-007-desktop, fuzz-013, nightly-013-computer, live-browser-013, nightly-stress-and-tsan, web-nightly-soak-and-a11y]
+    needs: [coverage-and-mutation, nightly-fuzz, soak-and-chaos-002, fuzz-002, fuzz-003, erasure-and-soak-003, fuzz-005, nightly-005-connectors, fuzz-006, nightly-006-routines, fuzz-007, nightly-007-desktop, fuzz-011, nightly-011-extra-surfaces, fuzz-013, nightly-013-computer, live-browser-013, nightly-stress-and-tsan, web-nightly-soak-and-a11y]
     if: failure()
     runs-on: ubuntu-24.04
     steps:

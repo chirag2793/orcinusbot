@@ -1,0 +1,18 @@
+<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="utf-8" />
+    <title>Uggla Browser Bridge</title>
+  </head>
+  <body>
+    <main>
+      <h1>Uggla Browser Bridge</h1>
+      <p id="status">Not paired (off by default).</p>
+      <label for="pairing-code">Pairing code</label>
+      <input id="pairing-code" type="text" autocomplete="off" />
+      <button id="pair-btn" type="button">Pair</button>
+      <button id="revoke-btn" type="button">Disconnect &amp; Revoke</button>
+    </main>
+    <script type="module" src="dist/popup.js"></script>
+  </body>
+</html>

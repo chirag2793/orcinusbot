@@ -37,7 +37,6 @@ import { Badge, Banner, Button, Card, SkipLink, TooltipProvider } from "../compo
 import { BrandMark } from "../components/BrandMark";
 import { usePendingApprovals } from "../features/approvals/usePendingApprovals";
 import { AuthView } from "../features/auth/AuthView";
-import { ChangePasswordView } from "../features/auth/ChangePasswordView";
 import { CommandPalette } from "../features/chat/CommandPalette";
 import { ConversationList } from "../features/chat/ConversationList";
 import { useWorkspace, WorkspaceProvider } from "../features/chat/workspace";
@@ -525,15 +524,6 @@ export function AppShell({ children }: AppShellProps = {}): React.ReactElement {
           ) : null}
 
           <div className="app-main">
-            {signedIn ? null : (
-              <header className="app-signed-out">
-                <BrandMark />
-                <Badge variant="neutral">
-                  <FormattedMessage id="shell.signedOutBadge" defaultMessage="Signed out" />
-                </Badge>
-              </header>
-            )}
-
             {notificationsOpen ? (
               <section
                 id="shell-notifications-panel"
@@ -652,21 +642,8 @@ export function AppShell({ children }: AppShellProps = {}): React.ReactElement {
   );
 }
 
-/** Until the starting password is replaced, nothing else in the app is reachable. */
-function PasswordGate({ children }: { readonly children: React.ReactNode }): React.ReactElement {
-  const { session } = useUgglaApp();
-  if (session?.authenticated && session.password_change_required === true) {
-    return <ChangePasswordView />;
-  }
-  return <>{children}</>;
-}
-
 const rootRoute = createRootRoute({
-  component: () => (
-    <PasswordGate>
-      <AppShell />
-    </PasswordGate>
-  ),
+  component: AppShell,
 });
 
 const indexRoute = createRoute({

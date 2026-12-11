@@ -9,6 +9,10 @@ members = [
     "crates/uggla-store-sqlite",
     "crates/uggla-sandbox",
     "crates/uggla-guest",
+    "crates/uggla-guest-windows",
+    "crates/uggla-guest-macos",
+    "crates/uggla-localpc",
+    "crates/uggla-extdriver",
     "crates/uggla-vault",
     "crates/uggla-approvals",
     "crates/uggla-tools",
@@ -73,6 +77,7 @@ hickory-resolver = "0.26"
 hmac = "0.12"
 http = "1"
 idna = "1"
+libc = "0.2"
 jsonschema = { version = "0.64.1", default-features = false, features = ["idna"] }
 keyring = { version = "3", features = ["apple-native", "windows-native", "sync-secret-service", "crypto-rust", "vendored"] }
 libsqlite3-sys = { version = "0.30", features = ["bundled-sqlcipher-vendored-openssl"] }
@@ -104,6 +109,7 @@ tower-http = { version = "0.6", features = ["trace", "fs"] }
 tracing = "0.1"
 tracing-subscriber = { version = "0.3", features = ["env-filter", "json"] }
 trybuild = "1"
+unicode-normalization = "0.1"
 url = "2"
 uuid = { version = "1", features = ["v4", "v7", "serde"] }
 webpki-roots = "1"
@@ -117,6 +123,10 @@ uggla-store-pg = { version = "0.1.0", path = "crates/uggla-store-pg" }
 uggla-store-sqlite = { version = "0.1.0", path = "crates/uggla-store-sqlite" }
 uggla-sandbox = { version = "0.1.0", path = "crates/uggla-sandbox" }
 uggla-guest = { version = "0.1.0", path = "crates/uggla-guest" }
+uggla-guest-windows = { version = "0.1.0", path = "crates/uggla-guest-windows" }
+uggla-guest-macos = { version = "0.1.0", path = "crates/uggla-guest-macos" }
+uggla-localpc = { version = "0.1.0", path = "crates/uggla-localpc" }
+uggla-extdriver = { version = "0.1.0", path = "crates/uggla-extdriver" }
 uggla-vault = { version = "0.1.0", path = "crates/uggla-vault" }
 uggla-approvals = { version = "0.1.0", path = "crates/uggla-approvals" }
 uggla-tools = { version = "0.1.0", path = "crates/uggla-tools" }

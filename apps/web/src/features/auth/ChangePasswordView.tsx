@@ -1,36 +1,11 @@
 import * as React from "react";
-import { ArrowRight, ShieldCheck } from "lucide-react";
+import { ArrowRight, CheckCircle2 } from "lucide-react";
 import { FormattedMessage, useIntl } from "react-intl";
 import { ApiError } from "../../api/client";
-import { BrandMark } from "../../components/BrandMark";
 import { Banner, Button, Input } from "../../components/ui";
 import { useUgglaApp } from "../../state/sessionStore";
 
-/** Shown instead of the app until the starting password has been replaced. */
-export function ChangePasswordView(): React.ReactElement {
-  return (
-    <div className="login login--single">
-      <section className="login__panel">
-        <div className="login__brand">
-          <BrandMark size={32} />
-          <span>Uggla</span>
-        </div>
-        <h1 className="login__title">
-          <ShieldCheck size={20} aria-hidden="true" />
-          <FormattedMessage id="auth.changePasswordTitle" defaultMessage="Choose a new password" />
-        </h1>
-        <p className="login__lede">
-          <FormattedMessage
-            id="auth.changePasswordLede"
-            defaultMessage="You signed in with the starting password. Pick your own before you continue: at least 10 characters."
-          />
-        </p>
-        <ChangePasswordForm />
-      </section>
-    </div>
-  );
-}
-
+/** Changes the owner's password, from the account page. */
 export function ChangePasswordForm({
   onDone,
 }: {
@@ -43,6 +18,7 @@ export function ChangePasswordForm({
   const [again, setAgain] = React.useState("");
   const [error, setError] = React.useState<string | null>(null);
   const [busy, setBusy] = React.useState(false);
+  const [saved, setSaved] = React.useState(false);
 
   const submit = async (event: React.SyntheticEvent<HTMLFormElement>): Promise<void> => {
     event.preventDefault();
@@ -56,6 +32,7 @@ export function ChangePasswordForm({
       return;
     }
     setError(null);
+    setSaved(false);
     setBusy(true);
     try {
       const session = await api.changePassword({
@@ -66,6 +43,7 @@ export function ChangePasswordForm({
       setCurrent("");
       setNext("");
       setAgain("");
+      setSaved(true);
       onDone?.();
     } catch (err) {
       setError(
@@ -87,6 +65,12 @@ export function ChangePasswordForm({
       }}
     >
       {error !== null ? <Banner variant="danger" role="alert" title={error} /> : null}
+      {saved ? (
+        <p className="signin__saved" role="status">
+          <CheckCircle2 size={16} aria-hidden="true" />
+          <FormattedMessage id="auth.passwordSaved" defaultMessage="New password saved." />
+        </p>
+      ) : null}
       <Input
         id="current-password"
         name="current_password"
@@ -134,7 +118,7 @@ export function ChangePasswordForm({
           <FormattedMessage id="auth.saving" defaultMessage="Saving..." />
         ) : (
           <>
-            <FormattedMessage id="auth.saveNewPassword" defaultMessage="Save and continue" />
+            <FormattedMessage id="auth.saveNewPassword" defaultMessage="Save new password" />
             <ArrowRight size={16} aria-hidden="true" />
           </>
         )}

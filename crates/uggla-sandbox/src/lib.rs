@@ -16,6 +16,7 @@ pub mod derived_creds;
 pub mod driver;
 #[cfg(feature = "driver")]
 pub mod egress;
+pub mod gpu;
 #[cfg(all(feature = "driver", unix))]
 pub mod host_channel;
 pub mod protocol;

@@ -12,15 +12,18 @@ use crate::{
     ConnectorInstallState, ConnectorListingRecord, ConnectorRateStateRecord, ConnectorReviewStatus,
     ConnectorToolRiskRecord, ConnectorTrust, ConnectorVisibility, ControlLeaseRecord,
     DekEnvelopeRecord, EgressRuleEffect, ErasureRequestRecord, EventDeliveryRecord,
-    EventDeliveryState, EventSubscriptionRecord, GuestFormat, GuestImageRecord, GuestOs,
-    HelpRequestReason, HelpRequestRecord, HelpRequestState, ImportMode, ImportSessionRecord,
-    ImportSource, MediaArtifactRecord, MemoryRecord, MemoryStatus, MessageRole, NewAudit,
-    NewSecretRecord, PageRecord, PolicyLockStateRecord, PolicyRuleRecord, ProposalKind,
-    ProposalRecord, ProposalState, ProviderZdrPolicyRecord, ReceiptRecord, RetentionPolicyRecord,
-    RoutineAutonomy, RoutineCatchup, RoutineFireRecord, RoutineFireState, RoutineRecord, RunRecord,
-    RunState, RunStepRecord, SandboxRecord, SecretGrantRecord, SessionRecord, SkillVersionRecord,
-    Store, StoreError, SttModelRecord, SubjectKeyRecord, TeachRecordingRecord, TokenMapRecord,
-    TrustRootRecord, UpdateChannel, UpdateStateRecord, UsageRecord, audit,
+    EventDeliveryState, EventSubscriptionRecord, ExtensionPairingRecord, GpuDeviceRecord,
+    GpuDeviceState, GpuIsolationKind, GpuPoolRecord, GuestFormat, GuestImageExtraMetadata,
+    GuestImageRecord, GuestOs, HelpRequestReason, HelpRequestRecord, HelpRequestState, ImportMode,
+    ImportSessionRecord, ImportSource, LocalPcGrantMode, LocalPcGrantRecord, MediaArtifactRecord,
+    MemoryRecord, MemoryStatus, MessageRole, NewAudit, NewSecretRecord, PageRecord,
+    PolicyLockStateRecord, PolicyRuleRecord, ProposalKind, ProposalRecord, ProposalState,
+    ProviderZdrPolicyRecord, ReceiptRecord, RetentionPolicyRecord, RoutineAutonomy, RoutineCatchup,
+    RoutineFireRecord, RoutineFireState, RoutineRecord, RunRecord, RunState, RunStepRecord,
+    SandboxDeviceRecord, SandboxHostRecord, SandboxRecord, SecretGrantRecord, SessionRecord,
+    SkillVersionRecord, Store, StoreError, SttModelRecord, SubjectKeyRecord,
+    SurfaceEnablementRecord, TeachRecordingRecord, TokenMapRecord, TrustRootRecord, UpdateChannel,
+    UpdateStateRecord, UsageRecord, audit,
 };
 use chrono::Duration as ChronoDuration;
 use secrecy::SecretString;
@@ -2774,4 +2777,332 @@ pub async fn run_all_017_long_running(store: &dyn Store) {
     assert!(a.run_pauses().resume(run).await.unwrap());
     assert!(!a.run_pauses().is_paused(run).await.unwrap());
     assert!(!a.run_pauses().resume(run).await.unwrap());
+}
+
+/// Shared Postgres + SQLite contract suite for 011 extra surfaces.
+pub async fn run_all_011(store: &dyn Store) {
+    let org_a = OrgId::new();
+    let org_b = OrgId::new();
+    store.ensure_org(org_a, OrgResidency::Eu).await.unwrap();
+    store.ensure_org(org_b, OrgResidency::Eu).await.unwrap();
+    let a = store.scope(org_a).await.unwrap();
+    let b = store.scope(org_b).await.unwrap();
+    let t0 = Utc.with_ymd_and_hms(2026, 12, 10, 12, 0, 0).unwrap();
+
+    // 1. Bots + sandboxes + sandbox host + GPU pool/device + sandbox assignment
+    let owner = SubjectId::new();
+    let bot_id = Uuid::new_v4();
+    a.bots()
+        .upsert(BotRecord {
+            id: bot_id,
+            org_id: org_a,
+            name: "gpu-bot".into(),
+            owner_subject: owner,
+            config: serde_json::json!({}),
+            state: BotState::Active,
+            created_at: t0,
+            updated_at: t0,
+        })
+        .await
+        .unwrap();
+    let sbx_id = SandboxId::new();
+    a.sandboxes()
+        .upsert(SandboxRecord {
+            id: sbx_id,
+            org_id: org_a,
+            bot_id,
+            driver: "kata_vfio".into(),
+            state: "running".into(),
+            host_ref: Some("gpu-host-1".into()),
+            created_at: t0,
+        })
+        .await
+        .unwrap();
+
+    let host_id = Uuid::new_v4();
+    a.extra_surfaces()
+        .upsert_sandbox_host(SandboxHostRecord {
+            id: host_id,
+            az: "eu-central-1a".into(),
+            isolation: "kata".into(),
+            pool: "gpu-vfio".into(),
+            capacity_vms: 4,
+            state: "ready".into(),
+            image_version: "0.11.0".into(),
+            last_heartbeat: t0,
+        })
+        .await
+        .unwrap();
+    assert!(
+        a.extra_surfaces()
+            .get_sandbox_host(host_id)
+            .await
+            .unwrap()
+            .is_some()
+    );
+
+    // Multi-tenant GPU pool MUST be refused by CHECK constraint
+    let bad_pool = GpuPoolRecord {
+        id: Uuid::new_v4(),
+        org_id: org_a,
+        name: format!("bad-multi-{}", Uuid::new_v4()),
+        isolation_kind: GpuIsolationKind::ContainerNvidia,
+        gpu_class: "guest_nvidia".into(),
+        multi_tenant: true,
+    };
+    assert!(matches!(
+        a.extra_surfaces().upsert_gpu_pool(bad_pool).await,
+        Err(StoreError::Constraint(_))
+    ));
+
+    let pool_id = Uuid::new_v4();
+    a.extra_surfaces()
+        .upsert_gpu_pool(GpuPoolRecord {
+            id: pool_id,
+            org_id: org_a,
+            name: format!("vfio-pool-{}", Uuid::new_v4()),
+            isolation_kind: GpuIsolationKind::KataVfio,
+            gpu_class: "guest_vfio".into(),
+            multi_tenant: false,
+        })
+        .await
+        .unwrap();
+    assert_eq!(a.extra_surfaces().list_gpu_pools().await.unwrap().len(), 1);
+    assert!(
+        b.extra_surfaces()
+            .list_gpu_pools()
+            .await
+            .unwrap()
+            .is_empty()
+    );
+
+    let dev_id = Uuid::new_v4();
+    a.extra_surfaces()
+        .upsert_gpu_device(GpuDeviceRecord {
+            id: dev_id,
+            org_id: org_a,
+            pool_id,
+            host_id,
+            vendor: "nvidia".into(),
+            model: "L4".into(),
+            mem_mb: 24576,
+            state: GpuDeviceState::Free,
+        })
+        .await
+        .unwrap();
+    a.extra_surfaces()
+        .assign_sandbox_device(SandboxDeviceRecord {
+            sandbox_id: sbx_id,
+            org_id: org_a,
+            device_id: dev_id,
+            assigned_at: t0,
+            released_at: None,
+        })
+        .await
+        .unwrap();
+    assert!(
+        a.extra_surfaces()
+            .set_gpu_device_state(dev_id, GpuDeviceState::Assigned)
+            .await
+            .unwrap()
+    );
+    assert!(
+        a.extra_surfaces()
+            .release_sandbox_device(sbx_id, dev_id, t0)
+            .await
+            .unwrap()
+    );
+    assert_eq!(
+        a.extra_surfaces()
+            .list_sandbox_devices(sbx_id)
+            .await
+            .unwrap()
+            .len(),
+        1
+    );
+
+    // 2. Guest image extra metadata (license_note, requires_hardware)
+    let img_id = Uuid::new_v4();
+    a.desktop()
+        .upsert_guest_image(GuestImageRecord {
+            id: img_id,
+            os: GuestOs::Macos,
+            version: "0.11.0".into(),
+            format: GuestFormat::KernelDisk,
+            digest: [0x22u8; 32],
+            signature: vec![1, 2, 3],
+            capabilities: serde_json::json!({"accessibility": true}),
+            local_path: None,
+            verified_at: Some(t0),
+        })
+        .await
+        .unwrap();
+    assert!(
+        a.extra_surfaces()
+            .set_guest_image_metadata(GuestImageExtraMetadata {
+                id: img_id,
+                license_note: Some("Apple EULA: max 2 VMs on Apple Silicon".into()),
+                requires_hardware: Some("apple_silicon".into()),
+            })
+            .await
+            .unwrap()
+    );
+    let meta = a
+        .extra_surfaces()
+        .get_guest_image_metadata(img_id)
+        .await
+        .unwrap()
+        .unwrap();
+    assert_eq!(meta.requires_hardware.as_deref(), Some("apple_silicon"));
+
+    // 3. Local-PC grants + revoke + tenant isolation
+    let grant_id = Uuid::new_v4();
+    a.extra_surfaces()
+        .insert_local_pc_grant(LocalPcGrantRecord {
+            id: grant_id,
+            org_id: org_a,
+            bot_id,
+            root_path: "/home/user/docs".into(),
+            canonical_root: "/home/user/docs".into(),
+            mode: LocalPcGrantMode::Read,
+            granted_by: owner,
+            revoked_at: None,
+            created_at: t0,
+        })
+        .await
+        .unwrap();
+    assert_eq!(
+        a.extra_surfaces()
+            .list_local_pc_grants(bot_id)
+            .await
+            .unwrap()
+            .len(),
+        1
+    );
+    assert!(
+        b.extra_surfaces()
+            .list_local_pc_grants(bot_id)
+            .await
+            .unwrap()
+            .is_empty()
+    );
+    assert!(
+        a.extra_surfaces()
+            .revoke_local_pc_grant(grant_id, t0)
+            .await
+            .unwrap()
+    );
+
+    // 4. Extension pairings + revoke + tenant isolation
+    let pair_id = Uuid::new_v4();
+    a.extra_surfaces()
+        .insert_extension_pairing(ExtensionPairingRecord {
+            id: pair_id,
+            org_id: org_a,
+            bot_id,
+            extension_id: "ugglaextaaaaaaaaaaaaaaaaaaaaaaaa".into(),
+            browser: "chrome".into(),
+            pairing_public_key: vec![0x44u8; 32],
+            paired_by: owner,
+            paired_at: t0,
+            last_seen: None,
+            revoked_at: None,
+        })
+        .await
+        .unwrap();
+    assert!(
+        a.extra_surfaces()
+            .get_extension_pairing(pair_id)
+            .await
+            .unwrap()
+            .is_some()
+    );
+    assert!(
+        b.extra_surfaces()
+            .get_extension_pairing(pair_id)
+            .await
+            .unwrap()
+            .is_none()
+    );
+    assert!(
+        a.extra_surfaces()
+            .revoke_extension_pairing(pair_id, t0)
+            .await
+            .unwrap()
+    );
+
+    // 5. surface_enablement default off + trigger refuses enabled=true when locked_by_policy=true
+    let blocked_insert = a
+        .extra_surfaces()
+        .upsert_surface_enablement(SurfaceEnablementRecord {
+            org_id: org_a,
+            bot_id,
+            surface: "local_pc".into(),
+            enabled: true,
+            enabled_by: Some(owner),
+            enabled_at: Some(t0),
+            locked_by_policy: true,
+        })
+        .await;
+    assert!(
+        matches!(blocked_insert, Err(StoreError::Constraint(_))),
+        "trigger must block enabled=true when locked_by_policy=true, got {blocked_insert:?}"
+    );
+
+    a.extra_surfaces()
+        .upsert_surface_enablement(SurfaceEnablementRecord {
+            org_id: org_a,
+            bot_id,
+            surface: "local_pc".into(),
+            enabled: false,
+            enabled_by: None,
+            enabled_at: None,
+            locked_by_policy: true,
+        })
+        .await
+        .unwrap();
+    let blocked_update = a
+        .extra_surfaces()
+        .upsert_surface_enablement(SurfaceEnablementRecord {
+            org_id: org_a,
+            bot_id,
+            surface: "local_pc".into(),
+            enabled: true,
+            enabled_by: Some(owner),
+            enabled_at: Some(t0),
+            locked_by_policy: true,
+        })
+        .await;
+    assert!(
+        matches!(blocked_update, Err(StoreError::Constraint(_))),
+        "trigger must block update to enabled=true when locked_by_policy=true"
+    );
+
+    a.extra_surfaces()
+        .upsert_surface_enablement(SurfaceEnablementRecord {
+            org_id: org_a,
+            bot_id,
+            surface: "chrome_ext".into(),
+            enabled: true,
+            enabled_by: Some(owner),
+            enabled_at: Some(t0),
+            locked_by_policy: false,
+        })
+        .await
+        .unwrap();
+    assert!(
+        a.extra_surfaces()
+            .get_surface_enablement(bot_id, "chrome_ext")
+            .await
+            .unwrap()
+            .unwrap()
+            .enabled
+    );
+    assert!(
+        b.extra_surfaces()
+            .list_surface_enablements(None)
+            .await
+            .unwrap()
+            .is_empty()
+    );
 }

@@ -8,6 +8,7 @@ use uggla_core::SandboxId;
 use uuid::Uuid;
 
 use crate::egress::EgressPolicyConfig;
+use crate::gpu::DriverCapabilities;
 use crate::protocol::{ExecResult, HealthResult, ProtocolErrorCode};
 
 #[derive(Debug, Clone, PartialEq)]
@@ -147,6 +148,11 @@ pub fn validate_no_secret_env(env: &BTreeMap<String, String>) -> Result<(), Driv
 
 #[async_trait]
 pub trait SandboxDriver: Send + Sync {
+    /// Static driver capabilities (Firecracker always reports `gpu: false`).
+    fn capabilities(&self) -> DriverCapabilities {
+        DriverCapabilities::default()
+    }
+
     async fn create(&self, spec: SandboxSpec) -> Result<(), DriverError>;
     async fn start(&self, sandbox_id: SandboxId) -> Result<(), DriverError>;
     async fn stop(&self, sandbox_id: SandboxId) -> Result<(), DriverError>;

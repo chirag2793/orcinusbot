@@ -1,4 +1,5 @@
 import * as React from "react";
+import type { SurfaceName } from "../../api/types";
 import { Cpu, Laptop, ShieldCheck, SlidersHorizontal, type LucideIcon } from "lucide-react";
 import { FormattedMessage, useIntl } from "react-intl";
 import {
@@ -39,6 +40,9 @@ interface SurfaceTogglesState {
   readonly local_pc_enabled: boolean;
   readonly chrome_ext_enabled: boolean;
   readonly cloud_stt_enabled: boolean;
+  readonly windows_guest_enabled: boolean;
+  readonly macos_guest_enabled: boolean;
+  readonly guest_gpu_enabled: boolean;
   readonly require_verified_marketplace: boolean;
 }
 
@@ -78,13 +82,18 @@ export function SettingsView(): React.ReactElement {
     setTimeZone,
     policyLock,
     refreshPolicyLock,
+    api,
   } = useUgglaApp();
 
   const [isRefreshingPolicy, setIsRefreshingPolicy] = React.useState(false);
+  const [surfaceError, setSurfaceError] = React.useState<string | null>(null);
   const [surfaceState, setSurfaceState] = React.useState<SurfaceTogglesState>(() => ({
     local_pc_enabled: policyLock?.settings.local_pc_enabled ?? false,
     chrome_ext_enabled: policyLock?.settings.chrome_ext_enabled ?? false,
     cloud_stt_enabled: policyLock?.settings.cloud_stt_enabled ?? false,
+    windows_guest_enabled: policyLock?.settings.windows_guest_enabled ?? false,
+    macos_guest_enabled: policyLock?.settings.macos_guest_enabled ?? false,
+    guest_gpu_enabled: policyLock?.settings.guest_gpu_enabled ?? false,
     require_verified_marketplace: policyLock?.lock.require_verified_marketplace ?? false,
   }));
 
@@ -106,6 +115,15 @@ export function SettingsView(): React.ReactElement {
         cloud_stt_enabled: policyLock.lock.disable_cloud_stt
           ? false
           : policyLock.settings.cloud_stt_enabled,
+        windows_guest_enabled: policyLock.lock.disable_windows_guest
+          ? false
+          : Boolean(policyLock.settings.windows_guest_enabled),
+        macos_guest_enabled: policyLock.lock.disable_macos_guest
+          ? false
+          : Boolean(policyLock.settings.macos_guest_enabled),
+        guest_gpu_enabled: policyLock.lock.disable_guest_gpu
+          ? false
+          : Boolean(policyLock.settings.guest_gpu_enabled),
         require_verified_marketplace: policyLock.lock.require_verified_marketplace,
       });
     }
@@ -175,6 +193,23 @@ export function SettingsView(): React.ReactElement {
 
   const lock = policyLock?.lock;
 
+  /** Saves a switch on the server; shows it at once and puts it back if saving fails. */
+  const saveSurface = (
+    surface: SurfaceName,
+    field: "local_pc_enabled" | "cloud_stt_enabled",
+    checked: boolean,
+  ): void => {
+    setSurfaceError(null);
+    setSurfaceState((prev) => ({ ...prev, [field]: checked }));
+    api
+      .setSurface(surface, checked)
+      .then(() => refreshPolicyLock())
+      .catch((err: unknown) => {
+        setSurfaceState((prev) => ({ ...prev, [field]: !checked }));
+        setSurfaceError(err instanceof Error ? err.message : "Could not save the setting");
+      });
+  };
+
   const localPcLock = lock?.disable_local_pc
     ? createEnterprisePolicyLock(
         intl.formatMessage({
@@ -182,17 +217,6 @@ export function SettingsView(): React.ReactElement {
           defaultMessage: "Local PC automation is disabled by server-enforced enterprise policy.",
         }),
         "disable_local_pc",
-      )
-    : undefined;
-
-  const chromeExtLock = lock?.disable_chrome_ext
-    ? createEnterprisePolicyLock(
-        intl.formatMessage({
-          id: "settings.policyLock.disableChromeExt",
-          defaultMessage:
-            "Chrome extension bridge is disabled by server-enforced enterprise policy.",
-        }),
-        "disable_chrome_ext",
       )
     : undefined;
 
@@ -217,9 +241,7 @@ export function SettingsView(): React.ReactElement {
       )
     : undefined;
 
-  const hasAnyLock = Boolean(
-    localPcLock || chromeExtLock || cloudSttLock || verifiedMarketplaceLock,
-  );
+  const hasAnyLock = Boolean(localPcLock || cloudSttLock || verifiedMarketplaceLock);
 
   const advancedMode = useAdvancedMode();
 
@@ -437,43 +459,29 @@ export function SettingsView(): React.ReactElement {
                 />
               ) : null}
 
+              {surfaceError !== null ? (
+                <Banner variant="danger" role="alert">
+                  {surfaceError}
+                </Banner>
+              ) : null}
+
               <Switch
                 id="policy-toggle-local-pc"
                 label={intl.formatMessage({
                   id: "settings.localPcLabel",
-                  defaultMessage: "Local PC surface",
+                  defaultMessage: "Local PC folders",
                 })}
                 description={intl.formatMessage({
                   id: "settings.localPcDescription",
                   defaultMessage:
-                    "Allow local desktop automation surface when permitted by policy.",
+                    "Let bots work in folders on this computer that you share with each one (bot settings, Folders). They ask before every action.",
                 })}
                 checked={localPcLock ? false : surfaceState.local_pc_enabled}
                 disabled={Boolean(localPcLock)}
                 {...(localPcLock ? { policyLock: localPcLock } : {})}
                 onCheckedChange={(checked) => {
                   if (!localPcLock) {
-                    setSurfaceState((prev) => ({ ...prev, local_pc_enabled: checked }));
-                  }
-                }}
-              />
-
-              <Switch
-                id="policy-toggle-chrome-ext"
-                label={intl.formatMessage({
-                  id: "settings.chromeExtLabel",
-                  defaultMessage: "Chrome extension bridge",
-                })}
-                description={intl.formatMessage({
-                  id: "settings.chromeExtDescription",
-                  defaultMessage: "Allow browser extension bridge connections.",
-                })}
-                checked={chromeExtLock ? false : surfaceState.chrome_ext_enabled}
-                disabled={Boolean(chromeExtLock)}
-                {...(chromeExtLock ? { policyLock: chromeExtLock } : {})}
-                onCheckedChange={(checked) => {
-                  if (!chromeExtLock) {
-                    setSurfaceState((prev) => ({ ...prev, chrome_ext_enabled: checked }));
+                    saveSurface("local_pc", "local_pc_enabled", checked);
                   }
                 }}
               />
@@ -493,7 +501,7 @@ export function SettingsView(): React.ReactElement {
                 {...(cloudSttLock ? { policyLock: cloudSttLock } : {})}
                 onCheckedChange={(checked) => {
                   if (!cloudSttLock) {
-                    setSurfaceState((prev) => ({ ...prev, cloud_stt_enabled: checked }));
+                    saveSurface("cloud_stt", "cloud_stt_enabled", checked);
                   }
                 }}
               />

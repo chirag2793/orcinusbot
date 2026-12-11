@@ -161,11 +161,37 @@ describe("SettingsView (T018)", () => {
     expect(results.violations).toEqual([]);
   });
 
-  it("renders enabled surface switches when policy locks are false", async () => {
+  it("renders enabled surface switches when policy locks are false and saves a change", async () => {
     const user = userEvent.setup();
+    const sent: unknown[] = [];
+    // The server remembers what was saved, as the real one does.
+    let policy = UNLOCKED_POLICY;
+    const fetchMock = vi.fn<FetchLike>((input, init) => {
+      const url = getRequestUrl(input);
+      if (url.endsWith("/v1/surfaces/enable")) {
+        const body = JSON.parse(typeof init?.body === "string" ? init.body : "null") as {
+          enabled: boolean;
+        };
+        sent.push(body);
+        policy = { ...policy, settings: { ...policy.settings, local_pc_enabled: body.enabled } };
+        return Promise.resolve(
+          new Response(JSON.stringify({ surface: "local_pc", enabled: false }), {
+            status: 200,
+            headers: { "Content-Type": "application/json" },
+          }),
+        );
+      }
+      return Promise.resolve(
+        new Response(JSON.stringify(policy), {
+          status: 200,
+          headers: { "Content-Type": "application/json" },
+        }),
+      );
+    });
 
     render(
       <UgglaAppProvider
+        apiClient={createApiClient({ fetchImpl: fetchMock })}
         wsClient={createStubWsClient()}
         initialSession={AUTHENTICATED_SESSION}
         initialPolicyLock={UNLOCKED_POLICY}
@@ -176,23 +202,28 @@ describe("SettingsView (T018)", () => {
 
     await user.click(screen.getByRole("button", { name: /surfaces/i }));
     const localPcSwitch = screen.getByRole("switch", { name: /local pc/i });
-    const chromeExtSwitch = screen.getByRole("switch", { name: /chrome extension/i });
     const cloudSttSwitch = screen.getByRole("switch", { name: /cloud speech-to-text/i });
     const verifiedMarketplaceSwitch = screen.getByRole("switch", {
       name: /require verified marketplace/i,
     });
+    // Surfaces that are not built yet are not offered (spec 011 US1, US2, US4 deferred).
+    expect(screen.queryByRole("switch", { name: /chrome extension/i })).toBeNull();
+    expect(screen.queryByRole("switch", { name: /windows guest/i })).toBeNull();
 
     expect(localPcSwitch).not.toBeDisabled();
     expect(localPcSwitch).toBeChecked();
-    expect(chromeExtSwitch).not.toBeDisabled();
-    expect(chromeExtSwitch).not.toBeChecked();
     expect(cloudSttSwitch).not.toBeDisabled();
     expect(cloudSttSwitch).toBeChecked();
     expect(verifiedMarketplaceSwitch).not.toBeDisabled();
     expect(verifiedMarketplaceSwitch).not.toBeChecked();
 
-    await user.click(chromeExtSwitch);
-    expect(chromeExtSwitch).toBeChecked();
+    await user.click(localPcSwitch);
+    await waitFor(() => {
+      expect(sent).toContainEqual({ surface: "local_pc", enabled: false });
+    });
+    await waitFor(() => {
+      expect(localPcSwitch).not.toBeChecked();
+    });
     expect(screen.queryByText(/Locked by policy: EnterprisePolicyLock/i)).not.toBeInTheDocument();
   });
 
@@ -225,7 +256,6 @@ describe("SettingsView (T018)", () => {
 
     await user.click(screen.getByRole("button", { name: /surfaces/i }));
     const localPcSwitch = await screen.findByRole("switch", { name: /local pc/i });
-    const chromeExtSwitch = screen.getByRole("switch", { name: /chrome extension/i });
     const cloudSttSwitch = screen.getByRole("switch", { name: /cloud speech-to-text/i });
     const verifiedMarketplaceSwitch = screen.getByRole("switch", {
       name: /require verified marketplace/i,
@@ -234,13 +264,12 @@ describe("SettingsView (T018)", () => {
     await waitFor(() => {
       expect(localPcSwitch).toBeDisabled();
     });
-    expect(chromeExtSwitch).toBeDisabled();
     expect(cloudSttSwitch).toBeDisabled();
     expect(verifiedMarketplaceSwitch).toBeDisabled();
     expect(verifiedMarketplaceSwitch).toBeChecked();
 
     const lockIndicators = screen.getAllByText(/Locked by policy: EnterprisePolicyLock/i);
-    expect(lockIndicators).toHaveLength(4);
+    expect(lockIndicators).toHaveLength(3);
 
     // Attempting to click a locked switch must not enable or toggle it
     await user.click(localPcSwitch);

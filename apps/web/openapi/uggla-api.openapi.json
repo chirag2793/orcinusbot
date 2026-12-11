@@ -141,6 +141,9 @@
           },
           "401": {
             "$ref": "#/components/responses/ApiError"
+          },
+          "429": {
+            "$ref": "#/components/responses/ApiError"
           }
         }
       }
@@ -1627,6 +1630,38 @@
         }
       }
     },
+    "/v1/bots/{id}/local-browser/focus": {
+      "parameters": [
+        {
+          "$ref": "#/components/parameters/ResourceId"
+        }
+      ],
+      "post": {
+        "operationId": "postV1BotsIdLocalBrowserFocus",
+        "summary": "Bring the bot's local browser window to the front (spec 016)",
+        "responses": {
+          "200": {
+            "description": "`shown` is false until the window has opened",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "required": ["shown"],
+                  "properties": {
+                    "shown": {
+                      "type": "boolean"
+                    }
+                  }
+                }
+              }
+            }
+          },
+          "default": {
+            "$ref": "#/components/responses/ApiError"
+          }
+        }
+      }
+    },
     "/v1/bots/{id}/egress/{suffix}": {
       "parameters": [
         {
@@ -1924,9 +1959,6 @@
           "401": {
             "$ref": "#/components/responses/ApiError"
           },
-          "403": {
-            "$ref": "#/components/responses/ApiError"
-          },
           "429": {
             "$ref": "#/components/responses/ApiError"
           }
@@ -1963,6 +1995,47 @@
             "$ref": "#/components/responses/ApiError"
           },
           "403": {
+            "$ref": "#/components/responses/ApiError"
+          },
+          "422": {
+            "$ref": "#/components/responses/ApiError"
+          },
+          "429": {
+            "$ref": "#/components/responses/ApiError"
+          }
+        }
+      }
+    },
+    "/auth/setup": {
+      "post": {
+        "operationId": "setupOwner",
+        "summary": "Create the owner's account on a fresh install (local edition). Needs the install token or the setup token printed at start; refused once an account exists.",
+        "security": [],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/SetupOwnerReq"
+              }
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "description": "Account created and signed in",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/UiSession"
+                }
+              }
+            }
+          },
+          "401": {
+            "$ref": "#/components/responses/ApiError"
+          },
+          "409": {
             "$ref": "#/components/responses/ApiError"
           },
           "422": {
@@ -2485,6 +2558,159 @@
           }
         ]
       }
+    },
+    "/v1/surfaces/enable": {
+      "post": {
+        "operationId": "postV1SurfacesEnable",
+        "summary": "Turn a surface on or off for the install (spec 011)",
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "type": "object",
+                "required": ["surface", "enabled"],
+                "properties": {
+                  "surface": {
+                    "type": "string",
+                    "enum": [
+                      "local_pc",
+                      "chrome_ext",
+                      "cloud_stt",
+                      "windows_guest",
+                      "macos_guest",
+                      "guest_gpu"
+                    ]
+                  },
+                  "enabled": {
+                    "type": "boolean"
+                  },
+                  "bot_id": {
+                    "type": "string",
+                    "format": "uuid"
+                  }
+                }
+              }
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "description": "Saved",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "additionalProperties": true
+                }
+              }
+            }
+          },
+          "default": {
+            "$ref": "#/components/responses/ApiError"
+          }
+        }
+      }
+    },
+    "/v1/bots/{id}/local-pc/roots": {
+      "parameters": [
+        {
+          "$ref": "#/components/parameters/ResourceId"
+        }
+      ],
+      "get": {
+        "operationId": "getV1BotsIdLocalPcRoots",
+        "summary": "Folders shared with this bot, revoked ones included",
+        "responses": {
+          "200": {
+            "description": "Success",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "array",
+                  "items": {
+                    "type": "object",
+                    "additionalProperties": true,
+                    "description": "A folder on the person's computer shared with one bot (spec 011)."
+                  }
+                }
+              }
+            }
+          },
+          "default": {
+            "$ref": "#/components/responses/ApiError"
+          }
+        }
+      },
+      "post": {
+        "operationId": "postV1BotsIdLocalPcRoots",
+        "summary": "Share a folder with this bot",
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "type": "object",
+                "required": ["root_path", "mode"],
+                "properties": {
+                  "root_path": {
+                    "type": "string"
+                  },
+                  "mode": {
+                    "type": "string",
+                    "enum": ["read", "read_write"]
+                  }
+                }
+              }
+            }
+          }
+        },
+        "responses": {
+          "201": {
+            "description": "Shared",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "additionalProperties": true,
+                  "description": "A folder on the person's computer shared with one bot (spec 011)."
+                }
+              }
+            }
+          },
+          "default": {
+            "$ref": "#/components/responses/ApiError"
+          }
+        }
+      }
+    },
+    "/v1/bots/{id}/local-pc/roots/{grant_id}": {
+      "parameters": [
+        {
+          "$ref": "#/components/parameters/ResourceId"
+        },
+        {
+          "name": "grant_id",
+          "in": "path",
+          "required": true,
+          "schema": {
+            "type": "string",
+            "format": "uuid"
+          }
+        }
+      ],
+      "delete": {
+        "operationId": "deleteV1BotsIdLocalPcRootsGrantId",
+        "summary": "Stop sharing a folder; stops calls in flight",
+        "responses": {
+          "204": {
+            "description": "Stopped"
+          },
+          "default": {
+            "$ref": "#/components/responses/ApiError"
+          }
+        }
+      }
     }
   },
   "components": {
@@ -2620,13 +2846,25 @@
             "type": ["string", "null"],
             "format": "date-time"
           },
-          "password_change_required": {
-            "type": "boolean",
-            "description": "True while the starting password must be replaced before anything else works."
-          },
           "password_sign_in": {
             "type": "boolean",
             "description": "True when this server signs in with a username and password."
+          },
+          "account_exists": {
+            "type": ["boolean", "null"],
+            "description": "Local edition with password sign-in: false until the owner has created their account, which shows the first-run screen. Null when password sign-in is off."
+          },
+          "listen_addr": {
+            "type": "string",
+            "description": "The address the server listens on, such as 127.0.0.1:8081."
+          },
+          "listen_exposed": {
+            "type": "boolean",
+            "description": "True when the server is reachable from other devices, not only this computer."
+          },
+          "server_version": {
+            "type": "string",
+            "description": "The server's version."
           }
         }
       },
@@ -2975,6 +3213,15 @@
           "expires_at": {
             "type": "string",
             "format": "date-time"
+          },
+          "bot_id": {
+            "type": ["string", "null"],
+            "format": "uuid",
+            "description": "The bot whose run asked."
+          },
+          "bot_name": {
+            "type": ["string", "null"],
+            "description": "That bot's name, shown on the approval."
           }
         }
       },
@@ -3939,6 +4186,15 @@
           },
           "disable_cloud_stt": {
             "type": "boolean"
+          },
+          "disable_windows_guest": {
+            "type": "boolean"
+          },
+          "disable_macos_guest": {
+            "type": "boolean"
+          },
+          "disable_guest_gpu": {
+            "type": "boolean"
           }
         }
       },
@@ -3953,6 +4209,15 @@
             "type": "boolean"
           },
           "cloud_stt_enabled": {
+            "type": "boolean"
+          },
+          "windows_guest_enabled": {
+            "type": "boolean"
+          },
+          "macos_guest_enabled": {
+            "type": "boolean"
+          },
+          "guest_gpu_enabled": {
             "type": "boolean"
           }
         }
@@ -3997,7 +4262,8 @@
           },
           "status": {
             "type": "string",
-            "enum": ["pending", "completed"]
+            "enum": ["pending", "completed", "failed", "stopped"],
+            "description": "pending: still running. completed: finished as asked. failed: the tool reported an error or a non-zero exit code. stopped: the run ended before the step finished."
           },
           "started_at": {
             "type": "string",
@@ -4270,6 +4536,22 @@
         "type": "object",
         "required": ["username", "password"],
         "properties": {
+          "username": {
+            "type": "string"
+          },
+          "password": {
+            "type": "string"
+          }
+        }
+      },
+      "SetupOwnerReq": {
+        "type": "object",
+        "required": ["token", "username", "password"],
+        "properties": {
+          "token": {
+            "type": "string",
+            "description": "The install token, or the setup token printed in the terminal at start."
+          },
           "username": {
             "type": "string"
           },

@@ -34,6 +34,7 @@ async fn enterprise_policy_lock_gates_ui_desktop_and_cloud_stt_and_signing_fails
         disable_chrome_ext: true,
         require_verified_marketplace: true,
         disable_cloud_stt: true,
+        ..Default::default()
     };
     let now = Utc::now();
     let doc = sign_policy_document(

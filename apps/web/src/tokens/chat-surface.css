@@ -124,7 +124,7 @@
   gap: var(--space-2);
 }
 
-/* Chat rhythm: a date between days, the bot's name once per run of replies. */
+/* Chat rhythm: a date between days, the bot's avatar once per run of replies. */
 .chat-day {
   align-self: center;
   color: var(--text-muted);
@@ -132,13 +132,151 @@
   padding-block: var(--space-3);
 }
 
-.chat-author {
+/* A bot's reply: avatar on the left, the reply in a card that answers your bubble on the right. */
+.turn--assistant {
+  flex-direction: row;
+  align-items: flex-start;
+  gap: var(--space-2);
+}
+
+.turn__avatar {
+  flex: none;
+  width: 28px;
+  min-height: 1px;
+  padding-top: var(--space-1);
+}
+
+.turn__main {
+  display: flex;
+  flex: 1;
+  flex-direction: column;
+  align-items: flex-start;
+  gap: var(--space-1);
+  min-width: 0;
+}
+
+.turn__card {
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-2);
+  max-width: min(100%, 46rem);
+  padding: var(--space-3) var(--space-4);
+  border: 1px solid var(--border-subtle);
+  border-radius: 1.25rem;
+  border-top-left-radius: 0.375rem;
+  background-color: var(--bg-elevated);
+  box-shadow: var(--shadow-sm);
+  line-height: 1.6;
+}
+
+.turn__card:empty {
+  display: none;
+}
+
+/* What the bot did on the way, quieter than what it says. */
+.turn__activity {
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-1);
+}
+
+.turn__activity + .turn__body {
+  padding-top: var(--space-2);
+  border-top: 1px solid var(--border-subtle);
+}
+
+.turn__activity .plan {
+  margin: 0;
+  background-color: var(--bg-subtle);
+}
+
+.tool-line--simple {
   display: flex;
   align-items: center;
   gap: var(--space-2);
-  margin-top: var(--space-2);
-  color: var(--text-secondary, var(--text-primary));
+  min-height: 1.5rem;
+  color: var(--text-muted);
   font-size: var(--text-sm);
+}
+
+.tool-line[data-status="completed"] .tool-line__icon,
+.tool-line--simple[data-status="completed"] .tool-line__icon {
+  color: var(--status-success-text);
+}
+
+.tool-line[data-status="failed"] .tool-line__icon,
+.tool-line--simple[data-status="failed"] .tool-line__icon,
+.tool-group[data-status="failed"] > summary .tool-line__icon {
+  color: var(--status-danger-text);
+}
+
+.tool-group[data-status="completed"] > summary .tool-line__icon {
+  color: var(--status-success-text);
+}
+
+/* Several steps folded into one line; open it to see each. */
+.tool-group summary {
+  cursor: pointer;
+  list-style: none;
+}
+
+.tool-group summary::-webkit-details-marker {
+  display: none;
+}
+
+.tool-group summary:hover {
+  color: var(--text-primary);
+}
+
+.tool-group__count {
+  color: var(--text-muted);
+  font-size: var(--text-xs);
+}
+
+.tool-group__chevron {
+  margin-left: auto;
+}
+
+@media (prefers-reduced-motion: no-preference) {
+  .tool-group__chevron {
+    transition: rotate 150ms ease;
+  }
+}
+
+.tool-group[open] .tool-group__chevron {
+  rotate: 90deg;
+}
+
+.tool-group__steps {
+  display: flex;
+  flex-direction: column;
+  margin: var(--space-1) 0 0 0.4rem;
+  padding-left: var(--space-3);
+  border-left: 1px solid var(--border-subtle);
+}
+
+.tool-line__taint {
+  display: inline-flex;
+  color: var(--status-taint-text);
+}
+
+@media (prefers-reduced-motion: no-preference) {
+  .tool-line__spin {
+    animation: ug-tool-spin 1s linear infinite;
+  }
+}
+
+@keyframes ug-tool-spin {
+  to {
+    rotate: 360deg;
+  }
+}
+
+.turn__empty {
+  margin: 0;
+  color: var(--text-muted);
+  font-size: var(--text-sm);
+  font-style: italic;
 }
 
 /* What the bot is doing right now, with Stop, just above the composer. */
@@ -270,4 +408,188 @@
   100% {
     rotate: 0deg;
   }
+}
+
+/* Files waiting to go with the next message, and files a sent message carried. */
+.attachments {
+  display: flex;
+  flex-wrap: wrap;
+  gap: var(--space-2);
+  margin: 0 0 var(--space-2);
+  padding: 0;
+  list-style: none;
+}
+
+.attachments--sent {
+  justify-content: flex-end;
+  margin: var(--space-2) 0 0;
+}
+
+.attachment {
+  position: relative;
+  display: flex;
+  align-items: center;
+  gap: var(--space-2);
+  max-width: 16rem;
+  min-height: 3.25rem;
+  padding: var(--space-2) var(--space-3) var(--space-2) var(--space-2);
+  border: 1px solid var(--border-subtle);
+  border-radius: var(--radius-md);
+  background: var(--bg-elevated);
+}
+
+.attachment[data-status="error"] {
+  border-color: var(--status-danger-text);
+}
+
+.attachment__icon,
+.attachment__thumb {
+  flex: none;
+  width: 2.5rem;
+  height: 2.5rem;
+  border-radius: var(--radius-sm, 6px);
+}
+
+.attachment__icon {
+  display: grid;
+  place-items: center;
+  background: var(--bg-subtle);
+  color: var(--text-muted);
+}
+
+.attachment__thumb {
+  object-fit: cover;
+}
+
+.attachment__text {
+  display: flex;
+  flex-direction: column;
+  min-width: 0;
+}
+
+.attachment__name {
+  overflow: hidden;
+  font-size: var(--text-sm);
+  font-weight: 500;
+  white-space: nowrap;
+  text-overflow: ellipsis;
+}
+
+.attachment__size {
+  display: inline-flex;
+  align-items: center;
+  gap: 0.25rem;
+  color: var(--text-muted);
+  font-size: var(--text-xs, 0.75rem);
+}
+
+.attachment[data-status="error"] .attachment__size {
+  color: var(--status-danger-text);
+}
+
+.attachment__remove {
+  position: absolute;
+  top: -0.4rem;
+  right: -0.4rem;
+  display: grid;
+  place-items: center;
+  width: 1.25rem;
+  height: 1.25rem;
+  padding: 0;
+  border: 1px solid var(--border-subtle);
+  border-radius: 999px;
+  background: var(--bg-surface);
+  color: var(--text-muted);
+  cursor: pointer;
+}
+
+.attachment__remove:hover,
+.attachment__remove:focus-visible {
+  color: var(--text-default, inherit);
+}
+
+/* A finished run's steps, folded into one line under the reply's heading. */
+.run-activity > summary {
+  display: flex;
+  align-items: center;
+  gap: var(--space-2);
+  min-height: 1.75rem;
+  color: var(--text-muted);
+  font-size: var(--text-sm);
+  list-style: none;
+  cursor: pointer;
+}
+
+.run-activity > summary::-webkit-details-marker {
+  display: none;
+}
+
+.run-activity > summary:hover {
+  color: var(--text-default, inherit);
+}
+
+.run-activity[open] > summary .tool-group__chevron {
+  rotate: 90deg;
+}
+
+.run-activity__steps {
+  margin-top: var(--space-1, 0.25rem);
+  padding-inline-start: var(--space-3);
+  border-inline-start: 2px solid var(--border-subtle);
+}
+
+/* ---- The computer beside the chat: a status console, not a settings page ---------------- */
+
+/* Even spacing between its parts, and never larger type than the conversation it serves. */
+.chat-computer {
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-3);
+  font-size: var(--text-sm);
+}
+
+.liveview--embedded {
+  gap: var(--space-3);
+}
+
+.liveview__hint {
+  margin: 0;
+  color: var(--text-secondary);
+  line-height: 1.5;
+}
+
+/* One row: who is in control, and the button to change it. */
+.liveview__control {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: var(--space-3);
+  padding: var(--space-2) var(--space-2) var(--space-2) var(--space-3);
+  border: 1px solid var(--border-subtle);
+  border-radius: var(--radius-md);
+  background-color: var(--bg-elevated);
+}
+
+.liveview__control-text {
+  display: inline-flex;
+  align-items: center;
+  gap: var(--space-2);
+  color: var(--text-secondary);
+  font-weight: var(--font-medium);
+}
+
+.chat-computer__settings {
+  display: inline-flex;
+  align-items: center;
+  gap: var(--space-2);
+  align-self: flex-start;
+  margin-top: auto;
+  color: var(--text-secondary);
+  text-decoration: none;
+}
+
+.chat-computer__settings:hover {
+  color: var(--text-primary);
+  text-decoration: underline;
+  text-underline-offset: 3px;
 }

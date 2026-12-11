@@ -36,7 +36,7 @@ Tests first. Depends on 002 (runs), 003 (budgets, approvals, vault/DEKs), 005 (a
 
 ## Phase E2 — Events and teaching (US7, US8; added 2026-12-08)
 - [X] T033 Tests: redelivery, self-trigger loop, burst limits, tainted event content
-- [ ] T034 `EventSource` trait, polling with cursor, push where offered — polling with a cursor is done; no push source
+- [ ] T034 `EventSource` trait, polling with cursor, push where offered — polling with a cursor is done; no push source. Push deferred (local edition, 2026-12-10): an app can only push to a server it can reach from the internet, and a local install is not; polling with a cursor covers it. Needed for hosted installs.
 - [X] T035 Subscriptions with rate limit and budget; "while you were away" summary
 - [X] T036 First sources: mail, Slack mention, GitHub
 - [X] T037 Tests: secret input not recorded, coordinates-only rejected, changed-page replay

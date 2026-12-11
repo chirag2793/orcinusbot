@@ -51,7 +51,7 @@
 - [X] T028 S1 exit scenario on hosted-fake and local-model (Docker) — SC-001
 - [X] T029 Scan test: no provider keys in any sandbox filesystem/env (SC-007)
 - [X] T030 Failure injection: provider drop mid-stream, malformed tool call, sandbox death, lease holder disconnect
-- [ ] T031 Resolve/record R6 (default model, vision) with owner decision
+- [X] T031 Resolve/record R6 (default model, vision) with owner decision — decided 2026-12-10: keep current behaviour (plan.md R6)
 - [X] T032 Coverage/mutation thresholds per 001 T070; traceability check
 
 ## Phase Z — Test Hardening (parity with 001 Phase 8; see [test-strategy.md](test-strategy.md))

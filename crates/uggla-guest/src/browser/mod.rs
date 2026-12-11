@@ -44,6 +44,8 @@ pub struct ChromiumSettings {
 pub struct LocalBrowserSettings {
     pub profile_dir: PathBuf,
     pub headless: bool,
+    /// Title-bar label for the window, naming the bot that uses it.
+    pub window_name: Option<String>,
 }
 
 #[derive(Debug, Clone)]
@@ -118,6 +120,7 @@ impl GuestBrowserRuntime {
                     profile_dir: profile_dir.clone(),
                     devtools_port: settings.devtools_port,
                     headless: local.headless,
+                    window_name: local.window_name.clone(),
                 });
                 (args, profile_dir)
             } else {
@@ -155,6 +158,22 @@ impl GuestBrowserRuntime {
             session.shutdown().await;
             self.current_page = None;
         }
+    }
+
+    /// Raises the browser window above the user's other windows. Returns `false` when no
+    /// window is open yet (it opens on the bot's first navigation).
+    pub async fn bring_to_front(&mut self) -> Result<bool, String> {
+        let Some(session) = self.chromium.as_mut() else {
+            return Ok(false);
+        };
+        if !session.is_alive() {
+            self.chromium = None;
+            return Ok(false);
+        }
+        session
+            .call("Page.bringToFront", serde_json::json!({}))
+            .await?;
+        Ok(true)
     }
 
     fn require_available(&self) -> Result<(), String> {

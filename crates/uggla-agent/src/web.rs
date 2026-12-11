@@ -2,9 +2,10 @@
 //! protection, and the built web app served with its content security policy.
 
 use std::collections::HashMap;
-use std::net::SocketAddr;
+use std::net::{IpAddr, Ipv4Addr, SocketAddr};
 use std::path::PathBuf;
 use std::sync::Arc;
+use std::time::Instant;
 
 use axum::extract::{ConnectInfo, Request, State};
 use axum::http::{HeaderMap, HeaderName, HeaderValue, Method, StatusCode, header};
@@ -15,6 +16,7 @@ use axum::{Json, Router};
 use chrono::{DateTime, Duration, Utc};
 use rand::RngCore;
 use serde::Deserialize;
+use serde::de::DeserializeOwned;
 use serde_json::json;
 use sha2::{Digest, Sha256};
 use tokio::sync::Mutex;
@@ -26,6 +28,12 @@ use crate::credentials::{CredentialError, CredentialStore};
 
 const COOKIE: &str = "uggla_session";
 const SESSION_HOURS: i64 = 12;
+/// Wrong passwords, tokens or setup attempts one client may make before it has to wait.
+const CLIENT_FAILURES: u32 = 5;
+const CLIENT_LOCKOUT: std::time::Duration = std::time::Duration::from_secs(60);
+/// Clients remembered at once; the oldest unlocked ones are forgotten first.
+const CLIENTS_TRACKED: usize = 4096;
+const TOO_MANY: &str = "Too many attempts. Wait a minute and try again.";
 
 struct Session {
     token: String,
@@ -40,6 +48,53 @@ struct Session {
 pub struct PasswordSignIn {
     pub store: Arc<CredentialStore>,
     pub bearer: String,
+    /// Made at start when there is no account and no install token, and printed in the
+    /// terminal, so the first account can still only be made by whoever runs the server.
+    pub setup_token: Option<String>,
+}
+
+/// Failed sign-in attempts per client address.
+#[derive(Default)]
+struct Attempts {
+    clients: HashMap<IpAddr, (u32, Option<Instant>)>,
+}
+
+impl Attempts {
+    fn blocked(&mut self, ip: IpAddr) -> bool {
+        match self.clients.get(&ip) {
+            Some((_, Some(until))) if Instant::now() < *until => true,
+            Some((_, Some(_))) => {
+                self.clients.remove(&ip);
+                false
+            }
+            _ => false,
+        }
+    }
+
+    fn failed(&mut self, ip: IpAddr) {
+        if self.clients.len() >= CLIENTS_TRACKED && !self.clients.contains_key(&ip) {
+            let now = Instant::now();
+            self.clients
+                .retain(|_, (_, until)| until.is_some_and(|until| now < until));
+        }
+        let entry = self.clients.entry(ip).or_insert((0, None));
+        entry.0 += 1;
+        if entry.0 >= CLIENT_FAILURES {
+            entry.1 = Some(Instant::now() + CLIENT_LOCKOUT);
+        }
+    }
+
+    fn succeeded(&mut self, ip: IpAddr) {
+        self.clients.remove(&ip);
+    }
+}
+
+/// Where the server listens, as the sign-in page shows it.
+#[derive(Clone)]
+struct Listening {
+    addr: String,
+    /// Reachable from other devices, not only this computer.
+    exposed: bool,
 }
 
 #[derive(Clone)]
@@ -48,6 +103,8 @@ struct WebState {
     edition: Edition,
     sessions: Arc<Mutex<HashMap<[u8; 32], Session>>>,
     password: Option<Arc<PasswordSignIn>>,
+    attempts: Arc<Mutex<Attempts>>,
+    listening: Listening,
 }
 
 fn random_hex() -> String {
@@ -65,38 +122,33 @@ fn session_key(headers: &HeaderMap) -> Option<[u8; 32]> {
     Some(Sha256::digest(value.as_bytes()).into())
 }
 
-/// What the page needs to know beyond the session itself.
-struct Who {
-    name: String,
-    must_change_password: bool,
-}
-
-async fn who(state: &WebState, session: Option<&Session>) -> Who {
+async fn display_name(state: &WebState, session: Option<&Session>) -> String {
     match (&state.password, session) {
-        (Some(pw), Some(s)) if s.via_password => Who {
-            name: pw.store.username().await,
-            must_change_password: pw.store.must_change().await,
-        },
-        _ => Who {
-            name: "Owner".into(),
-            must_change_password: false,
-        },
+        (Some(pw), Some(s)) if s.via_password => pw.store.username().await,
+        _ => "Owner".into(),
     }
 }
 
-fn session_json(
+async fn session_json(
     state: &WebState,
     found: Option<(&AuthPrincipal, &Session)>,
-    who: &Who,
 ) -> serde_json::Value {
+    let name = display_name(state, found.map(|(_, s)| s)).await;
+    let account_exists = match &state.password {
+        Some(pw) => Some(pw.store.account_exists().await),
+        None => None,
+    };
     json!({
         "authenticated": found.is_some(),
         "edition": state.edition,
         "subject_id": found.map(|(p, _)| p.subject_id.as_uuid()),
         "org_id": found.map(|(p, _)| p.org_id.as_uuid()),
-        "display_name": found.map(|_| who.name.as_str()),
-        "password_change_required": found.is_some() && who.must_change_password,
+        "display_name": found.map(|_| name),
         "password_sign_in": state.password.is_some(),
+        "account_exists": account_exists,
+        "listen_addr": state.listening.addr,
+        "listen_exposed": state.listening.exposed,
+        "server_version": env!("CARGO_PKG_VERSION"),
         "roles": if found.is_some() { vec!["owner"] } else { vec![] },
         "device_id": found.map(|_| "local"),
         "device_bound": false,
@@ -105,12 +157,24 @@ fn session_json(
     })
 }
 
-#[derive(Deserialize)]
-struct LoginReq {
-    token: String,
-}
-
-fn start_session_response(cookie: &str, body: serde_json::Value) -> Response {
+/// Starts a browser session that uses `token` with the API, and sets its cookie.
+async fn open_session(state: &WebState, token: String, via_password: bool) -> Response {
+    let Some(principal) = state.auth.verify_bearer(&token) else {
+        return StatusCode::INTERNAL_SERVER_ERROR.into_response();
+    };
+    let cookie = random_hex();
+    let session = Session {
+        token,
+        csrf: random_hex(),
+        expires: Utc::now() + Duration::hours(SESSION_HOURS),
+        via_password,
+    };
+    let body = session_json(state, Some((&principal, &session))).await;
+    state
+        .sessions
+        .lock()
+        .await
+        .insert(Sha256::digest(cookie.as_bytes()).into(), session);
     let set = format!(
         "{COOKIE}={cookie}; Path=/; HttpOnly; SameSite=Strict; Max-Age={}",
         SESSION_HOURS * 3600
@@ -118,32 +182,46 @@ fn start_session_response(cookie: &str, body: serde_json::Value) -> Response {
     ([(header::SET_COOKIE, set)], Json(body)).into_response()
 }
 
-async fn login(State(state): State<WebState>, Json(req): Json<LoginReq>) -> Response {
-    let Some(principal) = state.auth.verify_bearer(req.token.trim()) else {
-        return StatusCode::UNAUTHORIZED.into_response();
-    };
-    let cookie = random_hex();
-    let session = Session {
-        token: req.token.trim().to_string(),
-        csrf: random_hex(),
-        expires: Utc::now() + Duration::hours(SESSION_HOURS),
-        via_password: false,
-    };
-    let body = session_json(
-        &state,
-        Some((&principal, &session)),
-        &who(&state, Some(&session)).await,
-    );
-    state
-        .sessions
-        .lock()
-        .await
-        .insert(Sha256::digest(cookie.as_bytes()).into(), session);
-    start_session_response(&cookie, body)
-}
-
 fn error_body(status: StatusCode, message: &str) -> Response {
     (status, Json(json!({ "error": message }))).into_response()
+}
+
+/// The client's address and its JSON body. Without a known address (in-process tests) every
+/// request counts as the same client.
+async fn client_and_body<T: DeserializeOwned>(req: Request) -> Result<(IpAddr, T), Response> {
+    let ip = req
+        .extensions()
+        .get::<ConnectInfo<SocketAddr>>()
+        .map_or(IpAddr::V4(Ipv4Addr::UNSPECIFIED), |c| c.0.ip());
+    let bytes = axum::body::to_bytes(req.into_body(), 8 * 1024)
+        .await
+        .map_err(|_| StatusCode::BAD_REQUEST.into_response())?;
+    let body =
+        serde_json::from_slice(&bytes).map_err(|_| StatusCode::BAD_REQUEST.into_response())?;
+    Ok((ip, body))
+}
+
+#[derive(Deserialize)]
+struct LoginReq {
+    token: String,
+}
+
+/// Sign in with the install token.
+async fn login(State(state): State<WebState>, req: Request) -> Response {
+    let (ip, body) = match client_and_body::<LoginReq>(req).await {
+        Ok(found) => found,
+        Err(res) => return res,
+    };
+    if state.attempts.lock().await.blocked(ip) {
+        return error_body(StatusCode::TOO_MANY_REQUESTS, TOO_MANY);
+    }
+    let token = body.token.trim().to_string();
+    if state.auth.verify_bearer(&token).is_none() {
+        state.attempts.lock().await.failed(ip);
+        return error_body(StatusCode::UNAUTHORIZED, "That install token is not right.");
+    }
+    state.attempts.lock().await.succeeded(ip);
+    open_session(&state, token, false).await
 }
 
 #[derive(Deserialize)]
@@ -152,64 +230,89 @@ struct PasswordLoginReq {
     password: String,
 }
 
-/// Sign in with the owner's name and password. The default password is only accepted from the
-/// computer the server runs on.
+/// Sign in with the owner's name and password.
 async fn password_login(State(state): State<WebState>, req: Request) -> Response {
     let Some(pw) = state.password.clone() else {
         return StatusCode::NOT_FOUND.into_response();
     };
-    let from_this_computer = req
-        .extensions()
-        .get::<ConnectInfo<SocketAddr>>()
-        .is_some_and(|c| c.0.ip().is_loopback());
-    let Ok(bytes) = axum::body::to_bytes(req.into_body(), 8 * 1024).await else {
-        return StatusCode::BAD_REQUEST.into_response();
+    let (ip, body) = match client_and_body::<PasswordLoginReq>(req).await {
+        Ok(found) => found,
+        Err(res) => return res,
     };
-    let Ok(body) = serde_json::from_slice::<PasswordLoginReq>(&bytes) else {
-        return StatusCode::BAD_REQUEST.into_response();
-    };
-    match pw
-        .store
-        .verify(&body.username, &body.password, from_this_computer)
-        .await
-    {
+    if state.attempts.lock().await.blocked(ip) {
+        return error_body(StatusCode::TOO_MANY_REQUESTS, TOO_MANY);
+    }
+    match pw.store.verify(&body.username, &body.password).await {
         Ok(()) => {}
         Err(CredentialError::Locked) => {
-            return error_body(
-                StatusCode::TOO_MANY_REQUESTS,
-                "Too many attempts. Wait a minute and try again.",
-            );
+            return error_body(StatusCode::TOO_MANY_REQUESTS, TOO_MANY);
         }
-        Err(CredentialError::DefaultFromElsewhere) => {
-            return error_body(
-                StatusCode::FORBIDDEN,
-                "The starting password only works on the computer Uggla runs on. \
-                 Sign in there to choose a new one.",
-            );
+        Err(_) => {
+            state.attempts.lock().await.failed(ip);
+            return error_body(StatusCode::UNAUTHORIZED, "Wrong username or password.");
         }
-        Err(_) => return error_body(StatusCode::UNAUTHORIZED, "Wrong username or password."),
     }
-    let Some(principal) = state.auth.verify_bearer(&pw.bearer) else {
-        return StatusCode::INTERNAL_SERVER_ERROR.into_response();
+    state.attempts.lock().await.succeeded(ip);
+    open_session(&state, pw.bearer.clone(), true).await
+}
+
+#[derive(Deserialize)]
+struct SetupReq {
+    token: String,
+    username: String,
+    password: String,
+}
+
+/// Creates the owner's account on a fresh install. Needs the install token (or the setup token
+/// printed at start), and is refused once an account exists.
+async fn setup(State(state): State<WebState>, req: Request) -> Response {
+    let Some(pw) = state.password.clone() else {
+        return StatusCode::NOT_FOUND.into_response();
     };
-    let cookie = random_hex();
-    let session = Session {
-        token: pw.bearer.clone(),
-        csrf: random_hex(),
-        expires: Utc::now() + Duration::hours(SESSION_HOURS),
-        via_password: true,
+    let (ip, body) = match client_and_body::<SetupReq>(req).await {
+        Ok(found) => found,
+        Err(res) => return res,
     };
-    let body = session_json(
-        &state,
-        Some((&principal, &session)),
-        &who(&state, Some(&session)).await,
-    );
-    state
-        .sessions
-        .lock()
-        .await
-        .insert(Sha256::digest(cookie.as_bytes()).into(), session);
-    start_session_response(&cookie, body)
+    if state.attempts.lock().await.blocked(ip) {
+        return error_body(StatusCode::TOO_MANY_REQUESTS, TOO_MANY);
+    }
+    if pw.store.account_exists().await {
+        return error_body(
+            StatusCode::CONFLICT,
+            "An account already exists. Sign in instead.",
+        );
+    }
+    let token = body.token.trim();
+    let token_ok = !token.is_empty()
+        && (state.auth.verify_bearer(token).is_some()
+            || pw.setup_token.as_deref().is_some_and(|setup| {
+                subtle::ConstantTimeEq::ct_eq(token.as_bytes(), setup.as_bytes()).into()
+            }));
+    if !token_ok {
+        state.attempts.lock().await.failed(ip);
+        return error_body(StatusCode::UNAUTHORIZED, "That install token is not right.");
+    }
+    match pw.store.create_owner(&body.username, &body.password).await {
+        Ok(()) => {}
+        Err(CredentialError::Weak(why)) => {
+            return error_body(StatusCode::UNPROCESSABLE_ENTITY, why);
+        }
+        Err(CredentialError::AlreadySetUp) => {
+            return error_body(
+                StatusCode::CONFLICT,
+                "An account already exists. Sign in instead.",
+            );
+        }
+        Err(_) => {
+            return error_body(
+                StatusCode::INTERNAL_SERVER_ERROR,
+                "Could not save the account.",
+            );
+        }
+    }
+    state.attempts.lock().await.succeeded(ip);
+    tracing::info!("owner account created");
+    open_session(&state, pw.bearer.clone(), true).await
 }
 
 #[derive(Deserialize)]
@@ -220,8 +323,7 @@ struct PasswordChangeReq {
     new_username: Option<String>,
 }
 
-/// Chooses a new password. Allowed while the default is still in place, which is when it is
-/// required, and any time after.
+/// Chooses a new password, for a session signed in with the current one.
 async fn password_change(
     State(state): State<WebState>,
     headers: HeaderMap,
@@ -261,13 +363,13 @@ async fn password_change(
         Err(CredentialError::Locked) => {
             return error_body(StatusCode::TOO_MANY_REQUESTS, "Try again in a minute.");
         }
-        Err(CredentialError::Invalid | CredentialError::DefaultFromElsewhere) => {
+        Err(CredentialError::Invalid) => {
             return error_body(
                 StatusCode::BAD_REQUEST,
                 "The current password is not right.",
             );
         }
-        Err(CredentialError::Storage) => {
+        Err(CredentialError::Storage | CredentialError::AlreadySetUp) => {
             return error_body(
                 StatusCode::INTERNAL_SERVER_ERROR,
                 "Could not save the new password.",
@@ -280,13 +382,7 @@ async fn password_change(
     let found = sessions
         .get(&key)
         .and_then(|s| state.auth.verify_bearer(&s.token).map(|p| (p, s)));
-    let who = who(&state, found.as_ref().map(|(_, s)| *s)).await;
-    Json(session_json(
-        &state,
-        found.as_ref().map(|(p, s)| (p, *s)),
-        &who,
-    ))
-    .into_response()
+    Json(session_json(&state, found.as_ref().map(|(p, s)| (p, *s))).await).into_response()
 }
 
 async fn current_session(State(state): State<WebState>, headers: HeaderMap) -> Response {
@@ -295,13 +391,7 @@ async fn current_session(State(state): State<WebState>, headers: HeaderMap) -> R
         .and_then(|key| sessions.get(&key))
         .filter(|s| s.expires > Utc::now())
         .and_then(|s| state.auth.verify_bearer(&s.token).map(|p| (p, s)));
-    let who = who(&state, found.as_ref().map(|(_, s)| *s)).await;
-    Json(session_json(
-        &state,
-        found.as_ref().map(|(p, s)| (p, *s)),
-        &who,
-    ))
-    .into_response()
+    Json(session_json(&state, found.as_ref().map(|(p, s)| (p, *s))).await).into_response()
 }
 
 async fn logout(State(state): State<WebState>, headers: HeaderMap) -> Response {
@@ -332,16 +422,6 @@ async fn cookie_auth(State(state): State<WebState>, mut req: Request, next: Next
     {
         let sessions = state.sessions.lock().await;
         if let Some(session) = sessions.get(&key).filter(|s| s.expires > Utc::now()) {
-            // Until the starting password is replaced, nothing but the change itself works.
-            if session.via_password
-                && let Some(pw) = &state.password
-                && pw.store.must_change().await
-            {
-                return error_body(
-                    StatusCode::FORBIDDEN,
-                    "Choose a new password before continuing.",
-                );
-            }
             let safe = matches!(*req.method(), Method::GET | Method::HEAD | Method::OPTIONS);
             let csrf = req
                 .headers()
@@ -404,6 +484,14 @@ fn security_headers() -> Vec<(HeaderName, HeaderValue)> {
     out
 }
 
+fn listening(edition: Edition) -> Listening {
+    let addr = crate::api::bind_addr(edition);
+    let exposed = addr
+        .parse::<SocketAddr>()
+        .map_or(true, |a| !a.ip().is_loopback());
+    Listening { addr, exposed }
+}
+
 /// Adds sign-in to the local edition and serves the web app from `web_dir` when given.
 pub fn with_web(
     api: Router,
@@ -417,6 +505,8 @@ pub fn with_web(
         edition,
         sessions: Arc::new(Mutex::new(HashMap::new())),
         password: password.map(Arc::new),
+        attempts: Arc::new(Mutex::new(Attempts::default())),
+        listening: listening(edition),
     };
     let mut app = api;
     // Hosted sign-in needs organisation SSO, which does not exist yet: bearer tokens only.
@@ -425,6 +515,7 @@ pub fn with_web(
             .route("/auth/session", get(current_session))
             .route("/auth/local/login", post(login))
             .route("/auth/password/login", post(password_login))
+            .route("/auth/setup", post(setup))
             .route("/auth/password/change", post(password_change))
             .route("/auth/logout", post(logout))
             .with_state(state.clone());
@@ -449,4 +540,233 @@ pub fn with_web(
             res
         }
     }))
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::api::StaticTokenVerifier;
+    use serde_json::Value;
+
+    const INSTALL: &str = "install-token-for-tests";
+    const SETUP: &str = "setup-token-for-tests";
+    const GOOD: &str = "a-long-new-password";
+
+    struct Server {
+        base: String,
+        http: reqwest::Client,
+    }
+
+    impl Server {
+        async fn post(&self, path: &str, body: Value) -> reqwest::Response {
+            self.http
+                .post(format!("{}{path}", self.base))
+                .json(&body)
+                .send()
+                .await
+                .unwrap()
+        }
+
+        async fn session(&self) -> Value {
+            self.http
+                .get(format!("{}/auth/session", self.base))
+                .send()
+                .await
+                .unwrap()
+                .json()
+                .await
+                .unwrap()
+        }
+    }
+
+    async fn start(setup_token: Option<&str>) -> Server {
+        crate::runtime::install_crypto_provider();
+        let principal = AuthPrincipal {
+            org_id: uggla_core::LOCAL_ORG_ID,
+            subject_id: crate::api::owner_subject(uggla_core::LOCAL_ORG_ID),
+            residency: uggla_core::OrgResidency::Other,
+        };
+        let mut verifier = StaticTokenVerifier::new();
+        verifier.insert(INSTALL, principal.clone());
+        verifier.insert("internal-bearer", principal);
+        let password = PasswordSignIn {
+            store: CredentialStore::open(None).unwrap(),
+            bearer: "internal-bearer".into(),
+            setup_token: setup_token.map(str::to_string),
+        };
+        let app = with_web(
+            Router::new(),
+            Arc::new(verifier),
+            Edition::Local,
+            None,
+            Some(password),
+        );
+        let listener = tokio::net::TcpListener::bind("127.0.0.1:0").await.unwrap();
+        let addr = listener.local_addr().unwrap();
+        tokio::spawn(async move {
+            axum::serve(
+                listener,
+                app.into_make_service_with_connect_info::<SocketAddr>(),
+            )
+            .await
+            .unwrap();
+        });
+        Server {
+            base: format!("http://{addr}"),
+            http: reqwest::Client::new(),
+        }
+    }
+
+    fn setup_body(token: &str, username: &str, password: &str) -> Value {
+        json!({ "token": token, "username": username, "password": password })
+    }
+
+    #[tokio::test]
+    async fn a_fresh_install_asks_for_setup_and_has_no_default_sign_in() {
+        let s = start(None).await;
+        let session = s.session().await;
+        assert_eq!(session["account_exists"], false);
+        assert_eq!(session["listen_exposed"], false);
+        assert!(
+            session["listen_addr"]
+                .as_str()
+                .unwrap()
+                .starts_with("127.0.0.1:")
+        );
+        let res = s
+            .post(
+                "/auth/password/login",
+                json!({ "username": "admin", "password": "admin" }),
+            )
+            .await;
+        assert_eq!(res.status(), 401);
+    }
+
+    #[tokio::test]
+    async fn setup_needs_the_install_token_and_works_only_once() {
+        let s = start(None).await;
+        let wrong = s
+            .post("/auth/setup", setup_body("guess", "chirag", GOOD))
+            .await;
+        assert_eq!(wrong.status(), 401);
+        let empty = s.post("/auth/setup", setup_body("", "chirag", GOOD)).await;
+        assert_eq!(empty.status(), 401);
+        assert_eq!(s.session().await["account_exists"], false);
+
+        let weak = s
+            .post("/auth/setup", setup_body(INSTALL, "chirag", "short"))
+            .await;
+        assert_eq!(weak.status(), 422);
+
+        let made = s
+            .post("/auth/setup", setup_body(INSTALL, "chirag", GOOD))
+            .await;
+        assert_eq!(made.status(), 200);
+        assert!(made.headers().get("set-cookie").is_some());
+        let body: Value = made.json().await.unwrap();
+        assert_eq!(body["authenticated"], true);
+        assert_eq!(body["display_name"], "chirag");
+        assert_eq!(body["account_exists"], true);
+
+        let again = s
+            .post(
+                "/auth/setup",
+                setup_body(INSTALL, "intruder", "another-long-password"),
+            )
+            .await;
+        assert_eq!(again.status(), 409);
+        let signed_in = s
+            .post(
+                "/auth/password/login",
+                json!({ "username": "chirag", "password": GOOD }),
+            )
+            .await;
+        assert_eq!(signed_in.status(), 200);
+    }
+
+    #[tokio::test]
+    async fn the_printed_setup_token_also_creates_the_account() {
+        let s = start(Some(SETUP)).await;
+        let made = s
+            .post("/auth/setup", setup_body(SETUP, "chirag", GOOD))
+            .await;
+        assert_eq!(made.status(), 200);
+    }
+
+    #[tokio::test]
+    async fn wrong_name_and_wrong_password_get_the_same_answer() {
+        let s = start(None).await;
+        s.post("/auth/setup", setup_body(INSTALL, "chirag", GOOD))
+            .await;
+        let mut answers = Vec::new();
+        for (name, pass) in [("chirag", "not-the-password"), ("nobody", GOOD)] {
+            let res = s
+                .post(
+                    "/auth/password/login",
+                    json!({ "username": name, "password": pass }),
+                )
+                .await;
+            answers.push((res.status(), res.text().await.unwrap()));
+        }
+        assert_eq!(answers[0], answers[1]);
+        assert_eq!(answers[0].0, 401);
+    }
+
+    #[tokio::test]
+    async fn a_client_that_keeps_failing_has_to_wait() {
+        let s = start(None).await;
+        s.post("/auth/setup", setup_body(INSTALL, "chirag", GOOD))
+            .await;
+        for _ in 0..CLIENT_FAILURES {
+            let res = s
+                .post(
+                    "/auth/password/login",
+                    json!({ "username": "chirag", "password": "wrong-password" }),
+                )
+                .await;
+            assert_eq!(res.status(), 401);
+        }
+        // Even the right password waits, and so do the token and setup routes.
+        let right = s
+            .post(
+                "/auth/password/login",
+                json!({ "username": "chirag", "password": GOOD }),
+            )
+            .await;
+        assert_eq!(right.status(), 429);
+        let token = s
+            .post("/auth/local/login", json!({ "token": INSTALL }))
+            .await;
+        assert_eq!(token.status(), 429);
+    }
+
+    #[tokio::test]
+    async fn guessing_the_install_token_is_limited_too() {
+        let s = start(None).await;
+        for _ in 0..CLIENT_FAILURES {
+            let res = s
+                .post("/auth/local/login", json!({ "token": "guess" }))
+                .await;
+            assert_eq!(res.status(), 401);
+        }
+        let res = s
+            .post("/auth/setup", setup_body(INSTALL, "chirag", GOOD))
+            .await;
+        assert_eq!(res.status(), 429);
+    }
+
+    #[test]
+    fn attempts_lock_one_client_without_touching_another() {
+        let mut attempts = Attempts::default();
+        let a: IpAddr = "10.0.0.1".parse().unwrap();
+        let b: IpAddr = "10.0.0.2".parse().unwrap();
+        for _ in 0..CLIENT_FAILURES {
+            attempts.failed(a);
+        }
+        assert!(attempts.blocked(a));
+        assert!(!attempts.blocked(b));
+        attempts.failed(b);
+        attempts.succeeded(b);
+        assert!(!attempts.blocked(b));
+    }
 }

@@ -44,11 +44,11 @@ export async function openApp(page: Page): Promise<void> {
 
 export async function loginAsLocalOwner(page: Page, installToken: string): Promise<void> {
   await page.goto("/");
-  const tokenInput = page.getByLabel(/install token/i);
+  const tokenInput = page.getByLabel("Install token");
   await expect(tokenInput).toBeVisible();
   await tokenInput.fill(installToken);
 
-  const localLoginBtn = page.getByRole("button", { name: /sign in as local owner/i });
+  const localLoginBtn = page.getByRole("button", { name: "Sign in", exact: true });
   await localLoginBtn.click();
 
   expect(validateUrlHasNoTokens(page.url())).toBe(true);

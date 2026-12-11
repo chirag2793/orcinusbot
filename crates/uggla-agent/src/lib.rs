@@ -8,8 +8,10 @@ pub mod context;
 pub mod credentials;
 pub mod desktop;
 pub mod error;
+pub(crate) mod extra_surfaces_api;
 pub mod lease;
 pub mod local_browser;
+pub mod local_files;
 pub(crate) mod long_running;
 pub mod model_settings;
 pub mod oauth_flow;
@@ -31,7 +33,7 @@ pub use agent_loop::{
 };
 pub use api::{
     ApiState, AuthPrincipal, AuthVerifier, ConnectorListingView, GovernanceHandles,
-    PolicyLockState, StaticTokenVerifier, build_api_router, build_default_server_router,
+    PolicyLockState, StaticTokenVerifier, bind_addr, build_api_router, build_default_server_router,
     build_governed_api_router, build_runtime_router, openapi_spec, run_worker, verifier_from_env,
 };
 pub use automation::{Automation, run_due_work};

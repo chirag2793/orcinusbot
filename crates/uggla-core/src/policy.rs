@@ -13,6 +13,12 @@ pub struct EnterprisePolicyLock {
     pub disable_chrome_ext: bool,
     pub require_verified_marketplace: bool,
     pub disable_cloud_stt: bool,
+    #[serde(default)]
+    pub disable_windows_guest: bool,
+    #[serde(default)]
+    pub disable_macos_guest: bool,
+    #[serde(default)]
+    pub disable_guest_gpu: bool,
 }
 
 /// Risky client or marketplace surfaces controlled by enterprise policy locks.
@@ -22,6 +28,36 @@ pub enum Surface {
     ChromeExt,
     UnverifiedMarketplace,
     CloudStt,
+    WindowsGuest,
+    MacosGuest,
+    GuestGpu,
+}
+
+impl Surface {
+    /// Database identifier in `surface_enablement.surface` (for extra surfaces).
+    #[must_use]
+    pub const fn as_db_str(self) -> Option<&'static str> {
+        match self {
+            Self::LocalPc => Some("local_pc"),
+            Self::ChromeExt => Some("chrome_ext"),
+            Self::WindowsGuest => Some("windows_guest"),
+            Self::MacosGuest => Some("macos_guest"),
+            Self::GuestGpu => Some("guest_gpu"),
+            Self::UnverifiedMarketplace | Self::CloudStt => None,
+        }
+    }
+
+    #[must_use]
+    pub fn from_db_str(raw: &str) -> Option<Self> {
+        match raw {
+            "local_pc" => Some(Self::LocalPc),
+            "chrome_ext" => Some(Self::ChromeExt),
+            "windows_guest" => Some(Self::WindowsGuest),
+            "macos_guest" => Some(Self::MacosGuest),
+            "guest_gpu" => Some(Self::GuestGpu),
+            _ => None,
+        }
+    }
 }
 
 /// Local user opt-in settings. Risky surfaces default to `false` (off).
@@ -30,6 +66,12 @@ pub struct LocalSurfaceSettings {
     pub local_pc_enabled: bool,
     pub chrome_ext_enabled: bool,
     pub cloud_stt_enabled: bool,
+    #[serde(default)]
+    pub windows_guest_enabled: bool,
+    #[serde(default)]
+    pub macos_guest_enabled: bool,
+    #[serde(default)]
+    pub guest_gpu_enabled: bool,
 }
 
 impl LocalSurfaceSettings {
@@ -43,6 +85,9 @@ impl LocalSurfaceSettings {
             Surface::LocalPc => self.local_pc_enabled,
             Surface::ChromeExt => self.chrome_ext_enabled,
             Surface::CloudStt => self.cloud_stt_enabled,
+            Surface::WindowsGuest => self.windows_guest_enabled,
+            Surface::MacosGuest => self.macos_guest_enabled,
+            Surface::GuestGpu => self.guest_gpu_enabled,
             Surface::UnverifiedMarketplace => false,
         }
     }
@@ -55,6 +100,9 @@ pub const fn may_enable(lock: &EnterprisePolicyLock, surface: Surface) -> Result
         Surface::ChromeExt => lock.disable_chrome_ext,
         Surface::UnverifiedMarketplace => lock.require_verified_marketplace,
         Surface::CloudStt => lock.disable_cloud_stt,
+        Surface::WindowsGuest => lock.disable_windows_guest,
+        Surface::MacosGuest => lock.disable_macos_guest,
+        Surface::GuestGpu => lock.disable_guest_gpu,
     };
     if disabled { Err(Locked) } else { Ok(()) }
 }

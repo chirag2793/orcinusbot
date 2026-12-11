@@ -1,5 +1,5 @@
-//! Signing in at the web app with the starting username and password, and being made to
-//! choose a new one first.
+//! A fresh install of the real server: no default account, and creating one needs the install
+//! token (or the setup token printed at start), which a visitor does not have.
 
 use std::net::SocketAddr;
 use std::sync::Arc;
@@ -52,103 +52,54 @@ async fn start() -> Server {
     }
 }
 
-fn cookie_of(res: &reqwest::Response) -> String {
-    let set = res.headers().get("set-cookie").unwrap().to_str().unwrap();
-    set.split(';').next().unwrap().to_string()
-}
-
-async fn login(s: &Server, user: &str, pass: &str) -> reqwest::Response {
+async fn post(s: &Server, path: &str, body: Value) -> reqwest::Response {
     s.http
-        .post(format!("{}/auth/password/login", s.base))
-        .json(&json!({ "username": user, "password": pass }))
+        .post(format!("{}{path}", s.base))
+        .json(&body)
         .send()
         .await
         .unwrap()
 }
 
 #[tokio::test]
-async fn default_password_must_be_replaced_before_anything_else_works() {
+async fn a_fresh_server_has_no_default_account_and_setup_needs_the_token() {
     let s = start().await;
+    let session: Value = s
+        .http
+        .get(format!("{}/auth/session", s.base))
+        .send()
+        .await
+        .unwrap()
+        .json()
+        .await
+        .unwrap();
+    assert_eq!(session["authenticated"], false);
+    assert_eq!(session["password_sign_in"], true);
+    assert_eq!(session["account_exists"], false);
+    assert!(session.get("password_change_required").is_none());
 
-    let wrong = login(&s, "admin", "not-it").await;
-    assert_eq!(wrong.status(), 401);
+    let default = post(
+        &s,
+        "/auth/password/login",
+        json!({ "username": "admin", "password": "admin" }),
+    )
+    .await;
+    assert_eq!(default.status(), 401);
 
-    let ok = login(&s, "admin", "admin").await;
-    assert_eq!(ok.status(), 200);
-    let cookie = cookie_of(&ok);
-    let body: Value = ok.json().await.unwrap();
-    assert_eq!(body["password_change_required"], true);
-    assert_eq!(body["display_name"], "admin");
-    let csrf = body["csrf_token"].as_str().unwrap().to_string();
+    let claimed = post(
+        &s,
+        "/auth/setup",
+        json!({ "token": "guess", "username": "intruder", "password": "a-much-longer-secret" }),
+    )
+    .await;
+    assert_eq!(claimed.status(), 401);
 
-    // The API stays shut until the password is changed.
-    let blocked = s
+    // The API stays shut without a session.
+    let api = s
         .http
         .get(format!("{}/v1/bots", s.base))
-        .header("cookie", &cookie)
         .send()
         .await
         .unwrap();
-    assert_eq!(blocked.status(), 403);
-
-    let change = |new: &str| {
-        s.http
-            .post(format!("{}/auth/password/change", s.base))
-            .header("cookie", &cookie)
-            .header("x-csrf-token", &csrf)
-            .json(&json!({ "current_password": "admin", "new_password": new }))
-            .send()
-    };
-    let weak = change("short").await.unwrap();
-    assert_eq!(weak.status(), 422);
-    let same = change("admin").await.unwrap();
-    assert_eq!(same.status(), 422);
-
-    let done = change("a-much-longer-secret").await.unwrap();
-    assert_eq!(done.status(), 200);
-    let body: Value = done.json().await.unwrap();
-    assert_eq!(body["password_change_required"], false);
-
-    let open = s
-        .http
-        .get(format!("{}/v1/bots", s.base))
-        .header("cookie", &cookie)
-        .send()
-        .await
-        .unwrap();
-    assert_eq!(open.status(), 200);
-
-    // The starting password no longer works; the new one does.
-    let fresh = reqwest::Client::new();
-    let old = fresh
-        .post(format!("{}/auth/password/login", s.base))
-        .json(&json!({ "username": "admin", "password": "admin" }))
-        .send()
-        .await
-        .unwrap();
-    assert_eq!(old.status(), 401);
-    let new = fresh
-        .post(format!("{}/auth/password/login", s.base))
-        .json(&json!({ "username": "admin", "password": "a-much-longer-secret" }))
-        .send()
-        .await
-        .unwrap();
-    assert_eq!(new.status(), 200);
-}
-
-#[tokio::test]
-async fn changing_the_password_needs_the_csrf_header() {
-    let s = start().await;
-    let ok = login(&s, "admin", "admin").await;
-    assert_eq!(ok.status(), 200);
-    let cookie = cookie_of(&ok);
-    let res = s
-        .http
-        .post(format!("{}/auth/password/change", s.base))
-        .header("cookie", &cookie)
-        .json(&json!({ "current_password": "admin", "new_password": "a-much-longer-secret" }))
-        .send()
-        .await
-        .unwrap();
-    assert_eq!(res.status(), 403);
+    assert_eq!(api.status(), 401);
 }

@@ -20,6 +20,7 @@ export function LocalBrowserControl({ botId }: LocalBrowserControlProps): React.
   const [status, setStatus] = React.useState<LocalBrowserStatus | null>(null);
   const [busy, setBusy] = React.useState(false);
   const [error, setError] = React.useState<string | null>(null);
+  const [notOpenYet, setNotOpenYet] = React.useState(false);
 
   React.useEffect(() => {
     let cancelled = false;
@@ -50,6 +51,16 @@ export function LocalBrowserControl({ botId }: LocalBrowserControlProps): React.
       setError(err instanceof Error ? err.message : "Could not update the local browser");
     } finally {
       setBusy(false);
+    }
+  };
+
+  const showWindow = async (): Promise<void> => {
+    setError(null);
+    try {
+      const { shown } = await api.focusLocalBrowser(botId);
+      setNotOpenYet(!shown);
+    } catch (err) {
+      setError(err instanceof Error ? err.message : "Could not show the browser window");
     }
   };
 
@@ -91,19 +102,38 @@ export function LocalBrowserControl({ botId }: LocalBrowserControlProps): React.
               />
             </span>
           </p>
-          <Button
-            variant="danger"
-            size="sm"
-            disabled={busy}
-            onClick={() =>
-              void run(async () => {
-                await api.revokeLocalBrowser(botId);
-                return null;
-              })
-            }
-          >
-            <FormattedMessage id="localBrowser.stop" defaultMessage="Stop and close" />
-          </Button>
+          <p style={{ margin: 0 }}>
+            <FormattedMessage
+              id="localBrowser.windowLabel"
+              defaultMessage="Its window's title says the bot is using it."
+            />
+          </p>
+          {notOpenYet ? (
+            <p role="status" style={{ margin: 0 }}>
+              <FormattedMessage
+                id="localBrowser.notOpenYet"
+                defaultMessage="The window opens when the bot visits its first page."
+              />
+            </p>
+          ) : null}
+          <div className="cluster">
+            <Button size="sm" variant="secondary" disabled={busy} onClick={() => void showWindow()}>
+              <FormattedMessage id="localBrowser.show" defaultMessage="Show window" />
+            </Button>
+            <Button
+              variant="danger"
+              size="sm"
+              disabled={busy}
+              onClick={() =>
+                void run(async () => {
+                  await api.revokeLocalBrowser(botId);
+                  return null;
+                })
+              }
+            >
+              <FormattedMessage id="localBrowser.stop" defaultMessage="Stop and close" />
+            </Button>
+          </div>
         </>
       ) : (
         <>

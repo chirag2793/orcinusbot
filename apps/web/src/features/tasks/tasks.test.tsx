@@ -1,10 +1,10 @@
 import { afterEach, describe, expect, it, vi } from "vitest";
-import { fireEvent, render, screen, waitFor, within } from "@testing-library/react";
+import { cleanup, fireEvent, render, screen, waitFor, within } from "@testing-library/react";
 import { createApiClient } from "../../api/client";
 import type { BackgroundTask, RunActivity } from "../../api/types";
 import { AppIntlProvider } from "../../i18n";
 import { UgglaAppProvider } from "../../state/sessionStore";
-import { ActivityTimeline } from "./ActivityTimeline";
+import { ActivityTimeline, RunSteps } from "./ActivityTimeline";
 import { BackgroundTasks, isTaskActive } from "./BackgroundTasks";
 
 const SESSION = "11111111-1111-4111-8111-111111111111";
@@ -170,7 +170,7 @@ describe("background tasks", () => {
     fireEvent.click(await screen.findByRole("button", { name: /running in the background/ }));
     fireEvent.click(screen.getByRole("button", { name: /Check container updates/ }));
     const dialog = await screen.findByRole("dialog");
-    expect(await within(dialog).findByText("Running a command")).toBeTruthy();
+    expect(await within(dialog).findByText("Ran a command")).toBeTruthy();
     expect(within(dialog).getByText("Found the compose file.")).toBeTruthy();
     expect(within(dialog).getByText("Running")).toBeTruthy();
 
@@ -245,8 +245,126 @@ describe("activity timeline", () => {
       "Using github",
       "Using a tool",
     ]) {
-      expect(screen.getByText(label)).toBeTruthy();
+      expect(screen.getAllByText(label).length).toBeGreaterThan(0);
     }
+  });
+
+  it("folds steps in a row into one line and keeps notes between them apart", () => {
+    const step = (id: string, tool: string, tainted = false) => ({
+      kind: "tool" as const,
+      call_id: id,
+      tool,
+      status: "completed" as const,
+      tainted,
+    });
+    const { container } = render(
+      <AppIntlProvider>
+        <ActivityTimeline
+          steps={[
+            step("a", "shell_exec"),
+            step("b", "write_file", true),
+            step("c", "shell_exec"),
+            { kind: "note", text: "Halfway there." },
+            step("d", "shell_exec"),
+          ]}
+        />
+      </AppIntlProvider>,
+    );
+    const groups = container.querySelectorAll(".tool-group");
+    expect(groups).toHaveLength(1);
+    const summary = groups[0]?.querySelector("summary");
+    expect(summary?.textContent).toContain("3 steps");
+    expect(summary?.textContent).toContain("Ran a command · Updated files");
+    expect(summary?.querySelectorAll("[aria-label='Untrusted content']")).toHaveLength(1);
+    expect(groups[0]?.hasAttribute("open")).toBe(false);
+    // The single step after the note stands alone.
+    expect(screen.getByText("Halfway there.")).toBeTruthy();
+    expect(container.querySelectorAll(".tool-group__steps .tool-line")).toHaveLength(3);
+  });
+});
+
+describe("how a finished step reads", () => {
+  const tool = (id: string, status: "pending" | "completed" | "failed" | "stopped") => ({
+    kind: "tool" as const,
+    call_id: id,
+    tool: "shell_exec",
+    status,
+  });
+
+  it("says what it did once done, and marks a failed or stopped step", () => {
+    render(
+      <AppIntlProvider>
+        <ActivityTimeline steps={[tool("a", "completed")]} />
+      </AppIntlProvider>,
+    );
+    expect(screen.getByText("Ran a command")).toBeTruthy();
+    expect(screen.queryByText("Running a command")).toBeNull();
+    cleanup();
+
+    const { container } = render(
+      <AppIntlProvider>
+        <ActivityTimeline
+          steps={[tool("a", "completed"), tool("b", "failed"), tool("c", "stopped")]}
+        />
+      </AppIntlProvider>,
+    );
+    const summary = container.querySelector(".tool-group > summary");
+    expect(summary?.textContent).toContain("1 failed");
+    expect(container.querySelector(".tool-group")?.getAttribute("data-status")).toBe("failed");
+    expect(screen.getByText("Failed")).toBeTruthy();
+    expect(screen.getByText("Stopped")).toBeTruthy();
+  });
+
+  it("keeps the present tense while a step is still running", () => {
+    render(
+      <AppIntlProvider>
+        <ActivityTimeline steps={[tool("a", "pending")]} />
+      </AppIntlProvider>,
+    );
+    expect(screen.getByText("Running a command")).toBeTruthy();
+  });
+});
+
+describe("a finished run's activity", () => {
+  const tool = (id: string, status: "pending" | "completed" | "failed") => ({
+    kind: "tool" as const,
+    call_id: id,
+    tool: "shell_exec",
+    status,
+    tainted: true,
+  });
+
+  it("folds into one closed line once the run has finished", () => {
+    const { container } = render(
+      <AppIntlProvider>
+        <RunSteps
+          finished
+          steps={[
+            tool("a", "completed"),
+            { kind: "note", text: "Captions downloaded." },
+            tool("b", "completed"),
+            tool("c", "failed"),
+          ]}
+        />
+      </AppIntlProvider>,
+    );
+    const folded = container.querySelector("details.run-activity");
+    expect(folded).not.toBeNull();
+    expect(folded?.hasAttribute("open")).toBe(false);
+    const summary = folded?.querySelector(":scope > summary");
+    expect(summary?.textContent).toContain("Worked through 3 steps");
+    expect(summary?.textContent).toContain("1 failed");
+    expect(summary?.querySelectorAll("[aria-label='Untrusted content']")).toHaveLength(1);
+  });
+
+  it("shows every step as it happens while the run works", () => {
+    const { container } = render(
+      <AppIntlProvider>
+        <RunSteps finished={false} steps={[tool("a", "completed"), tool("b", "pending")]} />
+      </AppIntlProvider>,
+    );
+    expect(container.querySelector("details.run-activity")).toBeNull();
+    expect(screen.getAllByText("Running a command").length).toBeGreaterThan(0);
   });
 });
 
@@ -347,6 +465,6 @@ describe("the bot's task list", () => {
       </AppIntlProvider>,
     );
     expect(screen.queryByRole("list", { name: "Task list" })).toBeNull();
-    expect(screen.getByText("Updating its task list")).toBeTruthy();
+    expect(screen.getByText("Updated its task list")).toBeTruthy();
   });
 });

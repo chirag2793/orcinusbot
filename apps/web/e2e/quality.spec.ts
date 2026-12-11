@@ -86,7 +86,7 @@ test.describe("Quality Gates: Accessibility, Responsive, Canary, Chaos & Onboard
     await navigateViaNav(page, /^chat$/i);
     const messageBox = page.getByRole("textbox", { name: /message input/i });
     await messageBox.fill(`Echo secret ${canary}`);
-    await page.getByRole("button", { name: /send/i }).click();
+    await page.getByRole("button", { name: "Send", exact: true }).click();
     await expect(page.getByText(/here is your streamed reply\./i)).toBeVisible();
 
     await assertPageCleanOfCanary(page, canary, monitor);
@@ -126,7 +126,7 @@ test.describe("Quality Gates: Accessibility, Responsive, Canary, Chaos & Onboard
 
     const messageBox = page.getByRole("textbox", { name: /message input/i });
     await messageBox.fill("Run slow stream during chaos performance check");
-    await page.getByRole("button", { name: /send/i }).click();
+    await page.getByRole("button", { name: "Send", exact: true }).click();
 
     await expect(page.getByText(/analyzing your request/i)).toBeVisible();
     await page.request.post("/test/ws-drop", { data: {} });
@@ -163,7 +163,7 @@ test.describe("Quality Gates: Accessibility, Responsive, Canary, Chaos & Onboard
 
     await navigateViaNav(page, /^chat$/i);
     await page.getByRole("textbox", { name: /message input/i }).fill("Hello world");
-    await page.getByRole("button", { name: /send/i }).click();
+    await page.getByRole("button", { name: "Send", exact: true }).click();
 
     await expect(page.getByText(/here is your streamed reply\./i)).toBeVisible();
 

@@ -38,7 +38,7 @@ everything here is portable Rust and SQL. Only the bot computer (013) stays Linu
 ## Known limits
 
 - Summarising is not reserved against a budget in advance. Its cost is recorded after the call.
-- A pause takes effect at the next step, not in the middle of a model call or tool call. A paused task keeps its slot among the three that can run at once.
+- A pause takes effect at the next step, not in the middle of a model call or tool call. Once a paused task has stopped, it gives up its slot among the three that can run at once; on resume it starts again if a slot is free, otherwise it waits in the queue.
 - Restart works only in the server process that is running the job. After a crash, the existing lease recovery (`recovery_loop`) picks the job up again.
 - Search covers the latest 200 conversations per bot and returns at most 50 hits. It does not search tool output or task conversations.
 - Notifications use the browser's own API. They need the tab to stay open.

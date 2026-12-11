@@ -1,6 +1,8 @@
 pub mod detect_docker;
 pub mod hyperv;
+pub mod hyperv_windows;
 pub mod vz;
+pub mod vz_macos;
 pub mod whpx_qemu;
 pub mod wsl2;
 

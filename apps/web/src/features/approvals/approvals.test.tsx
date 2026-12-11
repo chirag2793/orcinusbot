@@ -12,7 +12,7 @@ import {
   type PlatformCapabilities,
 } from "../../platform";
 import { UgglaAppProvider, useUgglaApp } from "../../state/sessionStore";
-import { ApprovalsView, buildSignedApprovalPayload } from "./ApprovalsView";
+import { ApprovalsView, buildSignedApprovalPayload, isOneAtATime } from "./ApprovalsView";
 
 const TEST_SESSION: UiSession = {
   authenticated: true,
@@ -184,6 +184,20 @@ describe("ApprovalsView (T013)", () => {
 
     const axeResults = await axe.run(container);
     expect(axeResults.violations).toEqual([]);
+  });
+
+  it("names the bot that asked, in the list and in the details (T048)", async () => {
+    const api = createMockApi({
+      listApprovals: vi
+        .fn()
+        .mockResolvedValue([
+          makeApproval({ id: "apr-bot", bot_id: "bot-7", bot_name: "Research Owl", step_no: 4 }),
+        ]),
+    });
+    renderApprovalsView(api);
+    expect(await screen.findByText("Research Owl · Step 4")).toBeInTheDocument();
+    expect(screen.getByText("Bot")).toBeInTheDocument();
+    expect(screen.getAllByText("Research Owl").length).toBeGreaterThanOrEqual(1);
   });
 
   it("supports Approve Once, Approve This Run, and Deny actions and pushes notifications", async () => {
@@ -488,5 +502,18 @@ describe("ApprovalsView (T013)", () => {
     expect(firstItem).toHaveFocus();
     await user.keyboard(" ");
     expect(firstItem).toHaveAttribute("aria-pressed", "true");
+  });
+});
+
+describe("isOneAtATime (spec 011)", () => {
+  it("holds replacing or deleting shared files to one approval at a time", () => {
+    const of = (tool: string, risk: string) => ({
+      summary: `Execute tool \`${tool}\` (risk=${risk})`,
+      risk_class: risk,
+    });
+    expect(isOneAtATime(of("local_files_delete", "irreversible"))).toBe(true);
+    expect(isOneAtATime(of("local_files_write", "irreversible"))).toBe(true);
+    expect(isOneAtATime(of("local_files_write", "external_write"))).toBe(false);
+    expect(isOneAtATime(of("delete_bot", "irreversible"))).toBe(false);
   });
 });

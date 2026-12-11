@@ -14,6 +14,9 @@ import type {
   RunActivity,
   BotEgressRuleRecord,
   LocalBrowserStatus,
+  LocalPcGrant,
+  LocalPcGrantMode,
+  SurfaceName,
   ComputerStatus,
   ModelSettingsView,
   SaveModelReq,
@@ -59,12 +62,20 @@ import type {
   UiSession,
   PasswordLoginReq,
   PasswordChangeReq,
+  SetupOwnerReq,
   UpdateBotReq,
   UploadBotFileReq,
   UpsertBudgetReq,
   UsageLimitsView,
   UsageRecord,
 } from "./types";
+
+const SIGN_IN_PATHS = new Set([
+  "/auth/session",
+  "/auth/local/login",
+  "/auth/password/login",
+  "/auth/setup",
+]);
 
 export class ApiError extends Error {
   readonly status: number;
@@ -222,11 +233,8 @@ export class UgglaApiClient {
         // Fail closed with HTTP status message when error payload is non-JSON.
       }
       const normalizedPath = path.startsWith("/") ? path : `/${path}`;
-      if (
-        response.status === 401 &&
-        normalizedPath !== "/auth/local/login" &&
-        normalizedPath !== "/auth/session"
-      ) {
+      // A wrong password or token on a sign-in route is not an expired session.
+      if (response.status === 401 && !SIGN_IN_PATHS.has(normalizedPath)) {
         this.onUnauthorizedCallback?.();
       }
       throw new ApiError(response.status, message, code);
@@ -322,6 +330,17 @@ export class UgglaApiClient {
 
   async passwordLogin(req: PasswordLoginReq): Promise<UiSession> {
     const session = await this.request<UiSession>("POST", "/auth/password/login", {
+      body: req,
+    });
+    if (session.csrf_token) {
+      this.setCsrfToken(session.csrf_token);
+    }
+    return session;
+  }
+
+  /** Creates the owner's account on a fresh install, then signs in. */
+  async setupOwner(req: SetupOwnerReq): Promise<UiSession> {
+    const session = await this.request<UiSession>("POST", "/auth/setup", {
       body: req,
     });
     if (session.csrf_token) {
@@ -762,8 +781,41 @@ export class UgglaApiClient {
     );
   }
 
+  /** Raises the bot's browser window. `shown` is false until the window has opened. */
+  focusLocalBrowser(botId: string): Promise<{ shown: boolean }> {
+    return this.request<{ shown: boolean }>(
+      "POST",
+      `/v1/bots/${encodeSegment(botId)}/local-browser/focus`,
+      { body: {} },
+    );
+  }
+
   revokeLocalBrowser(botId: string): Promise<void> {
     return this.requestNoContent("DELETE", `/v1/bots/${encodeSegment(botId)}/local-browser`);
+  }
+
+  /** Turns a surface on or off for the whole install; refused when policy locks it. */
+  setSurface(surface: SurfaceName, enabled: boolean): Promise<void> {
+    return this.request<unknown>("POST", "/v1/surfaces/enable", {
+      body: { surface, enabled },
+    }).then(() => undefined);
+  }
+
+  listLocalPcRoots(botId: string): Promise<LocalPcGrant[]> {
+    return this.request<LocalPcGrant[]>("GET", `/v1/bots/${encodeSegment(botId)}/local-pc/roots`);
+  }
+
+  grantLocalPcRoot(botId: string, rootPath: string, mode: LocalPcGrantMode): Promise<LocalPcGrant> {
+    return this.request<LocalPcGrant>("POST", `/v1/bots/${encodeSegment(botId)}/local-pc/roots`, {
+      body: { root_path: rootPath, mode },
+    });
+  }
+
+  revokeLocalPcRoot(botId: string, grantId: string): Promise<void> {
+    return this.requestNoContent(
+      "DELETE",
+      `/v1/bots/${encodeSegment(botId)}/local-pc/roots/${encodeSegment(grantId)}`,
+    );
   }
 
   upsertBotEgressRule(botId: string, req: UpsertEgressRuleReq): Promise<BotEgressRuleRecord> {

@@ -560,11 +560,13 @@ pub(crate) async fn enable_local_browser(
     Json(req): Json<EnableLocalBrowserReq>,
 ) -> Result<Json<crate::local_browser::LocalBrowserStatus>, ApiError> {
     let (principal, scope) = authenticate(&state, &headers).await?;
-    if scope.bots().get(bot_id).await?.is_none() {
-        return Err(ApiError::not_found("bot not found"));
-    }
+    let bot = scope
+        .bots()
+        .get(bot_id)
+        .await?
+        .ok_or_else(|| ApiError::not_found("bot not found"))?;
     let status = local_browser_manager(&gov)?
-        .enable(bot_id, req.ttl_minutes)
+        .enable(bot_id, Some(&bot.name), req.ttl_minutes)
         .await
         .map_err(ApiError::bad_request)?;
     // Load the bot's site rules now, so they apply from its first page.
@@ -577,6 +579,30 @@ pub(crate) async fn enable_local_browser(
     )
     .await?;
     Ok(Json(status))
+}
+
+#[derive(Serialize)]
+pub(crate) struct LocalBrowserFocus {
+    /// `false` when the window has not opened yet: it opens on the bot's first page.
+    shown: bool,
+}
+
+/// Brings the bot's local browser window to the front, so the user can watch it or sign in.
+pub(crate) async fn focus_local_browser(
+    State(state): State<ApiState>,
+    Extension(gov): Extension<Arc<GovernanceHandles>>,
+    headers: HeaderMap,
+    AxumPath(bot_id): AxumPath<Uuid>,
+) -> Result<Json<LocalBrowserFocus>, ApiError> {
+    let (_principal, scope) = authenticate(&state, &headers).await?;
+    if scope.bots().get(bot_id).await?.is_none() {
+        return Err(ApiError::not_found("bot not found"));
+    }
+    let shown = local_browser_manager(&gov)?
+        .bring_to_front(bot_id)
+        .await
+        .map_err(ApiError::bad_request)?;
+    Ok(Json(LocalBrowserFocus { shown }))
 }
 
 /// The kill switch: ends the grant and closes the window at once. Safe to call when off.

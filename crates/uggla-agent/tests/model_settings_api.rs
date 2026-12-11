@@ -33,7 +33,16 @@ async fn start(dir: &Path) -> Signed {
     // The server creates the local organisation at startup.
     store.local_scope().await.unwrap();
     let mut keys = uggla_agent::runtime::local_keys(Zeroizing::new([0x73u8; 32])).unwrap();
-    keys.credentials_file = Some(dir.join("m.credentials.json"));
+    // The owner made their account on an earlier start.
+    let credentials = dir.join("m.credentials.json");
+    let owner = uggla_agent::credentials::CredentialStore::open(Some(credentials.clone())).unwrap();
+    if !owner.account_exists().await {
+        owner
+            .create_owner("admin", "a-much-longer-secret")
+            .await
+            .unwrap();
+    }
+    keys.credentials_file = Some(credentials);
     keys.model_file = Some(dir.join("m.model.json"));
     let app = uggla_agent::build_runtime_router(store, Edition::Local, keys)
         .await
@@ -50,23 +59,12 @@ async fn start(dir: &Path) -> Signed {
     });
     let base = format!("http://{addr}");
     let http = reqwest::Client::new();
-    // The first start asks for a new password; later starts keep the one chosen.
-    let mut password = "admin";
-    let mut res = http
+    let res = http
         .post(format!("{base}/auth/password/login"))
-        .json(&json!({"username": "admin", "password": password}))
+        .json(&json!({"username": "admin", "password": "a-much-longer-secret"}))
         .send()
         .await
         .unwrap();
-    if res.status() != 200 {
-        password = "a-much-longer-secret";
-        res = http
-            .post(format!("{base}/auth/password/login"))
-            .json(&json!({"username": "admin", "password": password}))
-            .send()
-            .await
-            .unwrap();
-    }
     assert_eq!(res.status(), 200);
     let cookie = res
         .headers()
@@ -78,21 +76,8 @@ async fn start(dir: &Path) -> Signed {
         .next()
         .unwrap()
         .to_string();
-    let mut body: Value = res.json().await.unwrap();
-    let mut csrf = body["csrf_token"].as_str().unwrap().to_string();
-    if body["password_change_required"] == true {
-        let done = http
-            .post(format!("{base}/auth/password/change"))
-            .header("cookie", &cookie)
-            .header("x-csrf-token", &csrf)
-            .json(&json!({"current_password": "admin", "new_password": "a-much-longer-secret"}))
-            .send()
-            .await
-            .unwrap();
-        assert_eq!(done.status(), 200);
-        body = done.json().await.unwrap();
-        csrf = body["csrf_token"].as_str().unwrap().to_string();
-    }
+    let body: Value = res.json().await.unwrap();
+    let csrf = body["csrf_token"].as_str().unwrap().to_string();
     Signed {
         base,
         http,

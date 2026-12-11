@@ -30,6 +30,10 @@ const REQUIRED_DOMAIN_PREFIXES = [
 
 const SAMPLE_ICU_VALUES: Readonly<Record<string, string | number>> = {
   deviceId: "dev-01",
+  addr: "127.0.0.1:8081",
+  version: "0.1.0",
+  actionLabel: "manage vault secrets",
+  requiredRoles: "owner, admin",
   organization: "Acme Corp",
   role: "admin",
   count: 2,

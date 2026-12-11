@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vitest";
 import { AVATAR_SHAPES } from "./avatar-types";
-import { lookOf } from "./botLook";
+import { FALLBACK_COLORS, lookOf } from "./botLook";
 
 describe("lookOf", () => {
   it("uses the stored shape and colour", () => {
@@ -23,5 +23,12 @@ describe("lookOf", () => {
     );
     expect(lookOf("Harbor", { avatar: { shape: "fluke", color: "kelp" } }).shape).toBe("barn");
     expect(lookOf("Harbor", { avatar: { shape: "pod", color: "kelp" } }).shape).toBe("star");
+  });
+
+  it("gives a bot that never chose a colour one from the calm set", () => {
+    for (const name of ["tinku", "Harbor", "Researcher", "a", "Summary bot"]) {
+      expect(FALLBACK_COLORS).toContain(lookOf(name).color);
+    }
+    expect(lookOf("tinku", { avatar: { shape: "snowy", color: "tide" } }).color).toBe("tide");
   });
 });

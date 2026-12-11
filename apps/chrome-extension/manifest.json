@@ -1,0 +1,23 @@
+{
+  "manifest_version": 3,
+  "name": "Uggla Browser Bridge",
+  "version": "0.1.0",
+  "description": "Opt-in, per-tab browser bridge for Uggla desktop agents. Zero cookie or profile access.",
+  "permissions": [
+    "activeTab",
+    "scripting",
+    "nativeMessaging"
+  ],
+  "optional_host_permissions": [
+    "https://*/*",
+    "http://*/*"
+  ],
+  "background": {
+    "service_worker": "dist/background.js",
+    "type": "module"
+  },
+  "action": {
+    "default_popup": "popup.html",
+    "default_title": "Uggla Browser Bridge"
+  }
+}

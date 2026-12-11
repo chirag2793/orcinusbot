@@ -12,7 +12,7 @@ import {
 } from "lucide-react";
 import { FormattedMessage, useIntl } from "react-intl";
 import { ApiError } from "../../api/client";
-import { ActivityTimeline } from "../tasks/ActivityTimeline";
+import { RunSteps } from "../tasks/ActivityTimeline";
 import { BackgroundTasks } from "../tasks/BackgroundTasks";
 import {
   createInitialAgentEventState,
@@ -26,7 +26,7 @@ import type { ActivityStep, MessageView, RunActivity } from "../../api/types";
 import { BrandMark } from "../../components/BrandMark";
 import { Constellation, useFitSize } from "../../components/Constellation";
 import { SafeMarkdown } from "../../components/SafeMarkdown";
-import { Badge, Banner, Button } from "../../components/ui";
+import { Banner, Button } from "../../components/ui";
 import { formatExplicitTimestamp } from "../../i18n";
 import { deliverVoiceTranscript, getPlatformCapabilities } from "../../platform";
 import { useUgglaApp } from "../../state/sessionStore";
@@ -35,10 +35,16 @@ import type { AvatarMood } from "../../avatars/avatar-types";
 import { BotAvatar } from "./BotAvatar";
 import { ConversationPanel } from "./ConversationPanel";
 import { InlineApprovals } from "./InlineApprovals";
-import { BlockedSites } from "../liveview/BlockedSites";
-import { LocalBrowserControl } from "../liveview/LocalBrowserControl";
+import { TaintBadge } from "./TaintBadge";
 import { reportBusy } from "../../state/busyBots";
 import { LiveStep } from "./LiveStep";
+import {
+  attachmentNote,
+  ComposerAttachments,
+  type PendingAttachment,
+  SentAttachments,
+  splitAttachments,
+} from "./attachments";
 import { PeekOwl } from "./PeekOwl";
 import { useWorkspace } from "./workspace";
 
@@ -187,21 +193,34 @@ function dayKey(iso: string, timeZone: string): string {
   return key;
 }
 
-/** Memoised: a streamed update redraws the list, and this need not change with it. */
-const AuthorHeader = React.memo(function AuthorHeader({
+/**
+ * The left column of a bot's reply: its avatar on the first of a run of replies, empty space
+ * on the rest so the cards line up. The name is only read out, the picture is enough to see.
+ */
+function AuthorColumn({
   name,
   config,
 }: {
-  readonly name: string;
-  readonly config: Readonly<Record<string, unknown>>;
+  readonly name: string | undefined;
+  readonly config: Readonly<Record<string, unknown>> | undefined;
 }): React.ReactElement {
   return (
-    <div className="chat-author">
-      <BotAvatar name={name} config={config} />
-      <strong>{name}</strong>
+    <div className="turn__avatar">
+      {name !== undefined ? (
+        <>
+          <BotAvatar name={name} config={config} />
+          <span className="sr-only">{name}</span>
+        </>
+      ) : null}
     </div>
   );
-});
+}
+
+interface AuthorProps {
+  /** Set on the first reply of a run of replies, to show the bot's avatar beside it. */
+  readonly authorName?: string | undefined;
+  readonly authorConfig?: Readonly<Record<string, unknown>> | undefined;
+}
 
 function isBotTurn(item: TimelineItem): boolean {
   return item.kind === "run" || item.message.role === "assistant";
@@ -257,14 +276,6 @@ function CopyButton({
   );
 }
 
-function TaintBadge(): React.ReactElement {
-  return (
-    <Badge variant="taint">
-      <FormattedMessage id="approvals.taintedBadge" defaultMessage="Untrusted content" />
-    </Badge>
-  );
-}
-
 const CLAMP_CHARS = 700;
 const CLAMP_LINES = 12;
 
@@ -300,11 +311,36 @@ function ClampedBody({
   );
 }
 
+/** What the person sent: the text, then any files that went with it, shown as cards. */
+function UserBody({
+  content,
+  copyLabels,
+}: {
+  readonly content: string;
+  readonly copyLabels: CopyLabels | undefined;
+}): React.ReactElement {
+  const { text, files } = splitAttachments(content);
+  return (
+    <>
+      {text.length === 0 ? null : copyLabels ? (
+        <ClampedBody content={text} labels={copyLabels} />
+      ) : (
+        <div className="turn__body">
+          <SafeMarkdown content={text} />
+        </div>
+      )}
+      <SentAttachments files={files} />
+    </>
+  );
+}
+
 const TimelineMessageRow = React.memo(function TimelineMessageRow({
   item,
   timeZone,
   copyLabels,
   onRetry,
+  authorName,
+  authorConfig,
 }: {
   readonly item: Extract<TimelineItem, { kind: "message" }>;
   readonly timeZone: string;
@@ -312,7 +348,7 @@ const TimelineMessageRow = React.memo(function TimelineMessageRow({
   readonly copyLabels: CopyLabels | undefined;
   /** Given to the newest message of the person, to send it again. */
   readonly onRetry?: ((text: string) => void) | undefined;
-}): React.ReactElement {
+} & AuthorProps): React.ReactElement {
   const { message, timestamp } = item;
   // A reply from another bot arriving is not something the person typed.
   const autoReply =
@@ -328,6 +364,44 @@ const TimelineMessageRow = React.memo(function TimelineMessageRow({
       </article>
     );
   }
+  const meta = (
+    <div className="turn__meta">
+      {message.tainted ? <TaintBadge /> : null}
+      <Timestamp iso={timestamp} timeZone={timeZone} />
+      {copyLabels ? <CopyButton text={message.content} labels={copyLabels} /> : null}
+      {copyLabels && onRetry ? (
+        <button
+          type="button"
+          className="turn__copy"
+          onClick={() => {
+            onRetry(message.content);
+          }}
+        >
+          {copyLabels.retry}
+        </button>
+      ) : null}
+    </div>
+  );
+  if (message.role === "assistant") {
+    return (
+      <article
+        data-timeline-item="true"
+        data-message-id={message.id}
+        className="turn turn--assistant"
+      >
+        <span className="sr-only">{message.role}</span>
+        <AuthorColumn name={authorName} config={authorConfig} />
+        <div className="turn__main">
+          <div className="turn__card">
+            <div className="turn__body">
+              <SafeMarkdown content={message.content} />
+            </div>
+          </div>
+          {meta}
+        </div>
+      </article>
+    );
+  }
   return (
     <article
       data-timeline-item="true"
@@ -335,29 +409,14 @@ const TimelineMessageRow = React.memo(function TimelineMessageRow({
       className={`turn turn--${message.role}`}
     >
       <span className="sr-only">{message.role}</span>
-      {message.role === "user" && copyLabels ? (
-        <ClampedBody content={message.content} labels={copyLabels} />
+      {message.role === "user" ? (
+        <UserBody content={message.content} copyLabels={copyLabels} />
       ) : (
         <div className="turn__body">
           <SafeMarkdown content={message.content} />
         </div>
       )}
-      <div className="turn__meta">
-        {message.tainted ? <TaintBadge /> : null}
-        <Timestamp iso={timestamp} timeZone={timeZone} />
-        {copyLabels ? <CopyButton text={message.content} labels={copyLabels} /> : null}
-        {copyLabels && onRetry ? (
-          <button
-            type="button"
-            className="turn__copy"
-            onClick={() => {
-              onRetry(message.content);
-            }}
-          >
-            {copyLabels.retry}
-          </button>
-        ) : null}
-      </div>
+      {meta}
     </article>
   );
 });
@@ -390,44 +449,70 @@ const TimelineRunRow = React.memo(function TimelineRunRow({
   timeZone,
   botId,
   copyLabels,
+  authorName,
+  authorConfig,
 }: {
   readonly item: Extract<TimelineItem, { kind: "run" }>;
   readonly timeZone: string;
   readonly copyLabels: CopyLabels | undefined;
   readonly botId?: string | undefined;
-}): React.ReactElement {
+} & AuthorProps): React.ReactElement {
   const { run, timestamp } = item;
+  const active = isRunActive(run.state);
   return (
     <article data-timeline-item="true" data-run-id={run.runId} className="turn turn--assistant">
       <span className="sr-only">assistant</span>
-      {isRunActive(run.state) && run.steps.length === 0 && run.reply.length === 0 ? (
-        <span className="typing-dots" aria-hidden="true">
-          <span />
-          <span />
-          <span />
-        </span>
-      ) : null}
-      <ActivityTimeline steps={run.steps} {...(botId ? { botId } : {})} />
-      {run.reply.length > 0 ? (
-        <div className={`turn__body${isRunActive(run.state) ? " turn__body--streaming" : ""}`}>
-          <SafeMarkdown content={run.reply} />
+      <AuthorColumn name={authorName} config={authorConfig} />
+      <div className="turn__main">
+        <div className="turn__card">
+          {active && run.steps.length === 0 && run.reply.length === 0 ? (
+            <span className="typing-dots" aria-hidden="true">
+              <span />
+              <span />
+              <span />
+            </span>
+          ) : null}
+          {run.steps.length > 0 ? (
+            <div className="turn__activity">
+              <RunSteps steps={run.steps} finished={!active} {...(botId ? { botId } : {})} />
+            </div>
+          ) : null}
+          {run.reply.length > 0 ? (
+            <div className={`turn__body${active ? " turn__body--streaming" : ""}`}>
+              <SafeMarkdown content={run.reply} />
+            </div>
+          ) : !active && run.state === "failed" && run.error === null ? (
+            <p className="turn__empty">
+              <FormattedMessage
+                id="chat.runFailedNoReason"
+                defaultMessage="This run stopped before it finished, without a reason from the bot. Send your message again to retry."
+              />
+            </p>
+          ) : !active && run.state === "completed" && run.error === null ? (
+            <p className="turn__empty">
+              <FormattedMessage
+                id="chat.runNoReply"
+                defaultMessage="Finished without writing a reply."
+              />
+            </p>
+          ) : null}
         </div>
-      ) : null}
-      <div className="turn__meta">
-        {run.tainted ? <TaintBadge /> : null}
-        <span className="turn__state">
-          <RunStatus state={run.state} />
-        </span>
-        <Timestamp iso={timestamp} timeZone={timeZone} />
-        {copyLabels && run.reply.length > 0 && !isRunActive(run.state) ? (
-          <CopyButton text={run.reply} labels={copyLabels} />
+        <div className="turn__meta">
+          {run.tainted ? <TaintBadge /> : null}
+          <span className="turn__state">
+            <RunStatus state={run.state} />
+          </span>
+          <Timestamp iso={timestamp} timeZone={timeZone} />
+          {copyLabels && run.reply.length > 0 && !isRunActive(run.state) ? (
+            <CopyButton text={run.reply} labels={copyLabels} />
+          ) : null}
+        </div>
+        {run.error !== null ? (
+          <Banner variant="danger" role="alert">
+            {run.error}
+          </Banner>
         ) : null}
       </div>
-      {run.error !== null ? (
-        <Banner variant="danger" role="alert">
-          {run.error}
-        </Banner>
-      ) : null}
     </article>
   );
 });
@@ -602,47 +687,84 @@ export function BotsAndChatView(): React.ReactElement {
   const fileInputRef = React.useRef<HTMLInputElement>(null);
   const [isUploading, setIsUploading] = React.useState(false);
 
-  // Uploads to the bot's workspace and notes the file in the draft. Never sends.
+  const [attachments, setAttachments] = React.useState<readonly PendingAttachment[]>([]);
+  const attachmentsUploading = attachments.some((a) => a.status === "uploading");
+  const readyAttachments = attachments.filter((a) => a.status === "ready");
+
+  const removeAttachment = React.useCallback((key: string) => {
+    setAttachments((prev) => {
+      const gone = prev.find((a) => a.key === key);
+      if (gone?.previewUrl) {
+        URL.revokeObjectURL(gone.previewUrl);
+      }
+      return prev.filter((a) => a.key !== key);
+    });
+  }, []);
+
+  // Uploads each file to the bot's workspace and shows it as a card. Never sends.
   const handleAttach = async (event: React.ChangeEvent<HTMLInputElement>): Promise<void> => {
-    const file = event.target.files?.[0];
+    const files = Array.from(event.target.files ?? []);
     event.target.value = "";
-    if (!file || !selectedBot) {
+    if (files.length === 0 || !selectedBot) {
       return;
     }
-    if (file.size > MAX_ATTACHMENT_BYTES) {
-      setError(
-        intl.formatMessage(
-          {
-            id: "chat.attachTooLarge",
-            defaultMessage: "{fileName} is too large. The limit is 10 MiB.",
-          },
-          { fileName: file.name },
-        ),
-      );
-      return;
-    }
-    setIsUploading(true);
     setError(null);
-    try {
-      const saved = await api.uploadBotFile(selectedBot.id, {
-        filename: file.name,
-        content_base64: await readFileAsBase64(file),
-      });
-      const note = intl.formatMessage(
-        { id: "chat.attachedNote", defaultMessage: "[Attached file: {fileName}]" },
-        { fileName: saved.name },
-      );
-      setDraft((prev) => (prev.trim() ? `${prev.trimEnd()}\n${note}` : note));
-    } catch (err) {
-      setError(err instanceof Error ? err.message : "Failed to upload file");
-    } finally {
-      setIsUploading(false);
-    }
+    await Promise.all(
+      files.map(async (file) => {
+        const key = `${file.name}-${String(file.size)}-${String(Date.now())}-${String(Math.random())}`;
+        if (file.size > MAX_ATTACHMENT_BYTES) {
+          setAttachments((prev) => [
+            ...prev,
+            {
+              key,
+              name: file.name,
+              size: file.size,
+              previewUrl: null,
+              status: "error",
+              error: intl.formatMessage({
+                id: "chat.attachTooLargeShort",
+                defaultMessage: "Too large; the limit is 10 MiB",
+              }),
+            },
+          ]);
+          return;
+        }
+        const previewUrl =
+          file.type.startsWith("image/") && typeof URL.createObjectURL === "function"
+            ? URL.createObjectURL(file)
+            : null;
+        setAttachments((prev) => [
+          ...prev,
+          { key, name: file.name, size: file.size, previewUrl, status: "uploading" },
+        ]);
+        setIsUploading(true);
+        try {
+          const saved = await api.uploadBotFile(selectedBot.id, {
+            filename: file.name,
+            content_base64: await readFileAsBase64(file),
+          });
+          setAttachments((prev) =>
+            prev.map((a) => (a.key === key ? { ...a, status: "ready", savedName: saved.name } : a)),
+          );
+        } catch (err) {
+          const message = err instanceof Error ? err.message : "Failed to upload file";
+          setAttachments((prev) =>
+            prev.map((a) => (a.key === key ? { ...a, status: "error", error: message } : a)),
+          );
+        }
+      }),
+    );
+    setIsUploading(false);
   };
 
   const handleSendMessage = async (event: React.SyntheticEvent): Promise<void> => {
     event.preventDefault();
-    await sendText(draft.trim(), true);
+    if (attachmentsUploading) {
+      return;
+    }
+    const notes = readyAttachments.map((a) => attachmentNote(a.savedName ?? a.name));
+    const text = [draft.trim(), ...notes].filter((part) => part.length > 0).join("\n");
+    await sendText(text, true);
   };
 
   const sendText = async (trimmed: string, fromDraft: boolean): Promise<void> => {
@@ -664,7 +786,11 @@ export function BotsAndChatView(): React.ReactElement {
       });
       const nowIso = new Date().toISOString();
       capturedTimestampsRef.current.set(resp.message_id, nowIso);
-      runTimestampsRef.current.set(resp.run_id, nowIso);
+      // A message sent while the bot works joins the run already going (the server returns its
+      // id). That run keeps its place; restamping it would move all it did below this message.
+      if (!runTimestampsRef.current.has(resp.run_id)) {
+        runTimestampsRef.current.set(resp.run_id, nowIso);
+      }
       sentRef.current.set(resp.message_id, sessionId);
       setMessages((prev) =>
         prev.some((m) => m.id === resp.message_id)
@@ -682,6 +808,14 @@ export function BotsAndChatView(): React.ReactElement {
       );
       if (fromDraft) {
         setDraft("");
+        setAttachments((prev) => {
+          for (const a of prev) {
+            if (a.previewUrl) {
+              URL.revokeObjectURL(a.previewUrl);
+            }
+          }
+          return [];
+        });
       }
       setPinnedToBottom(true);
     } catch (err: unknown) {
@@ -769,7 +903,8 @@ export function BotsAndChatView(): React.ReactElement {
 
     for (const { turn, timestamp } of turns) {
       // A run that began a moment before the message it answers (older handoffs were stamped
-      // that way) is listed after it.
+      // that way) is listed after it. Only after that first message: one sent soon after joins
+      // the run while it works and belongs below what it had already done.
       const runMs = Date.parse(timestamp);
       const asked = items
         .filter(
@@ -780,7 +915,7 @@ export function BotsAndChatView(): React.ReactElement {
             Date.parse(i.timestamp) - runMs <= 2_000,
         )
         .map((i) => Date.parse(i.timestamp));
-      const fixed = asked.length > 0 ? new Date(Math.max(...asked) + 1).toISOString() : timestamp;
+      const fixed = asked.length > 0 ? new Date(Math.min(...asked) + 1).toISOString() : timestamp;
       items.push({ kind: "run", key: `run-${turn.runId}`, run: turn, timestamp: fixed });
     }
     return items.sort((a, b) => Date.parse(a.timestamp) - Date.parse(b.timestamp));
@@ -916,7 +1051,6 @@ export function BotsAndChatView(): React.ReactElement {
             <div key={selectedBot.id} className="chat-head__title">
               <BotAvatar name={botName} config={selectedBot.config} mood={avatarMood} />
               <h1>{botName}</h1>
-              <span>{modelOf(selectedBot)}</span>
             </div>
           ) : (
             <div />
@@ -1097,6 +1231,9 @@ export function BotsAndChatView(): React.ReactElement {
                 const botTurn = isBotTurn(item);
                 const showAuthor =
                   botTurn && selectedBot !== null && (newDay || !previous || !isBotTurn(previous));
+                const author = showAuthor
+                  ? { authorName: botName, authorConfig: selectedBot.config }
+                  : {};
                 return (
                   <React.Fragment key={item.key}>
                     {newDay ? (
@@ -1110,11 +1247,9 @@ export function BotsAndChatView(): React.ReactElement {
                         })}
                       </div>
                     ) : null}
-                    {showAuthor ? (
-                      <AuthorHeader name={botName} config={selectedBot.config} />
-                    ) : null}
                     {item.kind === "message" ? (
                       <TimelineMessageRow
+                        {...author}
                         item={item}
                         timeZone={timeZone}
                         copyLabels={
@@ -1130,6 +1265,7 @@ export function BotsAndChatView(): React.ReactElement {
                       />
                     ) : (
                       <TimelineRunRow
+                        {...author}
                         item={item}
                         timeZone={timeZone}
                         botId={selectedBot?.id}
@@ -1208,6 +1344,7 @@ export function BotsAndChatView(): React.ReactElement {
 
           <form className="composer" onSubmit={(e) => void handleSendMessage(e)}>
             {selectedBot ? <PeekOwl draft={draft} /> : null}
+            <ComposerAttachments items={attachments} onRemove={removeAttachment} />
             <textarea
               ref={composerRef}
               rows={2}
@@ -1254,6 +1391,7 @@ export function BotsAndChatView(): React.ReactElement {
                 <input
                   ref={fileInputRef}
                   type="file"
+                  multiple
                   hidden
                   aria-label={intl.formatMessage({
                     id: "chat.attachFile",
@@ -1292,7 +1430,12 @@ export function BotsAndChatView(): React.ReactElement {
                   type="submit"
                   className="round-button"
                   aria-label={intl.formatMessage({ id: "chat.send", defaultMessage: "Send" })}
-                  disabled={!selectedBot || isSending || draft.trim().length === 0}
+                  disabled={
+                    !selectedBot ||
+                    isSending ||
+                    attachmentsUploading ||
+                    (draft.trim().length === 0 && readyAttachments.length === 0)
+                  }
                 >
                   <ArrowUp size={18} aria-hidden="true" />
                 </button>
@@ -1320,8 +1463,15 @@ export function BotsAndChatView(): React.ReactElement {
               {...(selectedBot ? { sandboxId: selectedBot.id, botName: selectedBot.name } : {})}
             />
           </React.Suspense>
-          {selectedBot ? <LocalBrowserControl botId={selectedBot.id} /> : null}
-          {selectedBot ? <BlockedSites botId={selectedBot.id} /> : null}
+          {selectedBot ? (
+            <a className="chat-computer__settings" href="/settings?section=computers">
+              <Settings2 size={14} aria-hidden="true" />
+              <FormattedMessage
+                id="chat.computerSettings"
+                defaultMessage="Browser and site access settings"
+              />
+            </a>
+          ) : null}
         </aside>
       ) : null}
     </div>

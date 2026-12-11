@@ -1650,3 +1650,187 @@ impl fmt::Debug for SessionNoteRecord {
             .finish_non_exhaustive()
     }
 }
+
+// --- 011-extra-surfaces records ---
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, Serialize, Deserialize)]
+#[serde(rename_all = "snake_case")]
+pub enum GpuIsolationKind {
+    ContainerNvidia,
+    KataVfio,
+}
+
+impl GpuIsolationKind {
+    #[must_use]
+    pub const fn as_db_str(self) -> &'static str {
+        match self {
+            Self::ContainerNvidia => "container_nvidia",
+            Self::KataVfio => "kata_vfio",
+        }
+    }
+
+    #[must_use]
+    pub fn from_db_str(raw: &str) -> Option<Self> {
+        match raw {
+            "container_nvidia" => Some(Self::ContainerNvidia),
+            "kata_vfio" => Some(Self::KataVfio),
+            _ => None,
+        }
+    }
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, Serialize, Deserialize)]
+#[serde(rename_all = "snake_case")]
+pub enum GpuDeviceState {
+    Free,
+    Assigned,
+    Faulty,
+}
+
+impl GpuDeviceState {
+    #[must_use]
+    pub const fn as_db_str(self) -> &'static str {
+        match self {
+            Self::Free => "free",
+            Self::Assigned => "assigned",
+            Self::Faulty => "faulty",
+        }
+    }
+
+    #[must_use]
+    pub fn from_db_str(raw: &str) -> Option<Self> {
+        match raw {
+            "free" => Some(Self::Free),
+            "assigned" => Some(Self::Assigned),
+            "faulty" => Some(Self::Faulty),
+            _ => None,
+        }
+    }
+}
+
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub struct SandboxHostRecord {
+    pub id: Uuid,
+    pub az: String,
+    pub isolation: String,
+    pub pool: String,
+    pub capacity_vms: i32,
+    pub state: String,
+    pub image_version: String,
+    pub last_heartbeat: DateTime<Utc>,
+}
+
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub struct GpuPoolRecord {
+    pub id: Uuid,
+    pub org_id: OrgId,
+    pub name: String,
+    pub isolation_kind: GpuIsolationKind,
+    pub gpu_class: String,
+    pub multi_tenant: bool,
+}
+
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub struct GpuDeviceRecord {
+    pub id: Uuid,
+    pub org_id: OrgId,
+    pub pool_id: Uuid,
+    pub host_id: Uuid,
+    pub vendor: String,
+    pub model: String,
+    pub mem_mb: i32,
+    pub state: GpuDeviceState,
+}
+
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub struct SandboxDeviceRecord {
+    pub sandbox_id: SandboxId,
+    pub org_id: OrgId,
+    pub device_id: Uuid,
+    pub assigned_at: DateTime<Utc>,
+    pub released_at: Option<DateTime<Utc>>,
+}
+
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub struct GuestImageExtraMetadata {
+    pub id: Uuid,
+    pub license_note: Option<String>,
+    pub requires_hardware: Option<String>,
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, Serialize, Deserialize)]
+#[serde(rename_all = "snake_case")]
+pub enum LocalPcGrantMode {
+    Read,
+    ReadWrite,
+}
+
+impl LocalPcGrantMode {
+    #[must_use]
+    pub const fn as_db_str(self) -> &'static str {
+        match self {
+            Self::Read => "read",
+            Self::ReadWrite => "read_write",
+        }
+    }
+
+    #[must_use]
+    pub fn from_db_str(raw: &str) -> Option<Self> {
+        match raw {
+            "read" => Some(Self::Read),
+            "read_write" => Some(Self::ReadWrite),
+            _ => None,
+        }
+    }
+}
+
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub struct LocalPcGrantRecord {
+    pub id: Uuid,
+    pub org_id: OrgId,
+    pub bot_id: Uuid,
+    pub root_path: String,
+    pub canonical_root: String,
+    pub mode: LocalPcGrantMode,
+    pub granted_by: SubjectId,
+    pub revoked_at: Option<DateTime<Utc>>,
+    pub created_at: DateTime<Utc>,
+}
+
+#[derive(Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub struct ExtensionPairingRecord {
+    pub id: Uuid,
+    pub org_id: OrgId,
+    pub bot_id: Uuid,
+    pub extension_id: String,
+    pub browser: String,
+    pub pairing_public_key: Vec<u8>,
+    pub paired_by: SubjectId,
+    pub paired_at: DateTime<Utc>,
+    pub last_seen: Option<DateTime<Utc>>,
+    pub revoked_at: Option<DateTime<Utc>>,
+}
+
+impl fmt::Debug for ExtensionPairingRecord {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        f.debug_struct("ExtensionPairingRecord")
+            .field("id", &self.id)
+            .field("org_id", &self.org_id)
+            .field("bot_id", &self.bot_id)
+            .field("extension_id", &self.extension_id)
+            .field("browser", &self.browser)
+            .field("revoked_at", &self.revoked_at)
+            .finish_non_exhaustive()
+    }
+}
+
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub struct SurfaceEnablementRecord {
+    pub org_id: OrgId,
+    pub bot_id: Uuid,
+    pub surface: String,
+    pub enabled: bool,
+    pub enabled_by: Option<SubjectId>,
+    pub enabled_at: Option<DateTime<Utc>>,
+    pub locked_by_policy: bool,
+}
