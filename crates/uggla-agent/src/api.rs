@@ -1777,6 +1777,7 @@ pub(crate) async fn spawn_run_execution(
                         bot_id: session.bot_id,
                     });
                 }
+                tools = Arc::new(crate::ask_user::AskUserTools { inner: tools });
                 tools = Arc::new(crate::plan::PlanTools { inner: tools });
                 tools = Arc::new(crate::session_memory::NotesTools {
                     inner: tools,

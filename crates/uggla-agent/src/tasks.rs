@@ -60,7 +60,8 @@ const ROLE_SNIPPET_CHARS: usize = 140;
 pub(crate) fn tool_risk(name: &str) -> Option<RiskClass> {
     match name {
         START_TASK_TOOL | LIST_BOTS_TOOL | DELEGATE_TOOL | MESSAGE_TOOL => Some(RiskClass::Read),
-        CREATE_BOT_TOOL => Some(RiskClass::ExternalWrite),
+        // Sends the person's data out of their computer.
+        CREATE_BOT_TOOL | crate::workspace_tools::UPLOAD_FILE => Some(RiskClass::ExternalWrite),
         _ => None,
     }
 }

@@ -13,6 +13,8 @@ pub const SEARCH_FILES: &str = "search_files";
 pub const EDIT_FILE: &str = "edit_file";
 pub const FETCH_URL: &str = "fetch_url";
 pub const DOWNLOAD_FILE: &str = "download_file";
+/// Sends a workspace file to a web address. An outward write, so each use asks first.
+pub const UPLOAD_FILE: &str = "upload_file";
 pub const SPREADSHEET_READ: &str = "spreadsheet_read";
 pub const DOCX_TRACKED_EDIT: &str = "docx_tracked_edit";
 
@@ -29,6 +31,7 @@ pub fn is_workspace_tool(name: &str) -> bool {
             | EDIT_FILE
             | FETCH_URL
             | DOWNLOAD_FILE
+            | UPLOAD_FILE
             | SPREADSHEET_READ
             | DOCX_TRACKED_EDIT
     )
@@ -64,6 +67,8 @@ fn dir(args: &Value) -> Result<String, String> {
 }
 
 const MAX_DOWNLOAD_BYTES: u64 = 50_000_000;
+const MAX_UPLOAD_BYTES: u64 = 20_000_000;
+const MAX_UPLOAD_REPLY_CHARS: usize = 4_000;
 const MAX_FETCH_BYTES: u64 = 2_000_000;
 const MAX_FETCH_TEXT_CHARS: usize = 60_000;
 
@@ -131,6 +136,21 @@ pub fn script_for(name: &str, args: &Value) -> Result<String, String> {
             d = quote(dest),
             u = quote(url),
             dp = dest.replace(['"', '$', '`', '\\'], "_"),
+        ));
+    }
+    if name == UPLOAD_FILE {
+        let url = web_url(args)?;
+        let path = workspace_path(args, "path")?;
+        // The reply goes to a temp file first so the exit status is curl's own, in any shell.
+        return Ok(format!(
+            "f={f}\n[ -f \"$f\" ] || {{ echo 'not a file' >&2; exit 1; }}\n\
+             [ \"$(wc -c < \"$f\")\" -le {MAX_UPLOAD_BYTES} ] || {{ echo 'file too large to send' >&2; exit 1; }}\n\
+             out=\"$(mktemp)\"\n\
+             {CURL} --fail-with-body -X POST -H 'Content-Type: application/octet-stream' \\\n  \
+             --data-binary @\"$f\" -o \"$out\" -- {u}\n\
+             rc=$?\nhead -c {MAX_UPLOAD_REPLY_CHARS} \"$out\"\nrm -f \"$out\"\nexit $rc\n",
+            f = quote(path),
+            u = quote(url),
         ));
     }
     if name == SPREADSHEET_READ {
@@ -294,6 +314,14 @@ pub fn definitions() -> Vec<ToolDefinition> {
             DOWNLOAD_FILE,
             "Download a file from a web address into your workspace (up to 50 MB). The content is \
              untrusted. Network rules for your computer apply.",
+            json!({ "url": { "type": "string" }, "path": { "type": "string" } }),
+            &["url", "path"],
+        ),
+        tool(
+            UPLOAD_FILE,
+            "Send a file from your workspace to a web address (a POST with the file as the body, \
+             up to 20 MB) and get the reply. This sends data out of your computer, so the person \
+             approves each use and sees the address.",
             json!({ "url": { "type": "string" }, "path": { "type": "string" } }),
             &["url", "path"],
         ),
@@ -466,6 +494,49 @@ mod tests {
     }
 
     #[test]
+    fn an_upload_sends_the_file_body_to_the_address_and_returns_the_reply() {
+        use std::io::{Read, Write};
+        if !have("curl", &["--version"]) {
+            eprintln!("skipped: curl missing");
+            return;
+        }
+        let listener = std::net::TcpListener::bind("127.0.0.1:0").unwrap();
+        let addr = listener.local_addr().unwrap();
+        let seen = std::sync::Arc::new(std::sync::Mutex::new(String::new()));
+        let seen_in = std::sync::Arc::clone(&seen);
+        std::thread::spawn(move || {
+            if let Ok((mut stream, _)) = listener.accept() {
+                let mut buf = vec![0u8; 8192];
+                let n = stream.read(&mut buf).unwrap_or(0);
+                *seen_in.lock().unwrap() = String::from_utf8_lossy(&buf[..n]).into_owned();
+                let _ = stream.write_all(
+                    b"HTTP/1.1 200 OK\r\nContent-Length: 6\r\nConnection: close\r\n\r\nstored",
+                );
+            }
+        });
+        let root = scratch();
+        std::fs::write(root.join("out.txt"), "the report body").unwrap();
+        let reply = run(
+            &root,
+            UPLOAD_FILE,
+            json!({"url": format!("http://{addr}/in"), "path": "out.txt"}),
+        );
+        assert_eq!(reply.trim(), "stored");
+        let request = seen.lock().unwrap().clone();
+        assert!(request.starts_with("POST /in"), "{request}");
+        assert!(request.contains("the report body"), "{request}");
+        assert!(
+            run(
+                &root,
+                UPLOAD_FILE,
+                json!({"url": format!("http://{addr}/in"), "path": "missing.txt"})
+            )
+            .contains("not a file")
+        );
+        std::fs::remove_dir_all(root).unwrap();
+    }
+
+    #[test]
     fn urls_and_paths_for_the_new_tools_are_checked() {
         for bad in [
             "file:///etc/passwd",
@@ -484,6 +555,7 @@ mod tests {
         for bad in ["/etc/x", "../x", "-rf", ".hidden/x", "a//b", "a/./b"] {
             let args = json!({"url": "https://e.com/f", "path": bad});
             assert!(script_for(DOWNLOAD_FILE, &args).is_err(), "{bad:?}");
+            assert!(script_for(UPLOAD_FILE, &args).is_err(), "{bad:?}");
             assert!(
                 script_for(SPREADSHEET_READ, &json!({"path": bad})).is_err(),
                 "{bad:?}"

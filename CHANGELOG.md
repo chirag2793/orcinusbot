@@ -16,6 +16,9 @@ what does not yet, and how to report a problem.
 - Bots can edit part of a file (`edit_file`, undoable), list folders, find files by name and search
   inside files.
 - The bot computer image includes Word, Excel, PowerPoint and PDF tooling and LibreOffice.
+- Bots can ask you a question with choices (`ask_user`; the choices show as buttons), and send a
+  workspace file to a web address (`upload_file`, approved each time and showing which file goes
+  where). Undo now also appears for edits and for changes to your own folders.
 - Bots can read a web page as text (`fetch_url`), download a file, read a spreadsheet
   (`spreadsheet_read`), and change Word text as a tracked change (`docx_tracked_edit`).
 - Each release publishes `latest.json` for the update banner; a bot can have its own `fast_model`.

@@ -218,9 +218,10 @@ async fn check_or_request_approval(
                     step_no: step_no as i32,
                     request_hash: req_hash,
                     summary: format!(
-                        "Execute tool `{}` (risk={})",
+                        "Execute tool `{}` (risk={}){}",
                         tc.name,
-                        risk_class.as_db_str()
+                        risk_class.as_db_str(),
+                        approval_detail(tc)
                     ),
                     risk_class: risk_class.as_db_str().into(),
                     origin,
@@ -247,6 +248,31 @@ async fn check_or_request_approval(
             Ok(ApprovalCheckOutcome::Suspended)
         }
     }
+}
+
+/// What an approval for an upload is about, so the person sees which file goes where. Only for
+/// the upload tool: other approvals keep their short summary.
+fn approval_detail(tc: &ToolCall) -> String {
+    if tc.name != crate::workspace_tools::UPLOAD_FILE {
+        return String::new();
+    }
+    let Ok(args) = serde_json::from_str::<serde_json::Value>(&tc.arguments_json) else {
+        return String::new();
+    };
+    let field = |key: &str| -> String {
+        args.get(key)
+            .and_then(serde_json::Value::as_str)
+            .unwrap_or("?")
+            .chars()
+            .filter(|c| !c.is_control())
+            .take(200)
+            .collect()
+    };
+    format!(
+        " — sends your workspace file `{}` to {}",
+        field("path"),
+        field("url")
+    )
 }
 
 fn extract_origin_hint(args_json: &str) -> Option<String> {
@@ -988,6 +1014,7 @@ pub async fn execute_or_resume_run_governed(
                     || tc.name == crate::session_memory::UPDATE_NOTES_TOOL
                     || tc.name == crate::pages::PUBLISH_PAGE_TOOL
                     || tc.name == crate::background_calls::TASK_RESULT_TOOL
+                    || tc.name == crate::ask_user::ASK_USER_TOOL
                 {
                     Some(RiskClass::Read)
                 } else if let Some(risk) = crate::tasks::tool_risk_for(&tc.name, &args) {

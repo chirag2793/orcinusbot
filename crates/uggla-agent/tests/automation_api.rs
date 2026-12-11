@@ -1128,6 +1128,54 @@ async fn asking_for_a_background_result_is_a_plain_read_that_needs_no_approval()
 }
 
 #[tokio::test]
+async fn a_question_to_the_person_ends_the_turn_and_an_upload_always_asks_first() {
+    let app = App::start().await;
+    let bot = app.bot().await;
+
+    // A question is a plain read: it shows the question and the run carries on to its answer.
+    app.model
+        .push_response(tool_reply(
+            "ask_user",
+            r#"{"question":"Which file?","options":["a.csv","b.csv"]}"#,
+        ))
+        .await;
+    app.model
+        .push_response(text_reply("Waiting for your answer."))
+        .await;
+    let run = app.chat(bot, "Tidy my data.").await;
+    app.wait_run(run, RunState::Completed).await;
+    let record = app.scope().await.runs().get(run).await.unwrap().unwrap();
+    let runs = app
+        .get(&format!("/v1/sessions/{}/runs", record.session_id))
+        .await
+        .to_string();
+    assert!(runs.contains("Question shown to the person"), "{runs}");
+    assert!(runs.contains("a.csv"), "the options reach the app: {runs}");
+    assert_eq!(app.get("/v1/approvals").await, json!([]));
+
+    // Sending a file out of the computer is an outward write: it waits for the person, who is
+    // shown which file goes where.
+    app.model
+        .push_response(tool_reply(
+            "upload_file",
+            r#"{"url":"https://files.example.com/in","path":"reports/q3.docx"}"#,
+        ))
+        .await;
+    app.model.push_response(text_reply("sent")).await;
+    let upload = app.chat(bot, "Send the report.").await;
+    app.wait_run(upload, RunState::SuspendedApproval).await;
+    let approvals = app.get("/v1/approvals").await;
+    let pending = &approvals.as_array().unwrap()[0];
+    assert_eq!(pending["risk_class"], "external_write", "{approvals}");
+    let summary = pending["summary"].as_str().unwrap();
+    assert!(summary.contains("reports/q3.docx"), "{summary}");
+    assert!(
+        summary.contains("https://files.example.com/in"),
+        "{summary}"
+    );
+}
+
+#[tokio::test]
 async fn bad_requests_are_refused() {
     let app = App::start().await;
     let bot = app.bot().await;

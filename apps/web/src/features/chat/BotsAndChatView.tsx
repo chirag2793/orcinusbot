@@ -12,7 +12,7 @@ import {
 } from "lucide-react";
 import { FormattedMessage, useIntl } from "react-intl";
 import { ApiError } from "../../api/client";
-import { RunSteps } from "../tasks/ActivityTimeline";
+import { AnswerContext, RunSteps } from "../tasks/ActivityTimeline";
 import { BackgroundTasks } from "../tasks/BackgroundTasks";
 import {
   createInitialAgentEventState,
@@ -517,7 +517,21 @@ const TimelineRunRow = React.memo(function TimelineRunRow({
   );
 });
 
+/** The chat. A choice made on a question card goes in as the person's next message. */
 export function BotsAndChatView(): React.ReactElement {
+  const [answer, setAnswer] = React.useState<((text: string) => void) | null>(null);
+  return (
+    <AnswerContext.Provider value={answer}>
+      <ChatScreen registerAnswer={setAnswer} />
+    </AnswerContext.Provider>
+  );
+}
+
+function ChatScreen({
+  registerAnswer,
+}: {
+  readonly registerAnswer: (answer: ((text: string) => void) | null) => void;
+}): React.ReactElement {
   const intl = useIntl();
   const { api, ws, wsState: appWsState, timeZone, hasRole } = useUgglaApp();
   const {
@@ -1039,6 +1053,17 @@ export function BotsAndChatView(): React.ReactElement {
     }),
   ];
   const botName = selectedBot?.name ?? "";
+  // Always the newest `sendText`, so an answer goes to the chat that is open now.
+  const sendTextRef = React.useRef(sendText);
+  sendTextRef.current = sendText;
+  React.useEffect(() => {
+    registerAnswer((text) => {
+      void sendTextRef.current(text, false);
+    });
+    return () => {
+      registerAnswer(null);
+    };
+  }, [registerAnswer]);
 
   return (
     <div className="chat" data-computer={showComputer ? "open" : "closed"}>

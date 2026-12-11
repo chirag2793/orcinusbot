@@ -1,6 +1,7 @@
 pub mod agent_loop;
 pub mod api;
 pub(crate) mod artifacts;
+pub(crate) mod ask_user;
 pub mod automation;
 pub mod background_calls;
 pub mod checkpoint;
