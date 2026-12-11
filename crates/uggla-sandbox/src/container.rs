@@ -1,4 +1,5 @@
 use std::collections::{BTreeMap, HashMap};
+use std::path::PathBuf;
 use std::sync::Arc;
 
 use async_trait::async_trait;
@@ -8,6 +9,7 @@ use bollard::query_parameters::{
     CreateContainerOptionsBuilder, RemoveContainerOptionsBuilder, StartContainerOptions,
     StopContainerOptionsBuilder,
 };
+use sha2::Digest as _;
 use tokio::sync::Mutex;
 use uggla_core::SandboxId;
 
@@ -15,6 +17,22 @@ use crate::driver::{DriverError, SandboxDriver, SandboxSpec};
 use crate::egress::{EgressProxy, HickoryDnsResolver};
 use crate::host_channel::{HostChannelListener, HostChannelSession};
 use crate::protocol::{ExecResult, HealthResult};
+
+/// Writes a file only this user can read, creating it fresh.
+fn write_private(path: &std::path::Path, bytes: &[u8]) -> std::io::Result<()> {
+    use std::io::Write as _;
+    use std::os::unix::fs::OpenOptionsExt as _;
+    let tmp = path.with_extension("tmp");
+    let mut file = std::fs::OpenOptions::new()
+        .write(true)
+        .create(true)
+        .truncate(true)
+        .mode(0o600)
+        .open(&tmp)?;
+    file.write_all(bytes)?;
+    file.sync_all()?;
+    std::fs::rename(tmp, path)
+}
 
 struct ManagedSandbox {
     spec: SandboxSpec,
@@ -27,15 +45,44 @@ struct ManagedSandbox {
     live_policy: Arc<std::sync::RwLock<crate::egress::EgressPolicyConfig>>,
 }
 
+/// Which engine answers the Docker API. Podman's compatible API reads `seccomp=` as a path to a
+/// profile file, where Docker takes the profile itself.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum ContainerEngine {
+    Docker,
+    Podman,
+}
+
 /// Rootless Linux container driver backed by `bollard` (Podman or Docker).
 ///
 /// Dogfood-only for S1; microVM isolation (Firecracker/Kata) replaces this for untrusted
 /// public tenants at S5 per Constitution III.
 pub struct ContainerDriver {
     docker: Docker,
+    engine: ContainerEngine,
     sandboxes: Mutex<HashMap<SandboxId, ManagedSandbox>>,
     /// When set, guests are created with the Chromium profile ([`Self::build_browser_container_config`]).
     browser_enabled: bool,
+}
+
+/// Where Podman's Docker-compatible socket usually is: this user's (rootless) first, then the
+/// system service's.
+#[must_use]
+pub fn podman_socket_candidates(xdg_runtime_dir: Option<&std::path::Path>) -> Vec<PathBuf> {
+    let mut out = Vec::new();
+    if let Some(dir) = xdg_runtime_dir {
+        out.push(dir.join("podman").join("podman.sock"));
+    }
+    out.push(PathBuf::from("/run/podman/podman.sock"));
+    out
+}
+
+/// `name@sha256:<64 hex>`: the content cannot change under this name.
+#[must_use]
+pub fn is_digest_pinned(image: &str) -> bool {
+    image.rsplit_once("@sha256:").is_some_and(|(name, hex)| {
+        !name.is_empty() && hex.len() == 64 && hex.bytes().all(|b| b.is_ascii_hexdigit())
+    })
 }
 
 impl ContainerDriver {
@@ -44,9 +91,104 @@ impl ContainerDriver {
             .map_err(|e| DriverError::Runtime(e.to_string()))?;
         Ok(Self {
             docker,
+            engine: ContainerEngine::Docker,
             sandboxes: Mutex::new(HashMap::new()),
             browser_enabled: false,
         })
+    }
+
+    /// Connects to Podman through its Docker-compatible API: `DOCKER_HOST` when set, else this
+    /// user's rootless socket, else the system socket.
+    pub fn connect_podman() -> Result<Self, DriverError> {
+        let docker = if std::env::var_os("DOCKER_HOST").is_some() {
+            Docker::connect_with_local_defaults()
+        } else {
+            let xdg = std::env::var_os("XDG_RUNTIME_DIR").map(PathBuf::from);
+            let socket = podman_socket_candidates(xdg.as_deref())
+                .into_iter()
+                .find(|p| p.exists())
+                .ok_or_else(|| {
+                    DriverError::Runtime(
+                        "Podman's API socket was not found. Start it with `systemctl --user \
+                         enable --now podman.socket` (or `sudo systemctl enable --now \
+                         podman.socket` for the system one), or set DOCKER_HOST"
+                            .into(),
+                    )
+                })?;
+            Docker::connect_with_unix(&socket.to_string_lossy(), 120, bollard::API_DEFAULT_VERSION)
+        }
+        .map_err(|e| DriverError::Runtime(e.to_string()))?;
+        Ok(Self {
+            docker,
+            engine: ContainerEngine::Podman,
+            sandboxes: Mutex::new(HashMap::new()),
+            browser_enabled: false,
+        })
+    }
+
+    #[must_use]
+    pub fn engine(&self) -> ContainerEngine {
+        self.engine
+    }
+
+    /// Makes sure the guest image is present. Only an image named by digest is downloaded: its
+    /// content is fixed by the name. A missing tag is reported, since pulling it could fetch
+    /// whatever a registry serves under that name.
+    pub async fn ensure_image(&self, image: &str) -> Result<(), DriverError> {
+        if self.docker.inspect_image(image).await.is_ok() {
+            return Ok(());
+        }
+        if !is_digest_pinned(image) {
+            return Err(DriverError::Runtime(format!(
+                "the bot computer image {image} is not on this machine. Build it with \
+                 scripts/build-guest-image.sh, or set UGGLA_SANDBOX_IMAGE to an image named by \
+                 digest (name@sha256:...)"
+            )));
+        }
+        tracing::info!(%image, "downloading the bot computer image (first use only)");
+        let mut pull = self.docker.create_image(
+            Some(
+                bollard::query_parameters::CreateImageOptionsBuilder::default()
+                    .from_image(image)
+                    .build(),
+            ),
+            None,
+            None,
+        );
+        while let Some(step) = futures_util::StreamExt::next(&mut pull).await {
+            step.map_err(|e| {
+                DriverError::Runtime(format!("could not download the bot computer image: {e}"))
+            })?;
+        }
+        tracing::info!(%image, "bot computer image ready");
+        Ok(())
+    }
+
+    /// For Podman: writes an inline seccomp profile to `dir` and refers to it by path.
+    pub fn seccomp_as_file(
+        config: &mut ContainerCreateBody,
+        dir: &std::path::Path,
+    ) -> Result<(), DriverError> {
+        let Some(opts) = config
+            .host_config
+            .as_mut()
+            .and_then(|h| h.security_opt.as_mut())
+        else {
+            return Ok(());
+        };
+        for opt in opts.iter_mut() {
+            let Some(profile) = opt.strip_prefix("seccomp=").filter(|p| p.starts_with('{')) else {
+                continue;
+            };
+            let digest = sha2::Sha256::digest(profile.as_bytes());
+            let path = dir.join(format!("seccomp-{}.json", hex::encode(&digest[..8])));
+            if !path.exists() {
+                write_private(&path, profile.as_bytes())
+                    .map_err(|e| DriverError::Runtime(format!("{}: {e}", path.display())))?;
+            }
+            *opt = format!("seccomp={}", path.display());
+        }
+        Ok(())
     }
 
     /// Replaces a running computer's egress policy. It applies to every tunnel opened after
@@ -186,11 +328,20 @@ impl ContainerDriver {
 impl SandboxDriver for ContainerDriver {
     async fn create(&self, spec: SandboxSpec) -> Result<(), DriverError> {
         let container_name = format!("uggla-sbx-{}", spec.sandbox_id);
-        let config = if self.browser_enabled {
+        let mut config = if self.browser_enabled {
             Self::build_browser_container_config(&spec)
         } else {
             Self::build_container_config(&spec)
         };
+        if self.engine == ContainerEngine::Podman {
+            // The channel folder's parent is private to this user and not mounted in a guest.
+            let dir = spec
+                .channel_dir
+                .parent()
+                .map_or_else(|| spec.channel_dir.clone(), std::path::Path::to_path_buf);
+            Self::seccomp_as_file(&mut config, &dir)?;
+        }
+        self.ensure_image(&spec.image).await?;
 
         self.docker
             .create_container(
@@ -656,6 +807,70 @@ mod tests {
             "no direct network"
         );
         assert_eq!(hc.cap_drop.as_deref(), Some(&["ALL".to_string()][..]));
+    }
+
+    /// Podman's Docker-compatible API reads `seccomp=` as a file path. The profile is written once
+    /// to a private file and referred to by path; every other option is left as it was.
+    #[test]
+    fn podman_gets_the_seccomp_profile_as_a_private_file() {
+        use std::os::unix::fs::PermissionsExt as _;
+        let dir = tempfile::tempdir().unwrap();
+        let mut body = ContainerDriver::build_browser_container_config(&browser_spec());
+        ContainerDriver::seccomp_as_file(&mut body, dir.path()).unwrap();
+        let opts = body.host_config.unwrap().security_opt.unwrap();
+        assert!(opts.contains(&"no-new-privileges:true".to_string()));
+        let path = opts
+            .iter()
+            .find_map(|o| o.strip_prefix("seccomp="))
+            .map(PathBuf::from)
+            .unwrap();
+        assert!(path.starts_with(dir.path()), "{}", path.display());
+        assert_eq!(
+            std::fs::read_to_string(&path).unwrap(),
+            crate::seccomp_chromium::CHROMIUM_SECCOMP_PROFILE_JSON
+        );
+        let mode = std::fs::metadata(&path).unwrap().permissions().mode();
+        assert_eq!(mode & 0o077, 0);
+
+        // A terminal-only guest has no custom profile, so nothing is written.
+        let mut plain = ContainerDriver::build_container_config(&browser_spec());
+        let empty = tempfile::tempdir().unwrap();
+        ContainerDriver::seccomp_as_file(&mut plain, empty.path()).unwrap();
+        assert_eq!(std::fs::read_dir(empty.path()).unwrap().count(), 0);
+    }
+
+    #[test]
+    fn only_digest_pinned_images_are_downloaded() {
+        let hex = "a".repeat(64);
+        assert!(is_digest_pinned(&format!(
+            "ghcr.io/o/uggla-guest@sha256:{hex}"
+        )));
+        assert!(is_digest_pinned(&format!(
+            "ghcr.io/o/uggla-guest:0.1.0@sha256:{hex}"
+        )));
+        assert!(!is_digest_pinned("uggla/guest:013"));
+        assert!(!is_digest_pinned(&format!("@sha256:{hex}")));
+        assert!(!is_digest_pinned("ghcr.io/o/g@sha256:abc"));
+        assert!(!is_digest_pinned(&format!(
+            "ghcr.io/o/g@sha256:{}",
+            "z".repeat(64)
+        )));
+    }
+
+    #[test]
+    fn podman_is_looked_for_in_the_user_socket_then_the_system_one() {
+        let found = podman_socket_candidates(Some(std::path::Path::new("/run/user/1000")));
+        assert_eq!(
+            found,
+            vec![
+                PathBuf::from("/run/user/1000/podman/podman.sock"),
+                PathBuf::from("/run/podman/podman.sock"),
+            ]
+        );
+        assert_eq!(
+            podman_socket_candidates(None),
+            vec![PathBuf::from("/run/podman/podman.sock")]
+        );
     }
 
     // Needs a local Docker daemon: present on the Linux CI runners, absent on hosted macOS.

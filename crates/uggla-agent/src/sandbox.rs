@@ -234,6 +234,8 @@ pub fn classify_container_browser_risk(tool_name: &str, args: &Value) -> RiskCla
 /// without an undo.
 const MAX_UNDO_PER_BOT: usize = 20;
 const MAX_UNDO_BYTES: usize = 1 << 20;
+/// Set by the release build to the published guest image, `name@sha256:...`.
+const RELEASE_GUEST_IMAGE: Option<&str> = option_env!("UGGLA_RELEASE_GUEST_IMAGE");
 
 pub struct SandboxManager {
     driver: ContainerDriver,
@@ -285,13 +287,18 @@ fn private_dir(path: &Path, mode: u32) -> Result<(), DriverError> {
 }
 
 impl SandboxManager {
-    /// `Some` when `UGGLA_SANDBOX=docker`. `workspaces` is where bot files are kept.
+    /// `Some` when `UGGLA_SANDBOX` is `docker` or `podman`. `workspaces` is where bot files are kept.
     pub fn from_env(workspaces: PathBuf) -> Result<Option<Arc<Self>>, String> {
-        match std::env::var("UGGLA_SANDBOX").ok().as_deref() {
+        let podman = match std::env::var("UGGLA_SANDBOX").ok().as_deref() {
             None | Some("") => return Ok(None),
-            Some("docker") => {}
-            Some(other) => return Err(format!("unknown UGGLA_SANDBOX `{other}`")),
-        }
+            Some("docker") => false,
+            Some("podman") => true,
+            Some(other) => {
+                return Err(format!(
+                    "unknown UGGLA_SANDBOX `{other}`: use docker or podman"
+                ));
+            }
+        };
         let channels = std::env::var_os("XDG_RUNTIME_DIR")
             .map_or_else(std::env::temp_dir, PathBuf::from)
             .join("uggla");
@@ -304,19 +311,24 @@ impl SandboxManager {
             std::env::var("UGGLA_SANDBOX_BROWSER").ok().as_deref(),
             Some("0" | "false" | "off")
         );
-        let default_image = if browser {
-            "uggla/guest:013"
-        } else {
-            "uggla/guest:s1"
+        // A release build names the guest image it was published with, pinned by digest, and
+        // downloads it on first use. Development builds use the locally built tags.
+        let default_image = match RELEASE_GUEST_IMAGE.filter(|image| !image.is_empty()) {
+            Some(image) => image,
+            None if browser => "uggla/guest:013",
+            None => "uggla/guest:s1",
         };
         let workspaces = std::path::absolute(workspaces).map_err(|e| e.to_string())?;
+        let driver = if podman {
+            ContainerDriver::connect_podman()
+        } else {
+            ContainerDriver::connect_local_defaults()
+        };
         let manager = Arc::new(Self {
             local_browser: crate::local_browser::LocalBrowserManager::from_env(
                 workspaces.join("local-browser"),
             ),
-            driver: ContainerDriver::connect_local_defaults()
-                .map_err(|e| e.to_string())?
-                .with_browser(browser),
+            driver: driver.map_err(|e| e.to_string())?.with_browser(browser),
             image: std::env::var("UGGLA_SANDBOX_IMAGE").unwrap_or_else(|_| default_image.into()),
             undo: crate::undo_journal::UndoJournal::new(workspaces.join(".undo"), MAX_UNDO_PER_BOT),
             workspaces,

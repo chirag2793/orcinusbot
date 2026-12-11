@@ -38,6 +38,11 @@ impl ContainerDriver {
         Err(DriverError::Runtime(UNAVAILABLE_MESSAGE.to_string()))
     }
 
+    /// Always fails on this host; see [`UNAVAILABLE_MESSAGE`].
+    pub fn connect_podman() -> Result<Self, DriverError> {
+        Err(DriverError::Runtime(UNAVAILABLE_MESSAGE.to_string()))
+    }
+
     pub async fn set_egress_policy(
         &self,
         _sandbox_id: SandboxId,
