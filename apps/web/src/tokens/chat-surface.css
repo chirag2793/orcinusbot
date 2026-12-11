@@ -601,13 +601,13 @@
   margin: 0 0 var(--space-2, 8px);
   padding: var(--space-1, 4px);
   list-style: none;
-  background: var(--surface-raised, var(--surface));
-  border: 1px solid var(--border);
+  background: var(--bg-elevated);
+  border: 1px solid var(--border-default);
   border-radius: var(--radius-md, 10px);
   box-shadow: var(--shadow-md, var(--shadow-sm));
   max-height: 14rem;
   overflow-y: auto;
-  z-index: 5;
+  z-index: 20;
 }
 
 .mention-menu__item {
@@ -621,5 +621,5 @@
 
 .mention-menu__item[aria-selected="true"],
 .mention-menu__item:hover {
-  background: var(--surface-sunken);
+  background: var(--bg-subtle);
 }
