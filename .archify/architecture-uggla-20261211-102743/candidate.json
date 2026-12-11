@@ -1,0 +1,128 @@
+{
+  "schema_version": 1,
+  "diagram_type": "architecture",
+  "meta": {
+    "title": "Uggla architecture (Linux beta)",
+    "output": ".archify/architecture-uggla-20261211-102743/uggla-architecture.html",
+    "quality_profile": "showcase",
+    "locale": "en",
+    "repository": {
+      "url": "git@github.com:chirag2793/uggla.git",
+      "provider": "github",
+      "link_mode": "local-only",
+      "revision": "8190762798afa4bfc10ea1da92c50ad9c214ec7f"
+    }
+  },
+  "components": [
+    { "id": "user", "type": "external", "label": "You", "sublabel": "browser on this computer", "pos": [40, 220], "size": [150, 64] },
+    { "id": "web", "type": "frontend", "label": "Web app", "sublabel": "React + Vite", "pos": [300, 220], "size": [150, 64], "tag": "chat · tasks · approvals",
+      "sources": [
+        { "path": "apps/web/src/api/client.ts", "line": 110, "label": "REST client" },
+        { "path": "apps/web/src/api/wsClient.ts", "line": 355, "label": "WebSocket client" }
+      ] },
+    { "id": "signin", "type": "security", "label": "Sign-in", "sublabel": "create owner with install token", "pos": [560, 40], "size": [150, 64],
+      "sources": [
+        { "path": "crates/uggla-agent/src/web.rs", "line": 521, "end_line": 543, "label": "local sign-in routes and sessions" }
+      ] },
+    { "id": "api", "type": "backend", "label": "API server", "sublabel": "server-local · axum", "pos": [560, 220], "size": [150, 64], "tag": "127.0.0.1:8081",
+      "sources": [
+        { "path": "bins/server-local/src/main.rs", "line": 181, "end_line": 296, "label": "local runtime startup and serve" },
+        { "path": "crates/uggla-agent/src/api.rs", "line": 717, "label": "route table" },
+        { "path": "crates/uggla-agent/src/ws.rs", "line": 84, "label": "WebSocket hub" }
+      ] },
+    { "id": "agent", "type": "backend", "label": "Agent loop", "sublabel": "runs, leases, checkpoints", "pos": [820, 220], "size": [150, 64], "tag": "+ recovery & scheduler loops",
+      "sources": [
+        { "path": "crates/uggla-agent/src/agent_loop.rs", "line": 527, "label": "execute_or_resume_run_governed" },
+        { "path": "crates/uggla-agent/src/agent_loop.rs", "line": 345, "label": "retry before output" },
+        { "path": "crates/uggla-agent/src/api.rs", "line": 1211, "end_line": 1213, "label": "background loops" }
+      ] },
+    { "id": "approvals", "type": "security", "label": "Approvals", "sublabel": "signed decisions", "pos": [820, 40], "size": [150, 64],
+      "sources": [
+        { "path": "crates/uggla-approvals/src/decision.rs", "line": 71, "label": "ApprovalSigner" },
+        { "path": "crates/uggla-agent/src/agent_loop.rs", "line": 190, "end_line": 238, "label": "run waits for approval" }
+      ] },
+    { "id": "llm", "type": "external", "label": "Model providers", "sublabel": "Anthropic · OpenAI · Gemini", "pos": [1080, 220], "size": [170, 64], "tag": "DeepSeek · NVIDIA NIM",
+      "sources": [
+        { "path": "crates/uggla-llm/src/adapters/mod.rs", "line": 1, "end_line": 6, "label": "provider adapters" },
+        { "path": "crates/uggla-llm/src/residency.rs", "line": 29, "label": "residency guard" }
+      ] },
+    { "id": "store", "type": "database", "label": "Store", "sublabel": "encrypted SQLite file", "pos": [560, 400], "size": [150, 64], "tag": "Postgres when hosted",
+      "sources": [
+        { "path": "bins/server-local/src/main.rs", "line": 212, "end_line": 230, "label": "open and migrate" },
+        { "path": "crates/uggla-store-sqlite/src/lib.rs", "line": 69, "label": "SqliteStore" },
+        { "path": "crates/uggla-store-pg/src/lib.rs", "line": 72, "label": "PgStore" }
+      ] },
+    { "id": "tools", "type": "backend", "label": "Tool layer", "sublabel": "files · pages · tasks · notes", "pos": [820, 400], "size": [150, 64],
+      "sources": [
+        { "path": "crates/uggla-agent/src/api.rs", "line": 1684, "end_line": 1744, "label": "tool wrappers per run" }
+      ] },
+    { "id": "sandbox", "type": "backend", "label": "Sandbox manager", "sublabel": "Docker or Podman", "pos": [1080, 400], "size": [170, 64],
+      "sources": [
+        { "path": "crates/uggla-agent/src/sandbox.rs", "line": 291, "label": "from_env" },
+        { "path": "crates/uggla-agent/src/sandbox.rs", "line": 318, "end_line": 329, "label": "Docker or Podman driver selection" },
+        { "path": "crates/uggla-sandbox/src/container.rs", "line": 61, "label": "ContainerDriver" }
+      ] },
+    { "id": "botpc", "type": "cloud", "label": "Bot computer", "sublabel": "sandboxd · shell · Chromium", "pos": [1380, 400], "size": [170, 64], "tag": "Linux only",
+      "sources": [
+        { "path": "crates/uggla-guest/src/lib.rs", "line": 1, "end_line": 12, "label": "guest daemon" },
+        { "path": "crates/uggla-guest/src/lib.rs", "line": 65, "label": "run_guest" }
+      ] },
+    { "id": "vault", "type": "security", "label": "Vault", "sublabel": "encrypted secrets, grants", "pos": [560, 580], "size": [150, 64],
+      "sources": [
+        { "path": "crates/uggla-vault/src/grants.rs", "line": 66, "label": "VaultService" },
+        { "path": "bins/server-local/src/main.rs", "line": 239, "end_line": 257, "label": "vault key" }
+      ] },
+    { "id": "mcp", "type": "backend", "label": "Connectors", "sublabel": "MCP servers, sandboxed", "pos": [820, 580], "size": [150, 64],
+      "sources": [
+        { "path": "crates/uggla-agent/src/connector_dispatch.rs", "line": 64, "label": "ConnectorDispatchContext" },
+        { "path": "crates/uggla-mcp/src/stdio_sandbox.rs", "line": 35, "label": "stdio sandbox" }
+      ] },
+    { "id": "internet", "type": "external", "label": "Web and services", "sublabel": "sites, SaaS APIs", "pos": [1080, 580], "size": [170, 64] },
+    { "id": "egress", "type": "security", "label": "Egress proxy", "sublabel": "allow and block lists", "pos": [1380, 580], "size": [170, 64],
+      "sources": [
+        { "path": "crates/uggla-sandbox/src/egress.rs", "line": 48, "end_line": 50, "label": "domain rules" },
+        { "path": "crates/uggla-sandbox/src/egress.rs", "line": 146, "label": "domain_allowed" }
+      ] }
+  ],
+  "boundaries": [
+    { "kind": "security-group", "label": "Sandboxed: no direct network", "wraps": ["botpc", "egress"] }
+  ],
+  "connections": [
+    { "id": "use", "from": "user", "to": "web", "label": "uses", "variant": "emphasis" },
+    { "id": "web-api", "from": "web", "to": "api", "label": "HTTP + WS", "variant": "emphasis" },
+    { "id": "api-signin", "from": "api", "to": "signin", "label": "session check", "variant": "security" },
+    { "id": "api-agent", "from": "api", "to": "agent", "label": "start run", "variant": "emphasis" },
+    { "id": "agent-llm", "from": "agent", "to": "llm", "label": "stream", "variant": "emphasis" },
+    { "id": "agent-approvals", "from": "agent", "to": "approvals", "label": "risky step waits", "variant": "security" },
+    { "id": "api-store", "from": "api", "to": "store", "label": "read / write" },
+    { "id": "agent-tools", "from": "agent", "to": "tools", "label": "tool call" },
+    { "id": "tools-sandbox", "from": "tools", "to": "sandbox", "label": "computer" },
+    { "id": "sandbox-botpc", "from": "sandbox", "to": "botpc", "label": "CBOR / UDS" },
+    { "id": "botpc-egress", "from": "botpc", "to": "egress", "label": "all traffic", "variant": "security" },
+    { "id": "egress-internet", "from": "egress", "to": "internet", "label": "allowed only", "variant": "security" },
+    { "id": "tools-mcp", "from": "tools", "to": "mcp", "label": "connector call" },
+    { "id": "mcp-internet", "from": "mcp", "to": "internet", "label": "MCP / OAuth" },
+    { "id": "tools-vault", "from": "tools", "to": "vault", "label": "secret by grant", "variant": "security", "fromSide": "left", "toSide": "right" }
+  ],
+  "cards": [
+    { "dot": "emerald", "title": "A chat turn", "items": [
+      "The web app calls the API over HTTP and gets live events over a WebSocket.",
+      "The agent loop streams from the chosen model, runs tools, and saves a checkpoint after each step.",
+      "Temporary model errors are retried before any output; recovery and scheduler loops resume or start runs."
+    ] },
+    { "dot": "rose", "title": "Safety", "items": [
+      "Reading and searching just run; sending, spending, deleting or using a secret waits for a signed approval.",
+      "Secrets are swapped for tokens before a model call and only reach a tool through a vault grant.",
+      "The bot computer has no network of its own: all traffic goes through the egress proxy."
+    ] },
+    { "dot": "violet", "title": "Long-running work (017)", "items": [
+      "Pause, resume, restart from checkpoint, and stuck-job detection live in the agent loop.",
+      "Summaries and notes are stored per conversation and added to the model's context."
+    ] },
+    { "dot": "slate", "title": "Linux beta scope", "items": [
+      "The beta ships server-local, the signed-in web app, and a hardened systemd service as a .deb or signed tarball.",
+      "Hosted uses server-hosted and worker binaries on Postgres with row-level security.",
+      "Windows and macOS desktop installers and auto-update are not part of this beta."
+    ] }
+  ]
+}

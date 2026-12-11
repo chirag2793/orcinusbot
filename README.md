@@ -111,38 +111,11 @@ CI builds and tests both feature sets on every PR. A contract test suite runs th
 
 ## System architecture
 
-```mermaid
-flowchart LR
-  client(["Web, desktop, iOS, Android — chat, voice, live view, approvals"])
-  api["Control plane API — axum REST + WebSocket, authn/z"]
-  agent["Agent runtime — LLM loop, context builder"]
-  llm(["LLM providers"])
-  tools["Tool layer — built-ins, MCP client, policy hook"]
-  appr{"Approvals service"}
-  vault["Credential vault — handles only, fill-time injection"]
-  sched["Scheduler — cron, webhook, workflows"]
-  sbm["Sandbox manager — per-OS drivers, quotas"]
-  box(["Bot sandbox / guest VM — sandboxd, desktop, browser"])
-  stream["Stream gateway — noVNC / WebRTC proxy"]
-  mcp(["MCP servers / marketplace"])
-  pg["Store — Postgres (hosted) / SQLite (self-host)"]
+[![Interactive Uggla Linux beta architecture](.archify/architecture-uggla-20261211-102743/uggla-architecture-preview.png)](.archify/architecture-uggla-20261211-102743/uggla-architecture.html)
 
-  client -->|"HTTPS / WS"| api
-  api -->|"start run"| agent
-  sched -->|"fire routine"| agent
-  agent -->|"stream"| llm
-  agent -->|"tool calls"| tools
-  tools -->|"risky?"| appr
-  appr -.->|"notify"| client
-  tools -->|"secret handles"| vault
-  vault -.->|"fill only"| box
-  tools -->|"exec / screenshot"| sbm
-  sbm -->|"guest channel"| box
-  tools -->|"MCP"| mcp
-  client -.->|"live view"| stream
-  stream -.-> box
-  agent --- pg
-```
+**Click the image for the standalone interactive HTML diagram.** If GitHub shows its source,
+download the file and open it locally. This is a Linux-beta view of the running local edition,
+not a promise that the hosted, desktop, or mobile surfaces are all shipped.
 
 | Component | Responsibility | Talks to | State |
 | --- | --- | --- | --- |
@@ -160,22 +133,15 @@ flowchart LR
 | Voice (STT) | Audio capture, VAD, local transcription, optional cloud fallback | Client, `SttEngine` backends | Model files on disk |
 | Approvals service | Policy evaluation, pending queue, decisions, expiry, notifications | Tool layer, client, Slack/email | Store |
 
-```mermaid
-sequenceDiagram
-  participant a as Agent runtime
-  participant t as Tool layer
-  participant p as Approvals
-  participant h as Chirag
-  participant x as sandboxd / MCP
-  a->>t: call browser.fill_secret(handle)
-  t->>p: policy check (tool, secret, origin, taint)
-  Note over p: Run is checkpointed and suspended; no worker is held
-  p->>h: approval request: bot, secret name, origin
-  h->>p: approve once / this run / deny
-  p->>t: decision, signed
-  t->>x: execute (vault releases value to sandboxd only)
-  x-->>a: "filled" (never the value)
-```
+### Approval flow for a sensitive action
+
+1. The agent asks the tool layer to perform the action, for example `browser.fill_secret`.
+2. The tool layer checks the tool, secret grant, origin, taint, and policy; risky work is
+   checkpointed and suspended without holding a worker.
+3. Approvals asks the person to allow it once, allow it for this run, or deny it.
+4. The tool receives a signed decision. Only then can the vault release the value to
+   `sandboxd` for that fill.
+5. The agent gets the result (`filled`, `denied`, and so on), never the secret value.
 
 Sandboxes never accept connections from the network. Hosted: the guest agent dials out to sandboxd. Self-host: the host agent reaches the guest over vsock or a local unix socket and nothing is exposed on a LAN interface.
 
