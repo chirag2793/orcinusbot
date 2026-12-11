@@ -28,8 +28,6 @@ pub use pkce::{
     verify_oauth_callback,
 };
 
-const OAUTH_AUDIT_SALT: [u8; 32] = *b"uggla-mcp-oauth-audit-salt-v1!!!";
-
 #[derive(Serialize)]
 struct OAuthAuditPayload<'a> {
     action: &'a str,
@@ -130,15 +128,16 @@ pub async fn store_oauth_tokens(
     }
 
     let norm_now = audit::normalize_timestamp(now);
-    let hmac = audit::compute_payload_hmac(
-        &OAUTH_AUDIT_SALT,
+    let hmac = audit::scoped_payload_hmac(
+        scope.audit(),
         &OAuthAuditPayload {
             action: "connector.oauth.connect",
             install_id,
             connector_id,
             secret_id: Some(meta.id),
         },
-    )?;
+    )
+    .await?;
     scope
         .audit()
         .append(NewAudit {
@@ -363,15 +362,16 @@ async fn mark_needs_reauth(
         .update_install_state(install_id, ConnectorInstallState::NeedsReauth, None)
         .await?;
     let norm_now = audit::normalize_timestamp(now);
-    let hmac = audit::compute_payload_hmac(
-        &OAUTH_AUDIT_SALT,
+    let hmac = audit::scoped_payload_hmac(
+        scope.audit(),
         &OAuthAuditPayload {
             action: "connector.oauth.needs_reauth",
             install_id,
             connector_id,
             secret_id: None,
         },
-    )?;
+    )
+    .await?;
     scope
         .audit()
         .append(NewAudit {

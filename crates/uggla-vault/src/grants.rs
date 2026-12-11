@@ -16,8 +16,6 @@ use crate::dek::{DekScope, DekState, generate_dek};
 use crate::envelope::{Envelope, PlaintextDek, SecretBytes, open_with_dek, seal_with_dek};
 use crate::error::VaultError;
 
-const STATIC_VAULT_AUDIT_SALT: [u8; 32] = *b"uggla-vault-audit-salt-v1-003!!!";
-
 #[derive(Serialize)]
 struct VaultAuditPayload<'a> {
     action: &'a str,
@@ -25,19 +23,21 @@ struct VaultAuditPayload<'a> {
     bot_id: Option<Uuid>,
 }
 
-pub(crate) fn vault_audit_hmac(
+pub(crate) async fn vault_audit_hmac(
+    scope: &dyn OrgScope,
     action: &str,
     target_id: Uuid,
     bot_id: Option<Uuid>,
 ) -> Result<[u8; 32], VaultError> {
-    audit::compute_payload_hmac(
-        &STATIC_VAULT_AUDIT_SALT,
+    audit::scoped_payload_hmac(
+        scope.audit(),
         &VaultAuditPayload {
             action,
             target_id,
             bot_id,
         },
     )
+    .await
     .map_err(VaultError::Store)
 }
 
@@ -184,7 +184,7 @@ impl VaultService {
             })
             .await?;
 
-        let phmac = vault_audit_hmac("vault.secret.put", meta.id, None)?;
+        let phmac = vault_audit_hmac(scope, "vault.secret.put", meta.id, None).await?;
         scope
             .audit()
             .append(NewAudit {
@@ -218,7 +218,7 @@ impl VaultService {
             created_at: norm_now,
         };
         scope.secret_grants().grant(rec.clone()).await?;
-        let phmac = vault_audit_hmac("vault.grant.create", rec.id, Some(bot_id))?;
+        let phmac = vault_audit_hmac(scope, "vault.grant.create", rec.id, Some(bot_id)).await?;
         scope
             .audit()
             .append(NewAudit {
@@ -242,7 +242,7 @@ impl VaultService {
         let norm_now = audit::normalize_timestamp(now);
         let revoked = scope.secret_grants().revoke(grant_id, norm_now).await?;
         if revoked {
-            let phmac = vault_audit_hmac("vault.grant.revoke", grant_id, None)?;
+            let phmac = vault_audit_hmac(scope, "vault.grant.revoke", grant_id, None).await?;
             scope
                 .audit()
                 .append(NewAudit {
@@ -298,7 +298,7 @@ impl VaultService {
         let aad = secret_aad(scope.org_id(), &meta.handle, &meta.origin_pattern);
         let secret = open_with_dek(&plain_dek, &aad, &env)?;
 
-        let phmac = vault_audit_hmac("vault.secret.open", meta.id, None)?;
+        let phmac = vault_audit_hmac(scope, "vault.secret.open", meta.id, None).await?;
         scope
             .audit()
             .append(NewAudit {

@@ -130,6 +130,8 @@ pub trait AuditRepo: Send + Sync {
     async fn verify(&self, from_seq: u64) -> Result<ChainReport, StoreError>;
     async fn rotate_chain_key(&self) -> Result<u32, StoreError>;
     async fn chain_key_versions(&self) -> Result<Vec<u32>, StoreError>;
+    /// Returns this org's secret `payload_hmac` salt (see [`audit::derive_payload_salt`]).
+    async fn payload_salt(&self) -> Result<Zeroizing<[u8; 32]>, StoreError>;
 }
 
 #[async_trait]

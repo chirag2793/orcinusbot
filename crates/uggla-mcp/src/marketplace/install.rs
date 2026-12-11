@@ -19,8 +19,6 @@ use crate::manifest::{
 use crate::marketplace::listing::decode_listing_signature;
 use crate::risk::classify_tool_risk;
 
-const MARKETPLACE_AUDIT_SALT: [u8; 32] = *b"uggla-mcp-marketplace-salt-v1!!!";
-
 #[derive(Serialize)]
 struct MarketplaceAuditPayload<'a> {
     action: &'a str,
@@ -168,8 +166,8 @@ pub async fn install_connector(
         .upsert_tool_risks(risk_rows)
         .await?;
 
-    let hmac = audit::compute_payload_hmac(
-        &MARKETPLACE_AUDIT_SALT,
+    let hmac = audit::scoped_payload_hmac(
+        scope.audit(),
         &MarketplaceAuditPayload {
             action: "connector.install",
             install_id: install.id,
@@ -177,7 +175,8 @@ pub async fn install_connector(
             bot_id: None,
             trust: trust.as_db_str(),
         },
-    )?;
+    )
+    .await?;
     scope
         .audit()
         .append(NewAudit {
@@ -308,8 +307,8 @@ pub async fn apply_update_proposal(
         .await?;
 
     let norm_now = audit::normalize_timestamp(now);
-    let hmac = audit::compute_payload_hmac(
-        &MARKETPLACE_AUDIT_SALT,
+    let hmac = audit::scoped_payload_hmac(
+        scope.audit(),
         &MarketplaceAuditPayload {
             action: "connector.update.accept",
             install_id: install.id,
@@ -317,7 +316,8 @@ pub async fn apply_update_proposal(
             bot_id: None,
             trust: proposal.candidate_trust.as_db_str(),
         },
-    )?;
+    )
+    .await?;
     scope
         .audit()
         .append(NewAudit {
@@ -359,8 +359,8 @@ pub async fn grant_bot_tools(
     };
     scope.connector_grants().grant(record.clone()).await?;
 
-    let hmac = audit::compute_payload_hmac(
-        &MARKETPLACE_AUDIT_SALT,
+    let hmac = audit::scoped_payload_hmac(
+        scope.audit(),
         &MarketplaceAuditPayload {
             action: "connector.grant.create",
             install_id,
@@ -368,7 +368,8 @@ pub async fn grant_bot_tools(
             bot_id: Some(bot_id),
             trust: "grant",
         },
-    )?;
+    )
+    .await?;
     scope
         .audit()
         .append(NewAudit {
@@ -394,8 +395,8 @@ pub async fn revoke_bot_grant(
     let norm_now = audit::normalize_timestamp(now);
     let revoked = scope.connector_grants().revoke(grant_id, norm_now).await?;
     if revoked {
-        let hmac = audit::compute_payload_hmac(
-            &MARKETPLACE_AUDIT_SALT,
+        let hmac = audit::scoped_payload_hmac(
+            scope.audit(),
             &MarketplaceAuditPayload {
                 action: "connector.grant.revoke",
                 install_id,
@@ -403,7 +404,8 @@ pub async fn revoke_bot_grant(
                 bot_id: None,
                 trust: "revoked",
             },
-        )?;
+        )
+        .await?;
         scope
             .audit()
             .append(NewAudit {

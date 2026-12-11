@@ -5,8 +5,6 @@ use uggla_store::{NewAudit, OrgScope, audit};
 
 use crate::error::ApprovalsError;
 
-const STATIC_EXPIRY_SALT: [u8; 32] = *b"uggla-approval-expiry-salt-03!!!";
-
 #[derive(Serialize)]
 struct ExpiryAuditPayload {
     expired_count: u64,
@@ -20,12 +18,13 @@ pub async fn expire_overdue_approvals(
     let norm_now = audit::normalize_timestamp(now);
     let count = scope.approvals().expire_overdue(norm_now).await?;
     if count > 0 {
-        let phmac = audit::compute_payload_hmac(
-            &STATIC_EXPIRY_SALT,
+        let phmac = audit::scoped_payload_hmac(
+            scope.audit(),
             &ExpiryAuditPayload {
                 expired_count: count,
             },
-        )?;
+        )
+        .await?;
         scope
             .audit()
             .append(NewAudit {

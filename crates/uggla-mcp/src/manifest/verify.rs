@@ -11,8 +11,6 @@ use uuid::Uuid;
 use crate::error::McpError;
 use crate::manifest::schema::{ConnectorManifest, SemVer};
 
-const TRUST_ROOT_AUDIT_SALT: [u8; 32] = *b"uggla-mcp-trust-root-salt-v1!!!!";
-
 #[derive(Serialize)]
 struct TrustRootAuditPayload<'a> {
     action: &'a str,
@@ -393,14 +391,15 @@ impl TrustRootManager {
             .upsert_trust_root(record.clone())
             .await?;
 
-        let hmac = audit::compute_payload_hmac(
-            &TRUST_ROOT_AUDIT_SALT,
+        let hmac = audit::scoped_payload_hmac(
+            scope.audit(),
             &TrustRootAuditPayload {
                 action: "connector.trust_root.register",
                 old_root_id: None,
                 new_root_id: id,
             },
-        )?;
+        )
+        .await?;
         scope
             .audit()
             .append(NewAudit {
@@ -452,14 +451,15 @@ impl TrustRootManager {
             .upsert_trust_root(new_record.clone())
             .await?;
 
-        let hmac = audit::compute_payload_hmac(
-            &TRUST_ROOT_AUDIT_SALT,
+        let hmac = audit::scoped_payload_hmac(
+            scope.audit(),
             &TrustRootAuditPayload {
                 action: "connector.trust_root.rotate",
                 old_root_id: Some(old_root_id),
                 new_root_id,
             },
-        )?;
+        )
+        .await?;
         scope
             .audit()
             .append(NewAudit {

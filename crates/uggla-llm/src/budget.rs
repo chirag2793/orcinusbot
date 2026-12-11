@@ -6,8 +6,6 @@ use uuid::Uuid;
 
 use crate::error::LlmError;
 
-const BUDGET_AUDIT_SALT: [u8; 32] = *b"uggla-budget-audit-salt-v1-003!!";
-
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(rename_all = "snake_case")]
 pub enum OnCapAction {
@@ -57,14 +55,15 @@ struct BudgetAuditPayload<'a> {
     amount_micro_eur: i64,
 }
 
-fn budget_audit_hmac(
+async fn budget_audit_hmac(
+    scope: &dyn OrgScope,
     budget_id: Uuid,
     run_id: Option<Uuid>,
     action: &str,
     amount_micro_eur: i64,
-) -> [u8; 32] {
-    audit::compute_payload_hmac(
-        &BUDGET_AUDIT_SALT,
+) -> Result<[u8; 32], StoreError> {
+    audit::scoped_payload_hmac(
+        scope.audit(),
         &BudgetAuditPayload {
             budget_id,
             run_id,
@@ -72,7 +71,7 @@ fn budget_audit_hmac(
             amount_micro_eur,
         },
     )
-    .unwrap_or([0u8; 32])
+    .await
 }
 
 pub struct BudgetService;
@@ -111,21 +110,27 @@ impl BudgetService {
                         LlmError::InvalidConfig(format!("budget {budget_id} not found"))
                     })?;
                 let action = OnCapAction::parse_fail_closed(&budget.on_cap);
-                let _ = scope
-                    .audit()
-                    .append(NewAudit {
-                        id: None,
-                        actor_uuid: ActorId::from_uuid(actor.as_uuid()),
-                        action_class: "budget.cap_reached".into(),
-                        payload_hmac: budget_audit_hmac(
-                            budget_id,
-                            Some(run_id),
-                            action.as_str(),
-                            amount_micro_eur,
-                        ),
-                        created_at: Some(norm_now),
-                    })
-                    .await;
+                // Best effort: a failed audit write must not mask the cap decision.
+                if let Ok(phmac) = budget_audit_hmac(
+                    scope,
+                    budget_id,
+                    Some(run_id),
+                    action.as_str(),
+                    amount_micro_eur,
+                )
+                .await
+                {
+                    let _ = scope
+                        .audit()
+                        .append(NewAudit {
+                            id: None,
+                            actor_uuid: ActorId::from_uuid(actor.as_uuid()),
+                            action_class: "budget.cap_reached".into(),
+                            payload_hmac: phmac,
+                            created_at: Some(norm_now),
+                        })
+                        .await;
+                }
                 Ok(ReserveOutcome::CapReached {
                     budget_id,
                     action,

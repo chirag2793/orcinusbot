@@ -865,6 +865,17 @@ where
         .await
         .expect("ensure org D");
     let scope_d = store.scope(org_d).await.expect("scope D");
+    // Payload salt (R1): secret per org, stable across reads and across chain-key rotation.
+    let salt_d_before = scope_d.audit().payload_salt().await.unwrap();
+    assert_eq!(
+        *salt_d_before,
+        *scope_d.audit().payload_salt().await.unwrap()
+    );
+    let scope_a_salt = store.scope(org_a).await.expect("scope A");
+    assert_ne!(
+        *salt_d_before,
+        *scope_a_salt.audit().payload_salt().await.unwrap()
+    );
     for i in 0..3u32 {
         let r = scope_d
             .audit()
@@ -912,6 +923,10 @@ where
     assert_eq!(
         scope_d.audit().chain_key_versions().await.unwrap(),
         vec![1, 2, 3]
+    );
+    assert_eq!(
+        *salt_d_before,
+        *scope_d.audit().payload_salt().await.unwrap()
     );
     let multi_rep = scope_d.audit().verify(1).await.unwrap();
     assert!(

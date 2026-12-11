@@ -11,7 +11,6 @@ use axum::routing::{delete, get, post, put};
 use axum::{Json, Router};
 use chrono::{DateTime, Utc};
 use futures_util::{SinkExt, StreamExt};
-use hmac::{Hmac, Mac};
 use rand::RngCore;
 use serde::{Deserialize, Serialize};
 use serde_json::json;
@@ -1346,13 +1345,17 @@ pub(crate) async fn authenticate(
     Ok((principal, scope))
 }
 
-fn metadata_hmac(org_id: OrgId, actor: ActorId, detail: &str) -> [u8; 32] {
-    let mut mac = <Hmac<Sha256> as Mac>::new_from_slice(b"uggla-api-audit-salt-v1")
-        .expect("static salt valid");
-    mac.update(org_id.as_uuid().as_bytes());
-    mac.update(actor.as_uuid().as_bytes());
-    mac.update(detail.as_bytes());
-    mac.finalize().into_bytes().into()
+async fn metadata_hmac(
+    audit: &dyn uggla_store::AuditRepo,
+    org_id: OrgId,
+    actor: ActorId,
+    detail: &str,
+) -> Result<[u8; 32], StoreError> {
+    uggla_store::audit::scoped_payload_hmac(
+        audit,
+        &("api", org_id.as_uuid(), actor.as_uuid(), detail),
+    )
+    .await
 }
 
 pub(crate) async fn append_audit(
@@ -1368,7 +1371,7 @@ pub(crate) async fn append_audit(
             id: None,
             actor_uuid: actor,
             action_class: action_class.to_string(),
-            payload_hmac: metadata_hmac(principal.org_id, actor, entity_ref),
+            payload_hmac: metadata_hmac(scope.audit(), principal.org_id, actor, entity_ref).await?,
             created_at: Some(Utc::now()),
         })
         .await?;

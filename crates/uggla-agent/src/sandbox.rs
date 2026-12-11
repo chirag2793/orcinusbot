@@ -990,8 +990,7 @@ impl SandboxTools {
                         .scope(vctx.org_id)
                         .await
                         .map_err(|e| e.to_string())?;
-                    let mut nonce = [0u8; 16];
-                    rand::thread_rng().fill_bytes(&mut nonce);
+                    let nonce: [u8; 16] = rand::random();
                     let release = vctx
                         .vault
                         .release_for_fill(
@@ -1015,11 +1014,12 @@ impl SandboxTools {
                         )
                         .await
                         .map_err(|e| e.to_string())?;
-                    let phmac = uggla_store::audit::compute_payload_hmac(
-                        b"uggla-browser-fill-audit-v1!01!!",
-                        &json!({ "bot_id": self.bot_id, "ok": ok }),
+                    let phmac = uggla_store::audit::scoped_payload_hmac(
+                        scope.audit(),
+                        &json!({ "action": "browser.fill", "bot_id": self.bot_id, "ok": ok }),
                     )
-                    .unwrap_or([0u8; 32]);
+                    .await
+                    .unwrap_or_default();
                     let _ = scope
                         .audit()
                         .append(NewAudit {

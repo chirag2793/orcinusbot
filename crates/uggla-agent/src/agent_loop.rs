@@ -4,10 +4,8 @@ use std::sync::{Arc, LazyLock};
 use async_trait::async_trait;
 use chrono::{Duration as ChronoDuration, Utc};
 use futures_util::StreamExt;
-use hmac::{Hmac, Mac};
 use regex::Regex;
 use serde::{Deserialize, Serialize};
-use sha2::Sha256;
 use tokio::sync::mpsc;
 use tokio_util::sync::CancellationToken;
 use uggla_approvals::decision::{compute_request_hash, verify_decision_signature};
@@ -280,12 +278,12 @@ fn emit(tx: &Option<mpsc::UnboundedSender<AgentEvent>>, ev: AgentEvent) {
     }
 }
 
-fn run_audit_hmac(run_id: Uuid, label: &str) -> [u8; 32] {
-    let mut mac = <Hmac<Sha256> as Mac>::new_from_slice(b"uggla-run-audit-salt-v1")
-        .expect("static salt valid");
-    mac.update(run_id.as_bytes());
-    mac.update(label.as_bytes());
-    mac.finalize().into_bytes().into()
+/// Keyed hash for best-effort run audit rows: if the org salt cannot be loaded the row is still
+/// written (with a zero hash) so the event itself stays on the chain.
+async fn run_audit_hmac(audit: &dyn uggla_store::AuditRepo, run_id: Uuid, label: &str) -> [u8; 32] {
+    uggla_store::audit::scoped_payload_hmac(audit, &("run", run_id, label))
+        .await
+        .unwrap_or_default()
 }
 
 /// Adds one recorded step to the transcript sent to the model.
@@ -595,7 +593,7 @@ pub async fn execute_or_resume_run_governed(
                         id: None,
                         actor_uuid: ActorId::from_uuid(run.bot_id),
                         action_class: "run.needs_attention".into(),
-                        payload_hmac: run_audit_hmac(run_id, &reason),
+                        payload_hmac: run_audit_hmac(scope.audit(), run_id, &reason).await,
                         created_at: None,
                     })
                     .await;
@@ -715,7 +713,8 @@ pub async fn execute_or_resume_run_governed(
                         id: None,
                         actor_uuid: ActorId::from_uuid(run.bot_id),
                         action_class: "help.requested".into(),
-                        payload_hmac: run_audit_hmac(run_id, reason.as_db_str()),
+                        payload_hmac: run_audit_hmac(scope.audit(), run_id, reason.as_db_str())
+                            .await,
                         created_at: None,
                     })
                     .await;
@@ -1014,7 +1013,7 @@ pub async fn execute_or_resume_run_governed(
                                 id: None,
                                 actor_uuid: ActorId::from_uuid(run.bot_id),
                                 action_class: "policy.denied".into(),
-                                payload_hmac: run_audit_hmac(run_id, &tc.name),
+                                payload_hmac: run_audit_hmac(scope.audit(), run_id, &tc.name).await,
                                 created_at: None,
                             })
                             .await;

@@ -24,8 +24,6 @@ use uuid::Uuid;
 use crate::agent_loop::{ToolExecutor, ToolOutput};
 use crate::error::AgentError;
 
-const DISPATCH_AUDIT_SALT: [u8; 32] = *b"uggla-agent-dispatch-audit-v1!!!";
-
 /// Resolved execution target for a tool call.
 pub enum DispatchTarget {
     Connector {
@@ -673,7 +671,8 @@ async fn authorize_human_approved_call(
         "effect": "allow_approved",
         "tainted": tainted_run,
     });
-    let hmac = audit::compute_payload_hmac(&DISPATCH_AUDIT_SALT, &payload)
+    let hmac = audit::scoped_payload_hmac(scope.audit(), &payload)
+        .await
         .map_err(|e| AgentError::PolicyDenied(e.to_string()))?;
     scope
         .audit()
