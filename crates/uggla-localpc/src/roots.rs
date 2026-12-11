@@ -319,7 +319,7 @@ pub(crate) fn open_confined_read(
     opts.custom_flags(libc::O_NOFOLLOW);
 
     let file = opts.open(&target).map_err(|e| {
-        if e.raw_os_error() == Some(libc::ELOOP) {
+        if is_symlink_refusal(&e) {
             LocalPcError::SymlinkEscape("O_NOFOLLOW rejected symlink".into())
         } else {
             LocalPcError::Io(e.to_string())
@@ -376,7 +376,7 @@ pub(crate) fn open_confined_write(
     opts.custom_flags(libc::O_NOFOLLOW);
 
     let file = opts.open(&target).map_err(|e| {
-        if e.raw_os_error() == Some(libc::ELOOP) {
+        if is_symlink_refusal(&e) {
             LocalPcError::SymlinkEscape("O_NOFOLLOW rejected symlink".into())
         } else {
             LocalPcError::Io(e.to_string())
@@ -441,4 +441,18 @@ fn verify_opened_file_identity(
         return Err(LocalPcError::ToctouDetected);
     }
     Ok(())
+}
+
+/// `open` refused because the last component is a symlink and `O_NOFOLLOW` was set. Only Unix has
+/// that flag, so elsewhere nothing is refused this way.
+fn is_symlink_refusal(e: &std::io::Error) -> bool {
+    #[cfg(unix)]
+    {
+        e.raw_os_error() == Some(libc::ELOOP)
+    }
+    #[cfg(not(unix))]
+    {
+        let _ = e;
+        false
+    }
 }

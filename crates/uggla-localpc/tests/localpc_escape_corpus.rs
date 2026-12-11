@@ -1,5 +1,6 @@
 use std::fs;
 use std::sync::Arc;
+#[cfg(unix)]
 use std::sync::atomic::{AtomicBool, Ordering};
 use std::time::{Duration, Instant};
 
@@ -7,9 +8,11 @@ use async_trait::async_trait;
 use tempfile::tempdir;
 use uggla_approvals::policy::RuleScope;
 use uggla_core::policy::{EnterprisePolicyLock, LocalSurfaceSettings};
+#[cfg(unix)]
+use uggla_localpc::LocalPcOpKind;
 use uggla_localpc::{
     ApprovalDecision, ConsentAction, ConsentVerifier, GrantMode, LocalPcEngine, LocalPcError,
-    LocalPcOpKind, LocalPcOpRequest, RootGrant, resolve_confined_path,
+    LocalPcOpRequest, RootGrant, resolve_confined_path,
 };
 use uuid::Uuid;
 
