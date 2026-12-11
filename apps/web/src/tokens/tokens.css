@@ -936,6 +936,12 @@ body {
   padding-inline-end: 4.5rem;
 }
 
+.side-chat__fold {
+  flex: none;
+  margin-inline-start: auto;
+  color: var(--text-muted);
+}
+
 .side-bot__settings {
   inset-inline-end: calc(var(--space-1) + 2.25rem);
 }

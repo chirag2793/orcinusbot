@@ -1,5 +1,5 @@
 import * as React from "react";
-import { Plus, Settings, SquarePen, Trash2 } from "lucide-react";
+import { ChevronDown, ChevronRight, Plus, Settings, SquarePen, Trash2 } from "lucide-react";
 import { FormattedMessage, useIntl } from "react-intl";
 import { useBusyBotIds } from "../../state/busyBots";
 import { BotAvatar } from "./BotAvatar";
@@ -21,6 +21,8 @@ export function ConversationList({ onOpen }: { readonly onOpen?: () => void }): 
   } = useWorkspace();
   const busyBotIds = useBusyBotIds();
   const [query, setQuery] = React.useState("");
+  // Bots whose chat list is folded away; clicking the open bot again folds or unfolds it.
+  const [folded, setFolded] = React.useState<ReadonlySet<string>>(new Set());
   const untitled = intl.formatMessage({ id: "chat.untitled", defaultMessage: "Untitled chat" });
   const needle = query.trim().toLowerCase();
   const matches = (text: string): boolean => text.toLowerCase().includes(needle);
@@ -101,7 +103,9 @@ export function ConversationList({ onOpen }: { readonly onOpen?: () => void }): 
       >
         {rows.map(({ bot, own, found }) => {
           const selected = bot.id === selectedBot?.id;
-          const nested = needle ? found : selected && own.length > 1 ? own : [];
+          const foldable = !needle && selected && own.length > 1;
+          const isFolded = foldable && folded.has(bot.id);
+          const nested = needle ? found : foldable && !isFolded ? own : [];
           const latest = own[0];
           return (
             <li key={bot.id}>
@@ -110,7 +114,18 @@ export function ConversationList({ onOpen }: { readonly onOpen?: () => void }): 
                   type="button"
                   className="side-chat"
                   aria-current={selected ? "true" : undefined}
+                  aria-expanded={foldable ? !isFolded : undefined}
                   onClick={() => {
+                    if (foldable) {
+                      setFolded((prev) => {
+                        const next = new Set(prev);
+                        if (!next.delete(bot.id)) {
+                          next.add(bot.id);
+                        }
+                        return next;
+                      });
+                      return;
+                    }
                     selectBot(bot.id);
                     onOpen?.();
                   }}
@@ -143,6 +158,13 @@ export function ConversationList({ onOpen }: { readonly onOpen?: () => void }): 
                       )}
                     </span>
                   </span>
+                  {foldable ? (
+                    isFolded ? (
+                      <ChevronRight size={14} aria-hidden="true" className="side-chat__fold" />
+                    ) : (
+                      <ChevronDown size={14} aria-hidden="true" className="side-chat__fold" />
+                    )
+                  ) : null}
                 </button>
                 <button
                   type="button"

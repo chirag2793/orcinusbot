@@ -358,6 +358,23 @@ describe("BotsAndChatView", () => {
     expect(screen.queryByRole("listbox")).toBeNull();
   });
 
+  it("folds and unfolds the open bot's chats when its row is clicked again", async () => {
+    const user = userEvent.setup();
+    const harness = createTestHarness({
+      sessions: [SESSION_1, { ...SESSION_1, id: "session-2", title: "Second chat" }],
+    });
+    renderChatView(harness, { initialBotId: "bot-1" });
+
+    const nav = within(await screen.findByRole("navigation", { name: "Conversations nav" }));
+    expect(await nav.findByText("Second chat")).toBeInTheDocument();
+    const row = nav.getByRole("button", { expanded: true });
+    await user.click(row);
+    expect(nav.queryByText("Second chat")).toBeNull();
+    expect(nav.getByRole("button", { expanded: false })).toBeInTheDocument();
+    await user.click(nav.getByRole("button", { expanded: false }));
+    expect(await nav.findByText("Second chat")).toBeInTheDocument();
+  });
+
   it("opens a bot panel whose Threads tab lists conversations other bots started", async () => {
     const user = userEvent.setup();
     const harness = createTestHarness({
