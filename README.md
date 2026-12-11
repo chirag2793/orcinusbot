@@ -111,11 +111,10 @@ CI builds and tests both feature sets on every PR. A contract test suite runs th
 
 ## System architecture
 
-[![Interactive Uggla Linux beta architecture](.archify/architecture-uggla-20261211-102743/uggla-architecture-preview.png)](.archify/architecture-uggla-20261211-102743/uggla-architecture.html)
-
-**Click the image for the standalone interactive HTML diagram.** If GitHub shows its source,
-download the file and open it locally. This is a Linux-beta view of the running local edition,
-not a promise that the hosted, desktop, or mobile surfaces are all shipped.
+[Open the standalone interactive Uggla Linux beta architecture](.archify/architecture-uggla-20261211-102743/uggla-architecture.html).
+If GitHub shows its source, download the file and open it locally. This is a Linux-beta view
+of the running local edition, not a promise that the hosted, desktop, or mobile surfaces are
+all shipped.
 
 | Component | Responsibility | Talks to | State |
 | --- | --- | --- | --- |
