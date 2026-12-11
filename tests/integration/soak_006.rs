@@ -81,6 +81,7 @@ async fn seven_day_daily_routine_soak_with_memory_skills_receipts_and_forecast()
             version_label: "1.0.0".into(),
             description: "Daily brief".into(),
             declared_permissions: serde_json::json!({}),
+            checks: Vec::new(),
         },
         "Summarize daily operational metrics cleanly.",
     );

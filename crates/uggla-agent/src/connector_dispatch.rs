@@ -657,6 +657,7 @@ async fn authorize_human_approved_call(
             now,
         },
     );
+    crate::loops::policy::record_rule_hits(scope, &eval_dec.matched_rule_ids).await;
     if eval_dec.effect == PolicyEffect::Deny {
         return Err(AgentError::PolicyDenied(eval_dec.reason));
     }

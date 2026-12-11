@@ -378,7 +378,7 @@ pub(crate) async fn maybe_summarise(
 /// What a summary call is expected to cost: the transcript at about four characters a token
 /// plus the full output allowance. Falls back to the fixed amount a run step reserves when the
 /// model has no price.
-fn summary_estimate(
+pub(crate) fn summary_estimate(
     price_table: &uggla_llm::PriceTable,
     provider: uggla_llm::ProviderKind,
     model: &str,
@@ -398,7 +398,7 @@ fn summary_estimate(
 
 /// Reserves `estimate` on every budget that covers this conversation: the organisation's, the
 /// bot's and the conversation's. Returns `None`, with nothing held, when any is at its cap.
-async fn reserve_for_summary(
+pub(crate) async fn reserve_for_summary(
     scope: &dyn OrgScope,
     run_id: Uuid,
     session_id: Uuid,

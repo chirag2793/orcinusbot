@@ -464,6 +464,9 @@ pub struct CreateSessionReq {
 pub struct PostMessageReq {
     pub content: String,
     pub model: String,
+    /// What "done" means for the run this message starts (spec 018).
+    #[serde(default)]
+    pub goal: Option<crate::loops::goal::GoalSpec>,
 }
 
 #[derive(Debug, Serialize, Deserialize)]
@@ -700,6 +703,12 @@ pub fn openapi_spec() -> serde_json::Value {
     ) {
         paths.extend(more);
     }
+    if let (Some(paths), serde_json::Value::Object(more)) = (
+        spec["paths"].as_object_mut(),
+        crate::loops::routes::openapi_paths(),
+    ) {
+        paths.extend(more);
+    }
     spec
 }
 
@@ -872,6 +881,7 @@ fn build_api_router_with_gov(state: ApiState, gov: Arc<GovernanceHandles>) -> Ro
         .merge(crate::pages::routes())
         .merge(crate::oauth_flow::routes())
         .merge(crate::extra_surfaces_api::routes())
+        .merge(crate::loops::routes::routes())
         .layer(Extension(gov))
         .with_state(state)
 }
@@ -1520,6 +1530,11 @@ async fn list_sessions(
     let task_sessions = scope.background_tasks().task_session_ids().await?;
     let mut sessions = scope.sessions().list_by_bot(bot_id, 200, 0).await?;
     sessions.retain(|s| {
+        !s.title
+            .as_deref()
+            .is_some_and(|t| t.starts_with(crate::loops::experiments::EVAL_TITLE_PREFIX))
+    });
+    sessions.retain(|s| {
         !task_sessions.contains(&s.id)
             || s.title.as_deref().is_some_and(|t| {
                 t.starts_with(tasks::THREAD_TITLE_PREFIX)
@@ -1614,6 +1629,19 @@ pub(crate) async fn spawn_run_execution(
     run_id: Uuid,
     model_owned: String,
 ) {
+    // Evaluation runs (spec 018) are executed only by their experiment, with no tools. One the
+    // recovery loop finds was interrupted: it fails instead of running with real tools.
+    if let Ok(scope) = state.store.scope(principal.org_id).await
+        && crate::loops::experiments::is_eval_session(scope.as_ref(), session_id)
+            .await
+            .unwrap_or(false)
+    {
+        let _ = scope
+            .runs()
+            .update_state(run_id, RunState::Failed, false, Some(Utc::now()))
+            .await;
+        return;
+    }
     let cancel = CancellationToken::new();
     state
         .run_cancels
@@ -1856,6 +1884,10 @@ pub(crate) async fn spawn_run_execution(
             tasks::report_quietly(scope.as_ref(), run_id).await;
         }
         tasks::start_queued(&state, &gov, &principal, run_id).await;
+        // Spec 018: send the finished run's trace to the configured OTLP endpoint, if any.
+        if let Ok(scope) = state.store.scope(principal.org_id).await {
+            crate::loops::trace::export_if_configured(scope.as_ref(), run_id).await;
+        }
         // Spec 017: fold older messages into the conversation's summary, off the reply path.
         if let Ok(scope) = state.store.scope(principal.org_id).await
             && let Ok(Some(run)) = scope.runs().get(run_id).await
@@ -1913,7 +1945,7 @@ pub(crate) fn spawn_run_boxed(
 
 /// Renews the lease until it is lost. A finished run no longer accepts a claim, so this
 /// only returns while the execution it races is still going if someone else took over.
-async fn keep_lease(scope: &dyn OrgScope, run_id: Uuid, worker_id: &str) {
+pub(crate) async fn keep_lease(scope: &dyn OrgScope, run_id: Uuid, worker_id: &str) {
     loop {
         tokio::time::sleep(std::time::Duration::from_secs(10)).await;
         match scope
@@ -2030,6 +2062,7 @@ async fn mark_run_failed(state: &ApiState, org_id: OrgId, run_id: Uuid) {
     }
 }
 
+#[allow(clippy::too_many_arguments)]
 async fn start_session_run(
     state: &ApiState,
     gov: &Arc<GovernanceHandles>,
@@ -2038,6 +2071,7 @@ async fn start_session_run(
     session: &SessionRecord,
     content: &str,
     model: &str,
+    goal: Option<&crate::loops::goal::GoalSpec>,
 ) -> Result<PostMessageResp, ApiError> {
     if model.trim().is_empty() {
         return Err(ApiError::bad_request(
@@ -2098,6 +2132,11 @@ async fn start_session_run(
         finished_at: None,
     };
     scope.runs().create(run).await?;
+    if let Some(goal) = goal {
+        crate::loops::goal::save_run_goal(scope, run_id, goal)
+            .await
+            .map_err(|e| ApiError::bad_request(e.to_string()))?;
+    }
     append_audit(scope, principal, "run.queued", &run_id.to_string()).await?;
 
     spawn_run_execution(
@@ -2130,6 +2169,9 @@ async fn post_message(
         .get(session_id)
         .await?
         .ok_or_else(|| ApiError::not_found("session not found"))?;
+    if let Some(goal) = &req.goal {
+        goal.validate().map_err(ApiError::bad_request)?;
+    }
     let resp = start_session_run(
         &state,
         &gov,
@@ -2138,6 +2180,7 @@ async fn post_message(
         &session,
         &req.content,
         &req.model,
+        req.goal.as_ref(),
     )
     .await?;
     Ok(Json(resp))
@@ -3850,7 +3893,7 @@ async fn handle_ws_socket(
                                 };
                                 match model_opt {
                                     Some(model) => {
-                                        if let Err(err) = start_session_run(&state, &gov, &*scope, &principal, &session, &content, &model).await
+                                        if let Err(err) = start_session_run(&state, &gov, &*scope, &principal, &session, &content, &model, None).await
                                             && !send_ws_error(&mut sender, session_id, Uuid::nil(), err.message).await
                                         {
                                             return;

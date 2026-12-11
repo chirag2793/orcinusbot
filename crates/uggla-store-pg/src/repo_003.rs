@@ -688,6 +688,28 @@ impl ApprovalRepo for PgOrgScope {
         rows.iter().map(parse_approval).collect()
     }
 
+    async fn list_decided_since(
+        &self,
+        since: DateTime<Utc>,
+        limit: u32,
+    ) -> Result<Vec<ApprovalRecord>, StoreError> {
+        let mut tx = begin_scoped_tx(&self.app_pool, self.org_id).await?;
+        let rows = sqlx::query(
+            "SELECT id, org_id, run_id, step_no, request_hash, summary, risk_class, origin, tainted,
+                    state, expires_at, decided_by, decided_at, decision_scope, decision_sig, created_at
+             FROM approvals
+             WHERE decided_at IS NOT NULL AND decided_at >= $1
+             ORDER BY decided_at DESC LIMIT $2",
+        )
+        .bind(audit::normalize_timestamp(since))
+        .bind(i64::from(limit))
+        .fetch_all(&mut *tx)
+        .await
+        .map_err(map_sqlx_error)?;
+        tx.commit().await.map_err(map_sqlx_error)?;
+        rows.iter().map(parse_approval).collect()
+    }
+
     async fn decide(
         &self,
         id: Uuid,

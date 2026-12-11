@@ -286,6 +286,7 @@ pub(crate) async fn route_mention(
             bot_model(target).unwrap_or_else(|| model.to_string()),
             true,
             false,
+            None,
         )
         .await?;
     Ok(out
@@ -293,6 +294,20 @@ pub(crate) async fn route_mention(
         .get("task_run_id")
         .and_then(Value::as_str)
         .and_then(|id| Uuid::parse_str(id).ok()))
+}
+
+/// The optional `goal` a bot gives work it hands off (spec 018): what "done" means, checked
+/// before the task may finish.
+fn goal_arg(args: &Value) -> Result<Option<crate::loops::goal::GoalSpec>, String> {
+    let Some(text) = args.get("goal").and_then(Value::as_str).map(str::trim) else {
+        return Ok(None);
+    };
+    if text.is_empty() {
+        return Ok(None);
+    }
+    let goal = crate::loops::goal::GoalSpec::from_text(text);
+    goal.validate().map_err(|e| format!("Not started: {e}."))?;
+    Ok(Some(goal))
 }
 
 fn fixed(summary: &str, raw_json: Value) -> ToolOutput {
@@ -331,6 +346,10 @@ impl TaskTools {
         {
             return Ok(fixed(BAD_REQUEST, json!({})));
         }
+        let goal = match goal_arg(&args) {
+            Ok(goal) => goal,
+            Err(message) => return Ok(fixed(&message, json!({}))),
+        };
 
         self.launch(
             key,
@@ -340,12 +359,14 @@ impl TaskTools {
             self.model.clone(),
             false,
             false,
+            goal,
         )
         .await
     }
 
     /// Starts `instructions` as a task run by `bot_id`, which may be another bot. The task is
     /// an ordinary run of that bot, so its own tools, sandbox and policy apply to it.
+    #[allow(clippy::too_many_arguments)]
     async fn launch(
         &self,
         key: &str,
@@ -355,6 +376,7 @@ impl TaskTools {
         model: String,
         thread: bool,
         shared: bool,
+        goal: Option<crate::loops::goal::GoalSpec>,
     ) -> Result<ToolOutput, AgentError> {
         let title = title.to_string();
         let scope = self.state.store.scope(self.principal.org_id).await?;
@@ -461,6 +483,9 @@ impl TaskTools {
                 finished_at: None,
             })
             .await?;
+        if let Some(goal) = &goal {
+            crate::loops::goal::save_run_goal(scope.as_ref(), run_id, goal).await?;
+        }
         scope
             .background_tasks()
             .insert(BackgroundTaskRecord {
@@ -772,6 +797,10 @@ impl TaskTools {
                 json!({}),
             ));
         }
+        let goal = match goal_arg(&args) {
+            Ok(goal) => goal,
+            Err(message) => return Ok(fixed(&message, json!({}))),
+        };
         let model = bot_model(target).unwrap_or_else(|| self.model.clone());
         let shown = format!("{}: {title}", target.name);
         let out = self
@@ -783,6 +812,7 @@ impl TaskTools {
                 model,
                 false,
                 wants_shared_computer(&args),
+                goal,
             )
             .await?;
         if out.summary == STARTED {
@@ -836,6 +866,7 @@ impl TaskTools {
                 model,
                 true,
                 wants_shared_computer(&args),
+                None,
             )
             .await?;
         if out.summary == STARTED {
@@ -866,7 +897,11 @@ impl ToolExecutor for TaskTools {
                 "type": "object",
                 "properties": {
                     "title": { "type": "string" },
-                    "instructions": { "type": "string" }
+                    "instructions": { "type": "string" },
+                    "goal": {
+                        "type": "string",
+                        "description": "Optional. What done looks like, checked before the work may finish; it is sent back to work until it is met."
+                    }
                 },
                 "required": ["title", "instructions"]
             }),
@@ -892,6 +927,10 @@ impl ToolExecutor for TaskTools {
                     "bot": { "type": "string", "description": "Name or id from list_bots." },
                     "title": { "type": "string" },
                     "instructions": { "type": "string" },
+                    "goal": {
+                        "type": "string",
+                        "description": "Optional. What done looks like, checked before the work may finish; it is sent back to work until it is met."
+                    },
                     "share_computer": {
                         "type": "boolean",
                         "description": "Let that bot work on YOUR computer (your files, browser and logins) instead of its own. The person is asked to approve it."

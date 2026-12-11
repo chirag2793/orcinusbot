@@ -44,6 +44,16 @@ pub enum AgentEvent {
         run_id: Uuid,
         message: String,
     },
+    /// A goal check finished a round (spec 018).
+    Verification {
+        run_id: Uuid,
+        round: u32,
+        max_attempts: u32,
+        /// `pass`, `rework`, `giveup` or `unverified`.
+        decision: String,
+        score: Option<String>,
+        feedback: Option<String>,
+    },
 }
 
 fn map_role(role: MessageRole) -> Role {

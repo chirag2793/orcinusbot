@@ -71,6 +71,34 @@ async fn skills_section(
     }))
 }
 
+/// The checks declared by the skills this run may use (spec 018): the bot's allowed skills,
+/// narrowed to the routine's when the run is a routine's. A skill that no longer loads adds none;
+/// it already stopped the run in [`prepare`].
+pub(crate) async fn skill_checks(
+    scope: &dyn OrgScope,
+    run_id: Uuid,
+    bot_id: Uuid,
+) -> Result<Vec<uggla_skills::verify::CheckSpec>, AgentError> {
+    let routine = match scope.routines().get_fire_by_run(run_id).await? {
+        Some(fire) => scope.routines().get(fire.routine_id).await?,
+        None => None,
+    };
+    let only = routine.as_ref().map_or(&[][..], |r| r.skill_ids.as_slice());
+    let mut out = Vec::new();
+    for allow in scope.skills().list_bot_allowed_skills(bot_id).await? {
+        if !only.is_empty() && !only.contains(&allow.skill_id) {
+            continue;
+        }
+        if let Some(version) = scope.skills().get_version(allow.pinned_version_id).await?
+            && let Ok(bundle) = stored_bundle(&version)
+        {
+            out.extend(bundle.manifest.checks);
+        }
+    }
+    out.truncate(uggla_skills::verify::MAX_CHECKS * 2);
+    Ok(out)
+}
+
 async fn latest_user_message(scope: &dyn OrgScope, session_id: Uuid) -> Option<String> {
     let mut after = 0u64;
     let mut latest = None;

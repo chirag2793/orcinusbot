@@ -9,6 +9,7 @@ mod repo_007;
 mod repo_011;
 mod repo_013;
 mod repo_017;
+mod repo_018;
 mod repo_pages;
 mod repo_tasks;
 
@@ -537,6 +538,10 @@ impl OrgScope for SqliteOrgScope {
     }
 
     fn run_pauses(&self) -> &dyn uggla_store::RunPauseRepo {
+        self
+    }
+
+    fn loop_docs(&self) -> &dyn uggla_store::LoopDocRepo {
         self
     }
 

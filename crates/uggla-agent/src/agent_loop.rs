@@ -293,7 +293,7 @@ async fn run_audit_hmac(audit: &dyn uggla_store::AuditRepo, run_id: Uuid, label:
 /// `tool` messages to follow that assistant message directly, one per call, each naming its
 /// call. So a tool step adds only the `tool` message; adding another assistant message for it
 /// would leave the first one's calls unanswered.
-fn append_replay_result(replay: &mut Vec<ChatMessage>, res: &StepResult) {
+pub(crate) fn append_replay_result(replay: &mut Vec<ChatMessage>, res: &StepResult) {
     if let Some(out) = &res.tool_output {
         replay.push(ChatMessage {
             role: Role::Tool,
@@ -562,10 +562,24 @@ pub async fn execute_or_resume_run_governed(
     let mut pending_calls: Vec<ToolCall> = Vec::new();
     let mut pending_idem: Option<(RunStepRecord, StepIntent)> = None;
     let mut next_step_no: u32 = 1;
+    // Goal checks already made by this run (spec 018), and the steps they gave back.
+    let mut gate_history = crate::loops::gate::History::default();
+    let mut bonus_steps: u32 = 0;
 
     for step in existing {
         next_step_no = next_step_no.max(step.step_no + 1);
         match classify_step_on_resume(&step, scope)? {
+            RecoveryAction::SkipCompleted(res)
+                if step.kind == crate::loops::gate::VERIFY_STEP_KIND =>
+            {
+                if let Some(v) = crate::loops::gate::verdict_of(&res) {
+                    if v.decision == crate::loops::gate::Decision::Rework {
+                        replay_msgs.push(crate::loops::gate::feedback_message(&v));
+                        bonus_steps += crate::loops::gate::REWORK_STEPS;
+                    }
+                    gate_history.absorb(&v);
+                }
+            }
             RecoveryAction::SkipCompleted(res) => {
                 run_tainted |= res.tainted;
                 append_replay_result(&mut replay_msgs, &res);
@@ -661,8 +675,10 @@ pub async fn execute_or_resume_run_governed(
             }
         }
     }
-    let max_steps = cfg.max_steps.max(1);
-    while next_step_no <= max_steps {
+    let max_steps = cfg.max_steps.max(1) + bonus_steps;
+    let goal = crate::loops::goal::load_run_goal(scope, run_id).await?;
+    let mut step_cap = max_steps;
+    while next_step_no <= step_cap {
         if let Some(stopped) =
             check_cancel_or_lease(scope, run_id, run_tainted, cfg.sandbox_id, &cancel, &events)
                 .await?
@@ -903,6 +919,8 @@ pub async fn execute_or_resume_run_governed(
                                     now,
                                 },
                             );
+                            crate::loops::policy::record_rule_hits(scope, &dec.matched_rule_ids)
+                                .await;
                             match dec.effect {
                                 PolicyEffect::Deny => {
                                     scope
@@ -1005,6 +1023,7 @@ pub async fn execute_or_resume_run_governed(
                         },
                     ),
                 );
+                crate::loops::policy::record_rule_hits(scope, &dec.matched_rule_ids).await;
                 match dec.effect {
                     PolicyEffect::Deny => {
                         let _ = scope
@@ -1203,7 +1222,7 @@ pub async fn execute_or_resume_run_governed(
 
         // The last steps of a run offer no tools, so a run that is still working when it runs
         // low on steps ends with an answer about what it found instead of a bare failure.
-        if step_no + 1 >= max_steps {
+        if step_no + 1 >= step_cap {
             req.tools.clear();
             req.messages.push(ChatMessage {
                 role: Role::User,
@@ -1541,8 +1560,108 @@ pub async fn execute_or_resume_run_governed(
         append_replay_result(&mut replay_msgs, &step_res);
 
         if calls.is_empty() && finish_reason != FinishReason::ToolUse {
-            if !assistant_text.is_empty() {
-                let enc = scope.seal_interim(assistant_text.as_bytes())?;
+            let mut final_text = assistant_text.clone();
+            let mut finish_reason_note: Option<String> = None;
+            if let Some(goal) = goal.as_ref() {
+                let skill_checks = if goal.skill_checks {
+                    crate::automation::run_context::skill_checks(scope, run_id, run.bot_id)
+                        .await
+                        .unwrap_or_default()
+                } else {
+                    Vec::new()
+                };
+                let subject = scope
+                    .sessions()
+                    .get(run.session_id)
+                    .await?
+                    .map_or_else(|| SubjectId::from_uuid(run.bot_id), |s| s.subject_id);
+                let outcome = crate::loops::gate::check(&crate::loops::gate::GateInput {
+                    call: crate::loops::model::OneShot {
+                        scope,
+                        provider,
+                        ctx: &cfg.provider_ctx,
+                        price_table,
+                        vault: gov.vault.as_deref().filter(|_| !gov.local_llm_egress),
+                        enforce_budgets: gov.enforce_policy,
+                        run_id,
+                        session_id: run.session_id,
+                        bot_id: Some(run.bot_id),
+                        subject,
+                    },
+                    goal,
+                    skill_checks: &skill_checks,
+                    answer: &assistant_text,
+                    transcript: &replay_msgs,
+                    history: &gate_history,
+                    run_model: &cfg.model,
+                })
+                .await;
+                let verify_step = next_step_no;
+                next_step_no += 1;
+                crate::loops::gate::record(
+                    scope,
+                    run_id,
+                    verify_step,
+                    &cfg.model,
+                    &outcome.verdict,
+                    run_tainted,
+                )
+                .await?;
+                gate_history.absorb(&outcome.verdict);
+                emit(
+                    &events,
+                    AgentEvent::Verification {
+                        run_id,
+                        round: outcome.verdict.round,
+                        max_attempts: outcome.verdict.max_attempts,
+                        decision: format!("{:?}", outcome.verdict.decision).to_lowercase(),
+                        score: outcome.verdict.score.map(|s| s.to_string()),
+                        feedback: outcome.verdict.feedback.clone(),
+                    },
+                );
+                let label = match outcome.verdict.decision {
+                    crate::loops::gate::Decision::Pass => "goal.met",
+                    crate::loops::gate::Decision::Rework => "goal.rework",
+                    crate::loops::gate::Decision::GiveUp => "goal.unmet",
+                    crate::loops::gate::Decision::Unverified => "goal.unverified",
+                };
+                let _ = scope
+                    .audit()
+                    .append(NewAudit {
+                        id: None,
+                        actor_uuid: ActorId::from_uuid(run.bot_id),
+                        action_class: label.into(),
+                        payload_hmac: run_audit_hmac(
+                            scope.audit(),
+                            run_id,
+                            &format!("{label}:{}", outcome.verdict.round),
+                        )
+                        .await,
+                        created_at: None,
+                    })
+                    .await;
+                if outcome.verdict.decision == crate::loops::gate::Decision::Rework {
+                    replay_msgs.push(crate::loops::gate::feedback_message(&outcome.verdict));
+                    step_cap += crate::loops::gate::REWORK_STEPS;
+                    pending_calls = Vec::new();
+                    continue;
+                }
+                final_text = outcome.deliver;
+                finish_reason_note = match outcome.verdict.decision {
+                    crate::loops::gate::Decision::GiveUp => Some(format!(
+                        "goal not met after {} attempts",
+                        outcome.verdict.round
+                    )),
+                    crate::loops::gate::Decision::Unverified => outcome
+                        .verdict
+                        .note
+                        .clone()
+                        .map(|n| format!("goal not checked: {n}")),
+                    _ => None,
+                };
+            }
+            if !final_text.is_empty() {
+                let enc = scope.seal_interim(final_text.as_bytes())?;
                 let sess = scope.sessions().get(run.session_id).await?;
                 let subj = sess
                     .map(|s| s.subject_id)
@@ -1568,7 +1687,7 @@ pub async fn execute_or_resume_run_governed(
                 AgentEvent::RunState {
                     run_id,
                     state: RunState::Completed,
-                    reason: None,
+                    reason: finish_reason_note,
                 },
             );
             return Ok(RunState::Completed);
@@ -1588,7 +1707,7 @@ pub async fn execute_or_resume_run_governed(
             run_id,
             state: RunState::Failed,
             reason: Some(format!(
-                "step limit reached ({max_steps} steps) without a final answer"
+                "step limit reached ({step_cap} steps) without a final answer"
             )),
         },
     );

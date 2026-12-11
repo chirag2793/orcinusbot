@@ -13,6 +13,7 @@ pub mod lease;
 pub mod local_browser;
 pub mod local_files;
 pub(crate) mod long_running;
+pub mod loops;
 pub mod model_settings;
 pub mod oauth_flow;
 pub(crate) mod pages;
