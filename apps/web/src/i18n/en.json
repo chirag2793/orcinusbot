@@ -880,5 +880,7 @@
   "template.inbox.about": "Drafts replies and shows them to you before sending.",
   "template.inbox.prompt": "You draft replies to messages in the person's own voice: short, polite and to the point. Never send anything yourself. Show each draft and wait for the person to approve it.",
   "results.notListed": "This file is not in the list yet. Open Files to look for it.",
-  "bots.settingsNamed": "Settings for {botName}"
+  "bots.settingsNamed": "Settings for {botName}",
+  "activity.deleteBot": "Deleting a bot",
+  "activity.deleteBotDone": "Deleted a bot"
 }

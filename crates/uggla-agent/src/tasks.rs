@@ -42,6 +42,7 @@ pub(crate) const BAD_REQUEST: &str = "Not started: give a short `title` and `ins
                                       most 8000 characters.";
 pub(crate) const LIST_BOTS_TOOL: &str = "list_bots";
 pub(crate) const CREATE_BOT_TOOL: &str = "create_bot";
+pub(crate) const DELETE_BOT_TOOL: &str = "delete_bot";
 pub(crate) const DELEGATE_TOOL: &str = "delegate_to_bot";
 pub(crate) const MESSAGE_TOOL: &str = "message_bot";
 /// Replies from other bots that may start a turn here in a row, before a person has to step in.
@@ -56,12 +57,14 @@ const MAX_BOT_PROMPT_CHARS: usize = 8_000;
 const ROLE_SNIPPET_CHARS: usize = 140;
 
 /// Risk class of the tools this module adds. Starting work and looking at bots are reads: what a
-/// delegated bot then does is judged by its own policy. Making a new bot lasts, so it asks first.
+/// delegated bot then does is judged by its own policy. Making or deleting a bot lasts, so it asks first.
 pub(crate) fn tool_risk(name: &str) -> Option<RiskClass> {
     match name {
         START_TASK_TOOL | LIST_BOTS_TOOL | DELEGATE_TOOL | MESSAGE_TOOL => Some(RiskClass::Read),
         // Sends the person's data out of their computer.
-        CREATE_BOT_TOOL | crate::workspace_tools::UPLOAD_FILE => Some(RiskClass::ExternalWrite),
+        CREATE_BOT_TOOL | DELETE_BOT_TOOL | crate::workspace_tools::UPLOAD_FILE => {
+            Some(RiskClass::ExternalWrite)
+        }
         _ => None,
     }
 }
@@ -687,6 +690,45 @@ impl TaskTools {
         Ok(fixed(&text, json!({ "bots": rows })))
     }
 
+    async fn delete_bot(&self, call: &ToolCall) -> Result<ToolOutput, AgentError> {
+        let args = serde_json::from_str::<Value>(&call.arguments_json).unwrap_or(Value::Null);
+        let which = args.get("bot").and_then(Value::as_str).unwrap_or("");
+        let bots = self.active_bots().await?;
+        let bot = match resolve_bot(&bots, which) {
+            Ok(bot) => bot,
+            Err(message) => return Ok(fixed(&format!("Not deleted: {message}"), json!({}))),
+        };
+        if bot.id == self.session.bot_id {
+            return Ok(fixed(
+                "Not deleted: a bot cannot delete itself. Ask the person to do it from the bot's settings.",
+                json!({}),
+            ));
+        }
+        let (bot_id, name) = (bot.id, bot.name.clone());
+        let scope = self.state.store.scope(self.principal.org_id).await?;
+        if !scope.bots().set_state(bot_id, BotState::Deleting).await? {
+            return Ok(fixed("Not deleted: that bot no longer exists.", json!({})));
+        }
+        crate::computer_api::cleanup_bot_computer(
+            scope.as_ref(),
+            self.gov.sandboxes.as_ref(),
+            bot_id,
+        )
+        .await;
+        append_audit(
+            scope.as_ref(),
+            &self.principal,
+            "bot.delete",
+            &bot_id.to_string(),
+        )
+        .await
+        .map_err(|_| AgentError::ToolFailed("could not record the deletion".into()))?;
+        Ok(fixed(
+            &format!("Deleted bot \"{name}\" [{bot_id}]."),
+            json!({ "bot_id": bot_id }),
+        ))
+    }
+
     async fn create_bot(&self, call: &ToolCall, key: &str) -> Result<ToolOutput, AgentError> {
         let args = serde_json::from_str::<Value>(&call.arguments_json).unwrap_or(Value::Null);
         let name = one_line(
@@ -976,13 +1018,31 @@ impl ToolExecutor for TaskTools {
                 "required": ["name", "system_prompt"]
             }),
         });
+        defs.push(ToolDefinition {
+            name: DELETE_BOT_TOOL.into(),
+            description: "Delete a bot, with its computer and files. Use list_bots to find it. \
+                          You cannot delete yourself. The user is asked to approve this first."
+                .into(),
+            input_schema: json!({
+                "type": "object",
+                "properties": {
+                    "bot": { "type": "string", "description": "The bot's name or id." }
+                },
+                "required": ["bot"]
+            }),
+        });
         defs
     }
 
     fn is_idempotent(&self, tool_name: &str) -> bool {
         matches!(
             tool_name,
-            START_TASK_TOOL | LIST_BOTS_TOOL | DELEGATE_TOOL | MESSAGE_TOOL | CREATE_BOT_TOOL
+            START_TASK_TOOL
+                | LIST_BOTS_TOOL
+                | DELEGATE_TOOL
+                | MESSAGE_TOOL
+                | CREATE_BOT_TOOL
+                | DELETE_BOT_TOOL
         ) || self.inner.is_idempotent(tool_name)
     }
 
@@ -995,6 +1055,7 @@ impl ToolExecutor for TaskTools {
             START_TASK_TOOL => self.start(call, idempotency_key).await,
             LIST_BOTS_TOOL => self.list_bots().await,
             CREATE_BOT_TOOL => self.create_bot(call, idempotency_key).await,
+            DELETE_BOT_TOOL => self.delete_bot(call).await,
             DELEGATE_TOOL => self.delegate(call, idempotency_key).await,
             MESSAGE_TOOL => self.message(call, idempotency_key).await,
             _ => self.inner.execute(call, idempotency_key).await,
@@ -1764,11 +1825,12 @@ mod fleet_tests {
     }
 
     #[test]
-    fn only_creating_a_bot_needs_asking() {
+    fn only_creating_or_deleting_a_bot_needs_asking() {
         assert_eq!(tool_risk(LIST_BOTS_TOOL), Some(RiskClass::Read));
         assert_eq!(tool_risk(DELEGATE_TOOL), Some(RiskClass::Read));
         assert_eq!(tool_risk(START_TASK_TOOL), Some(RiskClass::Read));
         assert_eq!(tool_risk(CREATE_BOT_TOOL), Some(RiskClass::ExternalWrite));
+        assert_eq!(tool_risk(DELETE_BOT_TOOL), Some(RiskClass::ExternalWrite));
         assert_eq!(tool_risk("shell_exec"), None);
     }
 

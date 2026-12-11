@@ -258,7 +258,7 @@ stored sealed like messages, are not public links, and can be deleted from the P
 
 ## Several bots working together
 
-A bot in a normal conversation can use `list_bots`, `delegate_to_bot`, `message_bot` and `create_bot`.
+A bot in a normal conversation can use `list_bots`, `delegate_to_bot`, `message_bot`, `create_bot` and `delete_bot`. Creating or deleting a bot asks the person first.
 Delegating starts the other bot on a job in the background, with its own computer and permissions.
 `message_bot` keeps a conversation with that bot: each message carries the recent exchange, the reply
 is posted in your conversation, and the asking bot gets a turn to answer it. After three such turns in

@@ -675,6 +675,50 @@ async fn making_a_new_bot_waits_for_approval_then_the_bot_exists() {
     assert_eq!(scribe.config["system_prompt"], "You write summaries.");
 }
 
+#[tokio::test]
+async fn deleting_a_bot_waits_for_approval_then_the_bot_is_gone() {
+    let app = App::start().await;
+    let (_manager, session) = app.conversation().await;
+    let doomed = app.add_bot("Scribe", "You write summaries.").await;
+    app.model
+        .chat
+        .push_response(call(
+            "Removing it. ",
+            "delete_bot",
+            &json!({"bot": "Scribe"}),
+        ))
+        .await;
+    app.model.chat.push_response(say("Done.")).await;
+    let sent = app.say(&session, "delete the scribe bot").await;
+    let run_id = sent["run_id"].as_str().unwrap().to_string();
+
+    app.until(&format!("/v1/runs/{run_id}/activity"), |a| {
+        a["state"] == "suspended_approval"
+    })
+    .await;
+    let scope = app.scope().await;
+    let still = scope.bots().get(doomed).await.unwrap().unwrap();
+    assert_eq!(
+        still.state,
+        uggla_store::BotState::Active,
+        "nothing is deleted before approval"
+    );
+
+    let approvals = app.get("/v1/approvals").await;
+    let id = approvals[0]["id"].as_str().unwrap().to_string();
+    app.post(
+        &format!("/v1/approvals/{id}/decide"),
+        json!({"approve": true}),
+    )
+    .await;
+    app.until(&format!("/v1/runs/{run_id}/activity"), |a| {
+        a["state"] == "completed"
+    })
+    .await;
+    let gone = scope.bots().get(doomed).await.unwrap().unwrap();
+    assert_eq!(gone.state, uggla_store::BotState::Deleting);
+}
+
 fn message_to(bot: &str, text: &str) -> FakeResponse {
     call(
         "Asking. ",

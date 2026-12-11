@@ -62,6 +62,8 @@ const STEP_MESSAGES = defineMessages({
   messageBotDone: { id: "activity.messageBotDone", defaultMessage: "Messaged another bot" },
   createBot: { id: "activity.createBot", defaultMessage: "Creating a bot" },
   createBotDone: { id: "activity.createBotDone", defaultMessage: "Created a bot" },
+  deleteBot: { id: "activity.deleteBot", defaultMessage: "Deleting a bot" },
+  deleteBotDone: { id: "activity.deleteBotDone", defaultMessage: "Deleted a bot" },
   startTask: { id: "activity.startTask", defaultMessage: "Starting a background task" },
   startTaskDone: { id: "activity.startTaskDone", defaultMessage: "Started a background task" },
   connector: { id: "activity.connector", defaultMessage: "Using {app}" },
@@ -91,6 +93,7 @@ const STEP_KEYS: Readonly<Record<string, StepMessage>> = {
   delegate_to_bot: "delegate",
   message_bot: "messageBot",
   create_bot: "createBot",
+  delete_bot: "deleteBot",
   start_background_task: "startTask",
 };
 
