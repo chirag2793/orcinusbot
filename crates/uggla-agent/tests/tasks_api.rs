@@ -774,6 +774,46 @@ async fn a_whole_batch_of_bots_is_made_after_one_approval() {
     assert_eq!(named(&scope.bots().list(false).await.unwrap()), 12);
 }
 
+#[tokio::test]
+async fn in_a_group_conversation_the_lead_sees_only_the_groups_bots() {
+    let app = App::start().await;
+    let (lead, _plain_session) = app.conversation().await;
+    let scribe = app.add_bot("Scribe", "You write.").await;
+    app.add_bot("Outsider", "You are not in the group.").await;
+    let group = app
+        .post(
+            "/v1/groups",
+            json!({"name": "Writers", "members": [lead, scribe]}),
+        )
+        .await;
+    let session = group["session_id"].as_str().unwrap().to_string();
+    assert_eq!(group["lead"], json!(lead));
+    let listed = app.get("/v1/groups").await;
+    assert_eq!(listed.as_array().unwrap().len(), 1);
+
+    app.model
+        .chat
+        .push_response(call("Looking. ", "list_bots", &json!({})))
+        .await;
+    app.model.chat.push_response(say("Scribe is here.")).await;
+    let sent = app.say(&session, "who is in my group").await;
+    let run_id = sent["run_id"].as_str().unwrap().to_string();
+    app.until(&format!("/v1/runs/{run_id}/activity"), |a| {
+        a["state"] == "completed"
+    })
+    .await;
+
+    let calls = app.model.chat.recorded_calls().await;
+    let seen = |needle: &str| calls[1].messages.iter().any(|m| m.content.contains(needle));
+    assert!(seen("Scribe"), "a member is listed");
+    assert!(!seen("Outsider"), "a bot outside the group is not");
+    let first_system = calls[0]
+        .system
+        .as_deref()
+        .filter(|p| p.contains("You lead the group"));
+    assert!(first_system.is_some(), "the lead is told about its group");
+}
+
 fn message_to(bot: &str, text: &str) -> FakeResponse {
     call(
         "Asking. ",

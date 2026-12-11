@@ -264,13 +264,14 @@ pub(crate) async fn route_mention(
         return Ok(None);
     }
     let scope = state.store.scope(principal.org_id).await?;
-    let bots: Vec<BotRecord> = scope
+    let mut bots: Vec<BotRecord> = scope
         .bots()
         .list(false)
         .await?
         .into_iter()
         .filter(|b| b.state == BotState::Active)
         .collect();
+    crate::groups::restrict_to_group(scope.as_ref(), session.id, &mut bots).await;
     let Some((target, said)) = match_mention(&bots, session.bot_id, text) else {
         return Ok(None);
     };
@@ -652,7 +653,9 @@ fn bot_model(bot: &BotRecord) -> Option<String> {
 }
 
 impl TaskTools {
-    async fn active_bots(&self) -> Result<Vec<BotRecord>, AgentError> {
+    /// Every active bot in the workspace, whatever group this conversation belongs to: what
+    /// names and the size limit are checked against.
+    async fn workspace_bots(&self) -> Result<Vec<BotRecord>, AgentError> {
         let scope = self.state.store.scope(self.principal.org_id).await?;
         Ok(scope
             .bots()
@@ -661,6 +664,19 @@ impl TaskTools {
             .into_iter()
             .filter(|b| b.state == BotState::Active)
             .collect())
+    }
+
+    async fn active_bots(&self) -> Result<Vec<BotRecord>, AgentError> {
+        let scope = self.state.store.scope(self.principal.org_id).await?;
+        let mut bots: Vec<BotRecord> = scope
+            .bots()
+            .list(false)
+            .await?
+            .into_iter()
+            .filter(|b| b.state == BotState::Active)
+            .collect();
+        crate::groups::restrict_to_group(scope.as_ref(), self.session.id, &mut bots).await;
+        Ok(bots)
     }
 
     async fn list_bots(&self) -> Result<ToolOutput, AgentError> {
@@ -750,7 +766,7 @@ impl TaskTools {
             }
         }
         let scope = self.state.store.scope(self.principal.org_id).await?;
-        let existing = self.active_bots().await?;
+        let existing = self.workspace_bots().await?;
         // Ids come from the step and the position, so repeating an interrupted step is harmless.
         let ids: Vec<Uuid> = (0..wanted.len())
             .map(|i| {
@@ -891,7 +907,7 @@ impl TaskTools {
                 json!({ "bot_id": bot_id }),
             ));
         }
-        let existing = self.active_bots().await?;
+        let existing = self.workspace_bots().await?;
         if existing.len() >= MAX_BOTS {
             return Ok(fixed(
                 "Not created: this workspace already has the most bots it allows.",

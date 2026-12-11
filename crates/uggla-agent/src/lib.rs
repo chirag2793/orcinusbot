@@ -12,6 +12,7 @@ pub mod credentials;
 pub mod desktop;
 pub mod error;
 pub(crate) mod extra_surfaces_api;
+pub(crate) mod groups;
 pub mod lease;
 pub mod local_browser;
 pub mod local_files;

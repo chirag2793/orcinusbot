@@ -718,6 +718,12 @@ pub fn openapi_spec() -> serde_json::Value {
     ) {
         paths.extend(more);
     }
+    if let (Some(paths), serde_json::Value::Object(more)) = (
+        spec["paths"].as_object_mut(),
+        crate::groups::openapi_paths(),
+    ) {
+        paths.extend(more);
+    }
     spec
 }
 
@@ -894,6 +900,7 @@ fn build_api_router_with_gov(state: ApiState, gov: Arc<GovernanceHandles>) -> Ro
         .merge(crate::oauth_flow::routes())
         .merge(crate::extra_surfaces_api::routes())
         .merge(crate::loops::routes::routes())
+        .merge(crate::groups::routes())
         .layer(Extension(gov))
         .with_state(state)
 }
@@ -2106,10 +2113,18 @@ mod working_method_tests {
 async fn bot_system_prompt(scope: &dyn OrgScope, session_id: Uuid) -> Option<String> {
     let session = scope.sessions().get(session_id).await.ok()??;
     let bot = scope.bots().get(session.bot_id).await.ok()??;
-    bot.config
+    let own = bot
+        .config
         .get("system_prompt")
         .and_then(|v| v.as_str())
-        .map(str::to_string)
+        .map(str::to_string);
+    match crate::groups::group_note(scope, session_id).await {
+        Some(note) => Some(match own {
+            Some(p) if !p.trim().is_empty() => format!("{p}\n\n{note}"),
+            _ => note,
+        }),
+        None => own,
+    }
 }
 
 async fn mark_run_failed(state: &ApiState, org_id: OrgId, run_id: Uuid) {
