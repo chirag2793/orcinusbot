@@ -33,6 +33,8 @@ import type {
   SaveModelResult,
   UpsertEgressRuleReq,
   BotFileRecord,
+  BotGroup,
+  BotGroupReq,
   BotRecord,
   ConnectorGrantView,
   ConnectorListingView,
@@ -385,6 +387,18 @@ export class UgglaApiClient {
 
   createBot(req: CreateBotReq): Promise<BotRecord> {
     return this.request<BotRecord>("POST", "/v1/bots", { body: req });
+  }
+
+  listGroups(): Promise<BotGroup[]> {
+    return this.request<BotGroup[]>("GET", "/v1/groups");
+  }
+
+  createGroup(req: BotGroupReq): Promise<BotGroup> {
+    return this.request<BotGroup>("POST", "/v1/groups", { body: req });
+  }
+
+  deleteGroup(groupId: string): Promise<void> {
+    return this.requestNoContent("DELETE", `/v1/groups/${encodeSegment(groupId)}`);
   }
 
   async getBot(botId: string): Promise<BotRecord> {

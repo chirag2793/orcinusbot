@@ -882,5 +882,18 @@
   "results.notListed": "Diese Datei steht noch nicht in der Liste. Öffnen Sie Dateien, um sie zu suchen.",
   "bots.settingsNamed": "Einstellungen für {botName}",
   "activity.deleteBot": "Löscht einen Bot",
-  "activity.deleteBotDone": "Hat einen Bot gelöscht"
+  "activity.deleteBotDone": "Hat einen Bot gelöscht",
+  "groups.title": "Gruppen",
+  "groups.new": "Neue Gruppe",
+  "groups.list": "Gruppen",
+  "groups.memberCount": "{count, plural, one {# Bot} other {# Bots}}",
+  "groups.deleteNamed": "Gruppe {name} löschen",
+  "groups.newTitle": "Neue Gruppe",
+  "groups.newHint": "Bots in einer Gruppe arbeiten an einer gemeinsamen Unterhaltung. Der erste, den Sie wählen, leitet sie: Sie sprechen mit ihm, und er gibt Arbeit an die anderen weiter. Jeder Bot behält seine eigenen Berechtigungen.",
+  "groups.fieldName": "Gruppenname",
+  "groups.fieldMembers": "Bots in dieser Gruppe ({count} von {max})",
+  "groups.lead": "Leitung",
+  "groups.needTwo": "Wählen Sie mindestens zwei Bots.",
+  "groups.leadNote": "{botName} leitet diese Gruppe.",
+  "groups.create": "Gruppe erstellen"
 }

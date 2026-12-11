@@ -446,3 +446,7 @@ computer. Tools a connector declares as writes ask too. Your own rules for a bot
   and keep its tokens in the vault. Not started.
 - **Automatic OAuth token refresh** for connectors connected with one-click OAuth.
 - **`@mention` autocomplete** in the chat composer.
+
+## Bot groups
+
+A group is two to twelve bots working together. Make one with the Groups "+" in the sidebar, or `POST /v1/groups` with `{"name": "...", "members": [bot ids]}`; the first bot leads. The group's conversation is a chat with the lead. In it the lead is told who the other members are, and `list_bots`, `delegate_to_bot`, `message_bot` and `@Name` reach only them. Each member keeps its own permissions and approvals, a member's reply reaches the lead as outside content, and the existing limit on bot-to-bot turns per message stops loops. Deleting a group leaves its conversation in place.

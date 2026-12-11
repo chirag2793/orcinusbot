@@ -375,6 +375,43 @@ describe("BotsAndChatView", () => {
     expect(await nav.findByText("Second chat")).toBeInTheDocument();
   });
 
+  it("makes a group from two bots, opens its conversation and lists only members to mention", async () => {
+    const user = userEvent.setup();
+    const bot2 = { ...BOT_1, id: "bot-2", name: "Scribe" };
+    const bot3 = { ...BOT_1, id: "bot-3", name: "Outsider" };
+    const harness = createTestHarness({ bots: [BOT_1, bot2, bot3], sessions: [SESSION_1] });
+    const groupSession = { ...SESSION_1, id: "session-group", title: "Group: Writers" };
+    const group = {
+      id: "group-1",
+      name: "Writers",
+      lead: BOT_1.id,
+      members: [BOT_1.id, bot2.id],
+      session_id: groupSession.id,
+      created_at: "2026-01-10T11:00:00Z",
+    };
+    const create = vi.spyOn(harness.api, "createGroup").mockResolvedValue(group);
+    vi.spyOn(harness.api, "listBotSessions").mockImplementation((id) =>
+      Promise.resolve(id === BOT_1.id ? [SESSION_1, groupSession] : []),
+    );
+    renderChatView(harness, { initialBotId: "bot-1" });
+
+    const nav = within(await screen.findByRole("navigation", { name: "Conversations nav" }));
+    await user.click(await nav.findByRole("button", { name: "New group" }));
+    const dialog = await screen.findByRole("dialog");
+    await user.type(within(dialog).getByLabelText(/group name/i), "Writers");
+    expect(within(dialog).getByRole("button", { name: "Create group" })).toBeDisabled();
+    await user.click(within(dialog).getByRole("checkbox", { name: /Research Bot/ }));
+    await user.click(within(dialog).getByRole("checkbox", { name: /Scribe/ }));
+    await user.click(within(dialog).getByRole("button", { name: "Create group" }));
+    expect(create).toHaveBeenCalledWith({ name: "Writers", members: [BOT_1.id, bot2.id] });
+
+    const groupList = within(await nav.findByRole("list", { name: "Groups" }));
+    expect(groupList.getByRole("button", { name: /^Writers/ })).toBeInTheDocument();
+    await user.type(await screen.findByRole("textbox"), "@");
+    const options = await screen.findAllByRole("option");
+    expect(options.map((o) => o.textContent)).toEqual(["Scribe"]);
+  });
+
   it("opens a bot panel whose Threads tab lists conversations other bots started", async () => {
     const user = userEvent.setup();
     const harness = createTestHarness({

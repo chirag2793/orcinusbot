@@ -1,6 +1,6 @@
 import * as React from "react";
 import { useIntl } from "react-intl";
-import type { BotRecord, ModelsView, SessionRecord } from "../../api/types";
+import type { BotGroup, BotRecord, ModelsView, SessionRecord } from "../../api/types";
 import type { BotLook } from "../../avatars/botLook";
 import { formatExplicitTimestamp } from "../../i18n";
 import { useUgglaApp } from "../../state/sessionStore";
@@ -30,6 +30,12 @@ export interface Workspace {
   /** The model a bot will use: its own, else the provider's default. */
   readonly modelOf: (bot: BotRecord | null) => string;
   readonly sessions: readonly SessionRecord[];
+  /** Bots that work together in one conversation. */
+  readonly groups: readonly BotGroup[];
+  /** The group whose conversation is open, if it is one. */
+  readonly openGroup: BotGroup | null;
+  readonly makeGroup: (name: string, memberIds: readonly string[]) => Promise<boolean>;
+  readonly removeGroup: (group: BotGroup) => Promise<void>;
   readonly selectedBot: BotRecord | null;
   readonly selectedSession: SessionRecord | null;
   readonly loading: boolean;
@@ -86,6 +92,7 @@ export function WorkspaceProvider({
   const [bots, setBots] = React.useState<readonly BotRecord[]>([]);
   const [models, setModels] = React.useState<ModelsView>(NO_MODELS);
   const [sessions, setSessions] = React.useState<readonly SessionRecord[]>([]);
+  const [groups, setGroups] = React.useState<readonly BotGroup[]>([]);
   const [botId, setBotId] = React.useState<string | null>(initialBotId ?? null);
   const [sessionId, setSessionId] = React.useState<string | null>(initialSessionId ?? null);
   const [loading, setLoading] = React.useState(true);
@@ -116,6 +123,7 @@ export function WorkspaceProvider({
     if (!signedIn) {
       setBots([]);
       setSessions([]);
+      setGroups([]);
       return;
     }
     let cancelled = false;
@@ -125,10 +133,12 @@ export function WorkspaceProvider({
         const list: unknown = await api.listBots();
         const nextBots = Array.isArray(list) ? (list as BotRecord[]) : [];
         const perBot = await Promise.all(nextBots.map((b) => api.listBotSessions(b.id)));
+        const foundGroups = await api.listGroups().catch(() => [] as BotGroup[]);
         if (cancelled) {
           return;
         }
         const all = perBot.flatMap((s) => (Array.isArray(s) ? s : []));
+        setGroups(Array.isArray(foundGroups) ? foundGroups : []);
         const first = nextBots.find((b) => b.id === initialBotId) ?? nextBots[0];
         const open =
           all.find((s) => s.id === initialSessionId) ?? all.find((s) => s.bot_id === first?.id);
@@ -185,11 +195,13 @@ export function WorkspaceProvider({
         const list: unknown = await api.listBots();
         const nextBots = Array.isArray(list) ? (list as BotRecord[]) : [];
         const perBot = await Promise.all(nextBots.map((b) => api.listBotSessions(b.id)));
+        const foundGroups = await api.listGroups().catch(() => [] as BotGroup[]);
         if (cancelled) {
           return;
         }
         setBots(nextBots);
         setSessions(perBot.flatMap((s) => (Array.isArray(s) ? s : [])));
+        setGroups(Array.isArray(foundGroups) ? foundGroups : []);
       } catch {
         // Keep what is shown; the next tick tries again.
       }
@@ -206,6 +218,7 @@ export function WorkspaceProvider({
 
   const selectedBot = bots.find((b) => b.id === botId) ?? null;
   const selectedSession = sessions.find((s) => s.id === sessionId) ?? null;
+  const openGroup = groups.find((g) => g.session_id === sessionId) ?? null;
 
   const audit = (id: string, defaultMessage: string, values: Record<string, string>): void => {
     setAudit(intl.formatMessage({ id, defaultMessage }, values));
@@ -216,6 +229,36 @@ export function WorkspaceProvider({
     models,
     modelOf: (bot) => getBotModel(bot, models.default_model ?? ""),
     sessions,
+    groups,
+    openGroup,
+    makeGroup: async (name, memberIds) => {
+      setError(null);
+      try {
+        const created = await api.createGroup({ name, members: memberIds });
+        setGroups((prev) => [created, ...prev]);
+        const chat = (await api.listBotSessions(created.lead)).find(
+          (s) => s.id === created.session_id,
+        );
+        if (chat) {
+          setSessions((prev) => [chat, ...prev.filter((s) => s.id !== chat.id)]);
+        }
+        setBotId(created.lead);
+        setSessionId(created.session_id);
+        return true;
+      } catch (err: unknown) {
+        setError(messageOf(err, "Failed to create group"));
+        return false;
+      }
+    },
+    removeGroup: async (group) => {
+      setError(null);
+      try {
+        await api.deleteGroup(group.id);
+        setGroups((prev) => prev.filter((g) => g.id !== group.id));
+      } catch (err: unknown) {
+        setError(messageOf(err, "Failed to delete group"));
+      }
+    },
     selectedBot,
     selectedSession,
     loading,

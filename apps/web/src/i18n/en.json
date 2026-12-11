@@ -882,5 +882,18 @@
   "results.notListed": "This file is not in the list yet. Open Files to look for it.",
   "bots.settingsNamed": "Settings for {botName}",
   "activity.deleteBot": "Deleting a bot",
-  "activity.deleteBotDone": "Deleted a bot"
+  "activity.deleteBotDone": "Deleted a bot",
+  "groups.title": "Groups",
+  "groups.new": "New group",
+  "groups.list": "Groups",
+  "groups.memberCount": "{count, plural, one {# bot} other {# bots}}",
+  "groups.deleteNamed": "Delete group {name}",
+  "groups.newTitle": "New group",
+  "groups.newHint": "Bots in a group work on one conversation. The first one you pick leads: you talk to it, and it hands work to the others. Each bot keeps its own permissions.",
+  "groups.fieldName": "Group name",
+  "groups.fieldMembers": "Bots in this group ({count} of {max})",
+  "groups.lead": "Lead",
+  "groups.needTwo": "Pick at least two bots.",
+  "groups.leadNote": "{botName} leads this group.",
+  "groups.create": "Create group"
 }

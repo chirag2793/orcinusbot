@@ -44,6 +44,7 @@ const SAMPLE_ICU_VALUES: Readonly<
   organization: "Acme Corp",
   role: "admin",
   count: 2,
+  max: 12,
   n: 2,
   policyName: "Acme policy",
   stepNo: 3,

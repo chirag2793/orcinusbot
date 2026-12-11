@@ -564,6 +564,7 @@ function ChatScreen({
     bots,
     selectBot,
     startFromTemplate,
+    openGroup,
   } = useWorkspace();
   const [showConversation, setShowConversation] = React.useState(false);
   const selectedSessionId = selectedSession?.id ?? null;
@@ -1056,8 +1057,10 @@ function ChatScreen({
   };
 
   const mention = mentionQuery(draft, caret);
+  // In a group's conversation only its members can be named.
+  const mentionable = openGroup ? bots.filter((b) => openGroup.members.includes(b.id)) : bots;
   const mentionBots = mention
-    ? mentionMatches(bots, selectedBot?.id, mention.query)
+    ? mentionMatches(mentionable, selectedBot?.id, mention.query)
     : ([] as readonly BotRecord[]);
   const mentionOpen = mention !== null && mentionBots.length > 0 && !mentionClosed;
   const activeMention = mentionBots[Math.min(mentionIndex, mentionBots.length - 1)];

@@ -361,3 +361,19 @@ export interface ArtifactVersion {
   readonly existed: boolean;
   readonly size: number;
 }
+
+/** Several bots working together; the conversation is a chat with the first, the lead. */
+export interface BotGroup {
+  readonly id: string;
+  readonly name: string;
+  readonly lead: string;
+  readonly members: readonly string[];
+  readonly session_id: string;
+  readonly created_at: string;
+}
+
+export interface BotGroupReq {
+  readonly name: string;
+  /** Bot ids; the first leads. */
+  readonly members: readonly string[];
+}

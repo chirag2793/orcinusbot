@@ -1,8 +1,9 @@
 import * as React from "react";
-import { ChevronDown, ChevronRight, Plus, Settings, SquarePen, Trash2 } from "lucide-react";
+import { ChevronDown, ChevronRight, Plus, Settings, SquarePen, Trash2, Users } from "lucide-react";
 import { FormattedMessage, useIntl } from "react-intl";
 import { useBusyBotIds } from "../../state/busyBots";
 import { BotAvatar } from "./BotAvatar";
+import { NewGroupDialog } from "./NewGroupDialog";
 import { useWorkspace } from "./workspace";
 
 /** Sidebar: one row per bot. The selected bot lists its other conversations underneath. */
@@ -18,7 +19,10 @@ export function ConversationList({ onOpen }: { readonly onOpen?: () => void }): 
     selectSession,
     startNewChat,
     setDialog,
+    groups,
+    removeGroup,
   } = useWorkspace();
+  const [groupOpen, setGroupOpen] = React.useState(false);
   const busyBotIds = useBusyBotIds();
   const [query, setQuery] = React.useState("");
   // Bots whose chat list is folded away; clicking the open bot again folds or unfolds it.
@@ -218,6 +222,85 @@ export function ConversationList({ onOpen }: { readonly onOpen?: () => void }): 
           );
         })}
       </ul>
+
+      <div className="side-section">
+        <span aria-hidden="true">
+          <FormattedMessage id="groups.title" defaultMessage="Groups" />
+        </span>
+        <button
+          type="button"
+          className="icon-button"
+          aria-label={intl.formatMessage({ id: "groups.new", defaultMessage: "New group" })}
+          title={intl.formatMessage({ id: "groups.new", defaultMessage: "New group" })}
+          disabled={bots.length < 2}
+          onClick={() => {
+            setGroupOpen(true);
+          }}
+        >
+          <Plus size={18} aria-hidden="true" />
+        </button>
+      </div>
+      {groups.length > 0 ? (
+        <ul
+          className="side-list side-groups"
+          aria-label={intl.formatMessage({ id: "groups.list", defaultMessage: "Groups" })}
+        >
+          {groups.map((group) => {
+            const chat = sessions.find((s) => s.id === group.session_id);
+            return (
+              <li key={group.id} className="side-bot">
+                <button
+                  type="button"
+                  className="side-chat"
+                  aria-current={selectedSession?.id === group.session_id ? "true" : undefined}
+                  onClick={() => {
+                    if (chat) {
+                      selectSession(chat);
+                    } else {
+                      selectBot(group.lead);
+                    }
+                    onOpen?.();
+                  }}
+                >
+                  <span className="side-group__icon" aria-hidden="true">
+                    <Users size={18} />
+                  </span>
+                  <span className="side-chat__text">
+                    <span className="side-chat__bot">{group.name}</span>
+                    <span className="side-chat__title">
+                      <FormattedMessage
+                        id="groups.memberCount"
+                        defaultMessage="{count, plural, one {# bot} other {# bots}}"
+                        values={{ count: group.members.length }}
+                      />
+                    </span>
+                  </span>
+                </button>
+                <button
+                  type="button"
+                  className="icon-button side-bot__delete"
+                  aria-label={intl.formatMessage(
+                    { id: "groups.deleteNamed", defaultMessage: "Delete group {name}" },
+                    { name: group.name },
+                  )}
+                  onClick={() => {
+                    void removeGroup(group);
+                  }}
+                >
+                  <Trash2 size={16} aria-hidden="true" />
+                </button>
+              </li>
+            );
+          })}
+        </ul>
+      ) : null}
+      <NewGroupDialog
+        open={groupOpen}
+        onOpenChange={setGroupOpen}
+        onCreated={() => {
+          onOpen?.();
+        }}
+      />
     </div>
   );
 }
