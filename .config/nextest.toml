@@ -9,6 +9,12 @@ retries = 0
 fail-fast = false
 slow-timeout = { period = "120s", terminate-after = 2 }
 
+# These two compile the workspace in a fresh build to prove both editions cannot be built
+# together. That takes over three minutes on a CI runner, so they get ten.
+[[profile.ci.overrides]]
+filter = "package(uggla-tests) & test(/^edition_features::/)"
+slow-timeout = { period = "300s", terminate-after = 2 }
+
 [profile.quarantine]
 # Quarantined soak / flaky investigation profile only; never used for merge gates.
 retries = 2

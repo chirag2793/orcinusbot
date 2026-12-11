@@ -29,6 +29,12 @@ use zeroize::Zeroizing;
 /// tests that never copy leave it unset.
 static WORKSPACE: std::sync::Mutex<Option<std::path::PathBuf>> = std::sync::Mutex::new(None);
 
+/// Where the bots' workspaces are in these tests: a private folder, as the server would set.
+fn workspaces_root() -> &'static std::path::Path {
+    static ROOT: std::sync::OnceLock<tempfile::TempDir> = std::sync::OnceLock::new();
+    ROOT.get_or_init(|| tempfile::tempdir().unwrap()).path()
+}
+
 /// A tool set with only the bot's own `read_file` and `write_file`, backed by a folder.
 struct NoTools;
 
@@ -154,7 +160,12 @@ async fn serve(
             ws_hub: Arc::new(WsHub::default()),
             run_cancels: Arc::new(Mutex::new(HashMap::new())),
         },
-        Arc::new(GovernanceHandles::new(true)),
+        {
+            let gov = GovernanceHandles::new(true);
+            gov.local_files
+                .set_workspaces_root(workspaces_root().to_path_buf());
+            Arc::new(gov)
+        },
     );
     let listener = TcpListener::bind("127.0.0.1:0").await.unwrap();
     let addr = listener.local_addr().unwrap();
@@ -456,9 +467,7 @@ async fn files_move_between_a_shared_folder_and_the_bots_workspace_with_approval
         })
         .await
         .unwrap();
-    let workspace = std::env::temp_dir()
-        .join("uggla-workspaces")
-        .join(bot_id.to_string());
+    let workspace = workspaces_root().join(bot_id.to_string());
     *WORKSPACE.lock().unwrap() = Some(workspace.clone());
 
     let project = dir.path().join("project");

@@ -416,14 +416,18 @@ async fn toctou_symlink_swap_race_never_reads_outside_root() {
     let target_swap = target.clone();
     let secret_swap = secret.clone();
 
+    // The safe file is written beside the target and renamed over it, so a read can only ever
+    // see the whole safe file or the symlink, never a half-written file.
+    let staged_swap = dir.path().join("staged.txt");
     let swapper = std::thread::spawn(move || {
         let mut toggle = false;
         while !stop_swap.load(Ordering::Relaxed) {
-            let _ = fs::remove_file(&target_swap);
             if toggle {
+                let _ = fs::remove_file(&target_swap);
                 let _ = symlink(&secret_swap, &target_swap);
             } else {
-                let _ = fs::write(&target_swap, b"SAFE");
+                let _ = fs::write(&staged_swap, b"SAFE");
+                let _ = fs::rename(&staged_swap, &target_swap);
             }
             toggle = !toggle;
         }

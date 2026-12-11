@@ -797,6 +797,7 @@ mod tests {
 
     #[tokio::test]
     async fn hashed_assets_are_kept_and_the_app_page_is_checked_again() {
+        crate::runtime::install_crypto_provider();
         let dir = tempfile::tempdir().unwrap();
         std::fs::write(dir.path().join("index.html"), "<html>app</html>").unwrap();
         std::fs::create_dir_all(dir.path().join("assets")).unwrap();

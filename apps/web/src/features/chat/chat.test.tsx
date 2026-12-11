@@ -539,6 +539,8 @@ describe("BotsAndChatView", () => {
     expect(await screen.findByText(/Part 1 Part 2/)).toBeInTheDocument();
   });
 
+  // Drawing 1200 messages is slow under coverage, so this test gets 20 s; the 100 ms check on
+  // a streamed update is the real gate.
   it("draws the newest messages first for 1200+ messages with <100ms streaming delta frame update", async () => {
     const bulkMessages: MessageView[] = Array.from({ length: 1200 }, (_, idx) => ({
       id: `bulk-${String(idx + 1)}`,
@@ -600,7 +602,7 @@ describe("BotsAndChatView", () => {
       fireEvent.click(more);
     }
     expect(screen.getByText(/Historical message #1$/)).toBeInTheDocument();
-  });
+  }, 20_000);
 
   it("inserts voice transcript into composer via deliverVoiceTranscript without auto-sending", async () => {
     const user = userEvent.setup();

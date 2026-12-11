@@ -366,9 +366,12 @@ pub fn definitions() -> Vec<ToolDefinition> {
 #[cfg(test)]
 mod tests {
     use super::*;
+    #[cfg(unix)]
     use std::process::Command;
 
-    /// Runs a looking tool's script for real, in a scratch folder.
+    /// Runs a looking tool's script for real, in a scratch folder. The tools are shell
+    /// scripts run inside the Linux bot computer, so these tests run on Unix only.
+    #[cfg(unix)]
     fn run(root: &std::path::Path, name: &str, args: Value) -> String {
         let script = script_for(name, &args).unwrap();
         let out = Command::new("/bin/sh")
@@ -384,8 +387,9 @@ mod tests {
         )
     }
 
+    #[cfg(unix)]
     fn scratch() -> std::path::PathBuf {
-        let root = std::env::temp_dir().join(format!("uggla-ws-{}", uuid::Uuid::new_v4()));
+        let root = tempfile::tempdir().unwrap().keep();
         std::fs::create_dir_all(root.join("reports")).unwrap();
         std::fs::write(root.join("reports/Q3 Budget.XLSX"), "x").unwrap();
         std::fs::write(root.join("notes.md"), "Alpha\nbeta line\nit's $HOME `x`\n").unwrap();
@@ -393,6 +397,7 @@ mod tests {
     }
 
     #[test]
+    #[cfg(unix)]
     fn lists_finds_and_searches_a_real_folder() {
         let root = scratch();
         assert!(run(&root, LIST_DIR, json!({})).contains("notes.md"));
@@ -413,6 +418,7 @@ mod tests {
     }
 
     #[test]
+    #[cfg(unix)]
     fn queries_cannot_break_out_of_their_quotes() {
         let root = scratch();
         let hit = run(&root, SEARCH_FILES, json!({"query": "it's $HOME `x`"}));
@@ -423,6 +429,7 @@ mod tests {
     }
 
     #[test]
+    #[cfg(unix)]
     fn a_missing_folder_is_reported() {
         let root = scratch();
         assert!(run(&root, LIST_DIR, json!({"path": "nope"})).contains("not a folder"));
@@ -466,6 +473,7 @@ mod tests {
         assert!(!ok.replace_all && ok.new_text.is_empty());
     }
 
+    #[cfg(unix)]
     fn have(program: &str, args: &[&str]) -> bool {
         Command::new(program)
             .args(args)
@@ -473,6 +481,7 @@ mod tests {
             .is_ok_and(|o| o.status.success())
     }
 
+    #[cfg(unix)]
     /// Serves `body` once per connection on a free local port; returns its address.
     fn serve(body: &'static str, content_type: &'static str) -> String {
         use std::io::{Read, Write};
@@ -494,6 +503,7 @@ mod tests {
     }
 
     #[test]
+    #[cfg(unix)]
     fn an_upload_sends_the_file_body_to_the_address_and_returns_the_reply() {
         use std::io::{Read, Write};
         if !have("curl", &["--version"]) {
@@ -566,6 +576,7 @@ mod tests {
     }
 
     #[test]
+    #[cfg(unix)]
     fn fetching_a_page_returns_its_text_without_scripts_and_a_download_lands_in_the_workspace() {
         if !have("curl", &["--version"]) || !have("python3", &["--version"]) {
             eprintln!("skipped: curl or python3 missing");
@@ -614,6 +625,7 @@ mod tests {
     }
 
     #[test]
+    #[cfg(unix)]
     fn a_spreadsheet_is_read_as_rows_and_a_docx_edit_is_a_reviewable_tracked_change() {
         if !have("python3", &["-c", "import docx, openpyxl, lxml"]) {
             eprintln!("skipped: python-docx, openpyxl or lxml missing");

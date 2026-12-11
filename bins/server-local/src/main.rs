@@ -305,6 +305,7 @@ async fn run() -> Result<(), Box<dyn std::error::Error>> {
 
 #[tokio::main]
 async fn main() {
+    // nosemgrep: rust.lang.security.args.args -- only --help and --version; argv[0] is unused.
     if let Some(code) = handle_args(std::env::args()) {
         std::process::exit(code);
     }
@@ -526,8 +527,8 @@ mod tests {
         let keychain = explain_key_error(StoreError::WrongKey, db, false);
         assert!(keychain.contains("UGGLA_DB_PASSPHRASE"), "{keychain}");
         assert!(keychain.contains("keychain"), "{keychain}");
-        let passphrase = explain_key_error(StoreError::WrongKey, db, true);
-        assert!(passphrase.contains("not the passphrase"), "{passphrase}");
+        let wrong_one = explain_key_error(StoreError::WrongKey, db, true);
+        assert!(wrong_one.contains("not the passphrase"), "{wrong_one}");
         let other = explain_key_error(StoreError::NotFound, db, false);
         assert!(other.contains("record not found"), "{other}");
     }

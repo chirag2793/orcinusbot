@@ -524,7 +524,8 @@ describe("the computer beside the chat (embedded)", () => {
   it("is just a status line while the computer sleeps", async () => {
     showEmbedded("asleep");
     expect(await screen.findByText("Asleep")).toBeInTheDocument();
-    expect(screen.getByText(/wake the computer to watch/i)).toBeInTheDocument();
+    // The panel learns the state from the card, one render after the card shows it.
+    expect(await screen.findByText(/wake the computer to watch/i)).toBeInTheDocument();
     expect(screen.queryByRole("tab", { name: "Screen" })).not.toBeInTheDocument();
     expect(screen.queryByRole("button", { name: "Take control" })).not.toBeInTheDocument();
     // No second, contradicting connection badge beside the computer's own state.
@@ -534,7 +535,7 @@ describe("the computer beside the chat (embedded)", () => {
   it("says view-only once when awake, with tabs below", async () => {
     showEmbedded("awake");
     expect(await screen.findByText("Awake")).toBeInTheDocument();
-    expect(screen.getByText("View only")).toBeInTheDocument();
+    expect(await screen.findByText("View only")).toBeInTheDocument();
     expect(screen.getByRole("button", { name: "Take control" })).toBeInTheDocument();
     expect(screen.getByRole("tab", { name: "Screen" })).toBeInTheDocument();
     expect(screen.queryByText(/view-only; take control/)).not.toBeInTheDocument();

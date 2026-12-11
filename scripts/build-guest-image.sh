@@ -14,6 +14,7 @@ if command -v docker >/dev/null 2>&1; then
   trap 'rm -rf "$CONTEXT"' EXIT
   cp "${CARGO_TARGET_DIR:-target}/x86_64-unknown-linux-musl/release/sandboxd" "$CONTEXT/"
   cp infra/docker/guest/LICENSES.txt "$CONTEXT/"
+  cp infra/docker/guest/requirements.txt "$CONTEXT/"
   docker build -f infra/docker/guest/Dockerfile -t "$IMAGE_TAG" "$CONTEXT"
   docker image inspect --format '{{index .RepoDigests 0}}' "$IMAGE_TAG" 2>/dev/null || true
 else

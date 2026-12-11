@@ -69,10 +69,12 @@ pub struct LocalFiles {
     /// What a write or delete would do, by approval request hash, for the person to read before
     /// they approve. Memory only: it holds the text of their files, which is never stored.
     previews: std::sync::Mutex<std::collections::VecDeque<([u8; 32], String)>>,
-    /// What each overwrite or delete replaced, so it can be put back.
-    undo: crate::undo_journal::UndoJournal,
+    /// What each overwrite or delete replaced, so it can be put back. None when no private
+    /// folder could be made for it: writes still happen, they just cannot be undone.
+    undo: Option<crate::undo_journal::UndoJournal>,
     /// Where the bots' workspaces are on this machine, to read a file a bot wants to export.
-    workspaces: std::sync::Mutex<std::path::PathBuf>,
+    /// None until the server says, so nothing is read from a shared, guessable folder.
+    workspaces: std::sync::Mutex<Option<std::path::PathBuf>>,
 }
 
 /// Previews kept at once, and the largest file whose old content is kept for undoing.
@@ -88,17 +90,30 @@ impl Default for LocalFiles {
 }
 
 impl LocalFiles {
-    /// With undo entries kept in a folder of this process's own, which is gone after a restart.
-    /// The server uses [`Self::with_undo_dir`] so an undo survives one.
+    /// With undo entries kept in a new private folder of this process's own (made with a
+    /// unique name and owner-only access), which does not survive a restart. The server uses
+    /// [`Self::with_undo_dir`] so an undo survives one.
     #[must_use]
     pub fn new() -> Self {
-        Self::with_undo_dir(
-            std::env::temp_dir().join(format!("uggla-local-undo-{}", Uuid::new_v4())),
-        )
+        let dir = tempfile::Builder::new()
+            .prefix("uggla-local-undo-")
+            .tempdir()
+            .map(tempfile::TempDir::keep);
+        match dir {
+            Ok(dir) => Self::with_undo_dir(dir),
+            Err(err) => {
+                tracing::warn!(%err, "no folder for undoing changes to local files");
+                Self::build(None)
+            }
+        }
     }
 
     #[must_use]
     pub fn with_undo_dir(dir: std::path::PathBuf) -> Self {
+        Self::build(Some(crate::undo_journal::UndoJournal::new(dir, 20)))
+    }
+
+    fn build(undo: Option<crate::undo_journal::UndoJournal>) -> Self {
         // Paths are never written to the audit log, only their keyed digests. A key made fresh
         // at start keeps even those from being matched across restarts.
         let mut audit_key = [0u8; 32];
@@ -112,8 +127,8 @@ impl LocalFiles {
             ),
             audit_key,
             previews: std::sync::Mutex::new(std::collections::VecDeque::new()),
-            undo: crate::undo_journal::UndoJournal::new(dir, 20),
-            workspaces: std::sync::Mutex::new(std::env::temp_dir().join("uggla-workspaces")),
+            undo,
+            workspaces: std::sync::Mutex::new(None),
         }
     }
 
@@ -122,7 +137,7 @@ impl LocalFiles {
         *self
             .workspaces
             .lock()
-            .unwrap_or_else(std::sync::PoisonError::into_inner) = root;
+            .unwrap_or_else(std::sync::PoisonError::into_inner) = Some(root);
     }
 
     /// A file in a bot's workspace on this machine, if `rel` stays inside it.
@@ -132,6 +147,7 @@ impl LocalFiles {
             .workspaces
             .lock()
             .unwrap_or_else(std::sync::PoisonError::into_inner)
+            .as_ref()?
             .join(bot_id.to_string());
         let root = std::fs::canonicalize(root).ok()?;
         let file = std::fs::canonicalize(root.join(rel)).ok()?;
@@ -216,16 +232,12 @@ impl LocalFiles {
             .await
             .map_err(|e| e.to_string())?;
         self.engine.sync(lock, enabled).await;
-        let entry = self
-            .undo
-            .take(bot_id, undo_id)
-            .await
-            .ok_or("nothing to undo")?;
+        let undo = self.undo.as_ref().ok_or("nothing to undo")?;
+        let entry = undo.take(bot_id, undo_id).await.ok_or("nothing to undo")?;
         let result = self.apply_restore(scope, bot_id, &entry).await;
         if result.is_err() {
             // A failed attempt must not use up the person's one chance.
-            self.undo
-                .remember(bot_id, &entry.path, entry.previous.clone())
+            undo.remember(bot_id, &entry.path, entry.previous.clone())
                 .await;
         }
         result
@@ -760,10 +772,8 @@ impl LocalFilesTools {
             .await
             .map_err(explain)?;
         let mut text = render(&grant.canonical_root, &rel, result);
-        if let Some(previous) = previous {
-            let undo_id = self
-                .files
-                .undo
+        if let (Some(previous), Some(undo)) = (previous, self.files.undo.as_ref()) {
+            let undo_id = undo
                 .remember(self.bot_id, &format!("{}/{rel}", grant.id), previous)
                 .await;
             text.push_str(&format!("\nundo_id: {undo_id}"));
