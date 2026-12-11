@@ -2,7 +2,6 @@ use std::fmt;
 
 use chacha20poly1305::aead::{Aead, KeyInit, Payload};
 use chacha20poly1305::{XChaCha20Poly1305, XNonce};
-use rand::RngCore;
 use uuid::Uuid;
 use zeroize::{Zeroize, ZeroizeOnDrop, Zeroizing};
 
@@ -123,8 +122,7 @@ pub fn seal_with_dek(
 ) -> Result<Envelope, VaultError> {
     let cipher = XChaCha20Poly1305::new_from_slice(dek.as_bytes())
         .map_err(|e| VaultError::Crypto(format!("cipher init: {e}")))?;
-    let mut nonce = [0u8; NONCE_LEN];
-    rand::thread_rng().fill_bytes(&mut nonce);
+    let nonce: [u8; NONCE_LEN] = rand::random();
     let mut full_aad = Vec::with_capacity(KEY_ID_LEN + aad.len());
     full_aad.extend_from_slice(key_id.as_bytes());
     full_aad.extend_from_slice(aad);

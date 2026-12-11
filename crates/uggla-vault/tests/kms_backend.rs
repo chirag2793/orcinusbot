@@ -11,7 +11,6 @@ use base64::Engine;
 use base64::engine::general_purpose::STANDARD as B64;
 use chacha20poly1305::aead::{Aead, KeyInit};
 use chacha20poly1305::{XChaCha20Poly1305, XNonce};
-use rand::RngCore;
 use serde_json::{Value, json};
 use tokio::net::TcpListener;
 use uggla_vault::{AwsKmsBackend, AwsKmsConfig, SecretsBackend, VaultError, generate_dek};
@@ -63,8 +62,7 @@ async fn handle_kms(
         "TrentService.Encrypt" => {
             let pt_b64 = body["Plaintext"].as_str().unwrap();
             let pt = B64.decode(pt_b64).unwrap();
-            let mut nonce = [0u8; 24];
-            rand::thread_rng().fill_bytes(&mut nonce);
+            let nonce: [u8; 24] = rand::random();
             let mut payload = ctx_str.as_bytes().to_vec();
             payload.push(0);
             payload.extend_from_slice(&pt);

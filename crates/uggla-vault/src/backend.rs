@@ -144,8 +144,7 @@ impl SecretsBackend for LocalKeychainBackend {
     ) -> Result<Vec<u8>, VaultError> {
         let cipher = XChaCha20Poly1305::new_from_slice(&*self.kek)
             .map_err(|e| VaultError::Crypto(format!("local kek init: {e}")))?;
-        let mut nonce = [0u8; 24];
-        rand::thread_rng().fill_bytes(&mut nonce);
+        let nonce: [u8; 24] = rand::random();
         let aad = Self::context_aad(kek_ref, context);
         let ct = cipher
             .encrypt(

@@ -18,7 +18,6 @@ use std::process::Stdio;
 use std::time::{Duration, Instant};
 
 use chrono::Utc;
-use rand::RngCore;
 use thiserror::Error;
 use tokio::io::{AsyncRead, AsyncSeekExt, AsyncWrite, AsyncWriteExt};
 #[cfg(unix)]
@@ -103,8 +102,7 @@ where
     S: AsyncRead + AsyncWrite + Unpin,
 {
     let started = Instant::now();
-    let mut nonce = [0u8; 16];
-    rand::thread_rng().fill_bytes(&mut nonce);
+    let nonce: [u8; 16] = rand::random();
     let mac = compute_hello_mac(&cfg.start_token, cfg.sandbox_id, &nonce);
 
     write_frame(
