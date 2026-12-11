@@ -19,6 +19,33 @@ pub(crate) fn summary_model<'a>(
         .unwrap_or(task_model)
 }
 
+/// The model for one step of a run. A step that follows a tool result uses the bot's
+/// `tool_followup_model` if it has one; every other step uses the bot's own model.
+#[must_use]
+pub(crate) fn step_model<'a>(
+    task_model: &'a str,
+    followup: Option<&'a str>,
+    after_tool_result: bool,
+) -> &'a str {
+    if after_tool_result {
+        followup
+            .filter(|m| !m.trim().is_empty())
+            .unwrap_or(task_model)
+    } else {
+        task_model
+    }
+}
+
+/// A bot's cheaper model for steps after a tool result, from its `tool_followup_model` setting.
+#[must_use]
+pub(crate) fn bot_followup_model(config: &serde_json::Value) -> Option<String> {
+    config
+        .get("tool_followup_model")
+        .and_then(serde_json::Value::as_str)
+        .map(|m| m.trim().to_string())
+        .filter(|m| !m.is_empty())
+}
+
 /// A bot's own cheaper model, from its `fast_model` setting.
 #[must_use]
 pub(crate) fn bot_fast_model(config: &serde_json::Value) -> Option<String> {
@@ -49,6 +76,22 @@ mod tests {
         assert_eq!(summary_model("big", None, None), "big");
         assert_eq!(summary_model("big", Some("  "), Some("srv")), "srv");
         assert_eq!(summary_model("big", Some(""), Some(" ")), "big");
+    }
+
+    #[test]
+    fn only_a_step_after_a_tool_result_uses_the_followup_model() {
+        assert_eq!(step_model("big", Some("small"), true), "small");
+        assert_eq!(step_model("big", Some("small"), false), "big");
+        assert_eq!(step_model("big", None, true), "big");
+        assert_eq!(step_model("big", Some("  "), true), "big");
+        assert_eq!(
+            bot_followup_model(&serde_json::json!({"tool_followup_model": " m "})),
+            Some("m".into())
+        );
+        assert_eq!(
+            bot_followup_model(&serde_json::json!({"fast_model": "m"})),
+            None
+        );
     }
 
     #[test]

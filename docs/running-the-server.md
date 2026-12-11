@@ -387,8 +387,12 @@ the bot is told so.
 ## Models
 
 A cheaper model on the same provider can write conversation summaries: a bot's own `fast_model`
-setting wins, then `UGGLA_FAST_MODEL`. Tasks always use the bot's own model. With neither set,
-summaries use the bot's model.
+setting wins, then `UGGLA_FAST_MODEL`. With neither set, summaries use the bot's model.
+
+A bot can also have a `tool_followup_model` in its settings (`PATCH /v1/bots/{id}` with it in
+`config`). Steps that only read what a tool returned then use that cheaper model, while the step
+that plans and the first step of every run keep the bot's own model. Usage is recorded against the
+model that ran each step. The model must be on the same provider as the bot's own.
 
 ## When a model keeps failing
 

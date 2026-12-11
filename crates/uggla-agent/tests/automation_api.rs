@@ -1176,6 +1176,51 @@ async fn a_question_to_the_person_ends_the_turn_and_an_upload_always_asks_first(
 }
 
 #[tokio::test]
+async fn a_bots_cheaper_model_reads_tool_output_while_its_own_model_plans() {
+    let app = App::start().await;
+    let scope = app.scope().await;
+    let bot = Uuid::new_v4();
+    scope
+        .bots()
+        .upsert(BotRecord {
+            id: bot,
+            org_id: scope.org_id(),
+            name: "router".into(),
+            owner_subject: app.subject,
+            config: json!({"model": "fake-eu", "tool_followup_model": "small-eu"}),
+            state: BotState::Active,
+            created_at: Utc::now(),
+            updated_at: Utc::now(),
+        })
+        .await
+        .unwrap();
+    drop(scope);
+
+    app.model
+        .push_response(tool_reply(
+            "connector_task_result",
+            &format!(r#"{{"task_id":"{}"}}"#, Uuid::new_v4()),
+        ))
+        .await;
+    app.model.push_response(text_reply("noted")).await;
+    let run = app.chat(bot, "Check on the report.").await;
+    app.wait_run(run, RunState::Completed).await;
+
+    let models: Vec<String> = app
+        .model
+        .recorded_calls()
+        .await
+        .into_iter()
+        .map(|c| c.model)
+        .collect();
+    assert_eq!(
+        models,
+        ["fake-eu", "small-eu"],
+        "the first step plans on the bot's model; the step after the tool result uses the cheaper one"
+    );
+}
+
+#[tokio::test]
 async fn bad_requests_are_refused() {
     let app = App::start().await;
     let bot = app.bot().await;

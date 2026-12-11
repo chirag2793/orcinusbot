@@ -92,6 +92,9 @@ pub struct GovernanceContext {
     /// Other models on the same provider to try, in order, when the run's model keeps failing
     /// before it answers. Empty unless the person approved a fallback chain.
     pub fallback_models: Vec<String>,
+    /// A cheaper model (same provider) for the steps that read what a tool returned, set on the
+    /// bot. The step that plans, and the one that starts an answer, keep the bot's own model.
+    pub tool_followup_model: Option<String>,
 }
 
 impl GovernanceContext {
@@ -112,6 +115,7 @@ impl GovernanceContext {
             local_browser: None,
             local_files: None,
             fallback_models: Vec::new(),
+            tool_followup_model: None,
         }
     }
 
@@ -1391,9 +1395,16 @@ pub async fn execute_or_resume_run_governed(
         let step_no = next_step_no;
         next_step_no += 1;
         let idem_key = format!("{run_id}:{step_no}");
+        // A step that only digests tool output can use the bot's cheaper model, if it has one.
+        let step_model = crate::model_routing::step_model(
+            &cfg.model,
+            gov.tool_followup_model.as_deref(),
+            replay_msgs.last().is_some_and(|m| m.role == Role::Tool),
+        )
+        .to_string();
         let intent = StepIntent {
             kind: StepKind::LlmCall,
-            model: cfg.model.clone(),
+            model: step_model.clone(),
             tool_call: None,
         };
         let intent_enc = scope.seal_interim(&serde_json::to_vec(&intent).unwrap())?;
@@ -1417,7 +1428,7 @@ pub async fn execute_or_resume_run_governed(
             scope,
             run.session_id,
             Some(steer_after),
-            cfg.model.clone(),
+            step_model.clone(),
             cfg.system_prompt.clone(),
             tool_defs.clone(),
             &replay_msgs,
@@ -1717,8 +1728,13 @@ pub async fn execute_or_resume_run_governed(
         }
 
         // Persist labelled usage figures cleanly (`computed` + `estimated`)
-        let summary =
-            usage_from_response(provider.kind(), &cfg.model, None, usage_tokens, price_table);
+        let summary = usage_from_response(
+            provider.kind(),
+            &step_model,
+            None,
+            usage_tokens,
+            price_table,
+        );
         let actual_cost = summary.cost_micro_eur.unwrap_or(0);
         for rid in &held_reservations {
             let _ = BudgetService::settle(scope, *rid, actual_cost).await;
@@ -1733,7 +1749,7 @@ pub async fn execute_or_resume_run_governed(
                     .unwrap_or_default()
                     .trim_matches('"')
                     .to_string(),
-                model: cfg.model.clone(),
+                model: step_model.clone(),
                 input_tokens: Some(usage_tokens.input_tokens as i64),
                 output_tokens: Some(usage_tokens.output_tokens as i64),
                 figure_kind: if summary.cost_micro_eur.is_some() {

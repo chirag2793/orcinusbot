@@ -1871,6 +1871,13 @@ pub(crate) async fn spawn_run_execution(
                 }
                 gov_ctx.local_browser = local_browser;
                 gov_ctx.local_files = Some(Arc::clone(&gov.local_files));
+                // The bot's cheaper model for steps that only read tool output, if it has one.
+                if let Ok(Some(session)) = bg_scope.sessions().get(session_id).await
+                    && let Ok(Some(bot)) = bg_scope.bots().get(session.bot_id).await
+                {
+                    gov_ctx.tool_followup_model =
+                        crate::model_routing::bot_followup_model(&bot.config);
+                }
                 // Approved fallback models on this provider, for a model that keeps failing.
                 if let Some(chain) = gov.fallback_chains.lock().await.get(&principal.org_id) {
                     gov_ctx.fallback_models = chain.models_after(
