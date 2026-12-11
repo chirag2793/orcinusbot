@@ -390,6 +390,15 @@ A cheaper model on the same provider can write conversation summaries: a bot's o
 setting wins, then `UGGLA_FAST_MODEL`. Tasks always use the bot's own model. With neither set,
 summaries use the bot's model.
 
+## When a model keeps failing
+
+If you approve a fallback chain in **Usage & Limits**, a run whose model keeps failing with a
+temporary error (after its normal retries) tries the other approved models on the same provider,
+one each, before any output has started, and the run says which model took over. Switch on **Try
+the cheapest model first** to go from cheapest to dearest instead of down the list. A model with no
+known price goes last. Usage is still counted against the run's own model, so the figure can be a
+little high when a cheaper fallback answered.
+
 ## Long jobs and long conversations
 
 - **Pause and resume.** Each running task in the task panel has **Pause**. A job stops at its next

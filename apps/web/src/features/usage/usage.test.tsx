@@ -328,7 +328,30 @@ describe("UsageView", () => {
           { provider: "openai", model: "gpt-4o" },
           { provider: "gemini", model: "gemini-2.5-pro" },
         ],
+        cheapest_first: false,
       });
+    });
+  });
+
+  it("saves the choice to try the cheapest approved model first", async () => {
+    const api = new UgglaApiClient({ csrfToken: "csrf-test" });
+    vi.spyOn(api, "getUsageLimits").mockResolvedValue(makeSampleUsageLimits());
+    vi.spyOn(api, "listUsage").mockResolvedValue([]);
+    const save = vi
+      .spyOn(api, "setUsageFallback")
+      .mockImplementation((chain: StoredFallbackChain) => Promise.resolve(chain));
+    const user = userEvent.setup();
+    renderUsageView(api);
+    await screen.findByText("claude-sonnet-4");
+
+    const cheapest = screen.getByRole("switch", { name: /Try the cheapest model first/i });
+    expect(cheapest).not.toBeChecked();
+    await user.click(cheapest);
+    await user.click(screen.getByRole("button", { name: /Save fallback chain/i }));
+    const dialog = await screen.findByRole("dialog");
+    await user.click(within(dialog).getByRole("button", { name: /Confirm/i }));
+    await waitFor(() => {
+      expect(save).toHaveBeenCalledWith(expect.objectContaining({ cheapest_first: true }));
     });
   });
 });

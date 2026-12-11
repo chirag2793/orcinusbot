@@ -1871,6 +1871,19 @@ pub(crate) async fn spawn_run_execution(
                 }
                 gov_ctx.local_browser = local_browser;
                 gov_ctx.local_files = Some(Arc::clone(&gov.local_files));
+                // Approved fallback models on this provider, for a model that keeps failing.
+                if let Some(chain) = gov.fallback_chains.lock().await.get(&principal.org_id) {
+                    gov_ctx.fallback_models = chain.models_after(
+                        state.provider.kind(),
+                        &cfg.model,
+                        &state.price_table,
+                        &uggla_llm::TokenUsage {
+                            input_tokens: 2_000,
+                            output_tokens: 500,
+                            cached_tokens: None,
+                        },
+                    );
+                }
                 if unattended {
                     gov_ctx.approval_ttl_secs = run_context::ROUTINE_APPROVAL_TTL_SECS;
                 }

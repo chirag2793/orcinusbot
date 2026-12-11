@@ -1508,6 +1508,42 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/v1/updates": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** Whether a newer release exists (informs only; off unless UGGLA_UPDATE_CHECK is on) */
+        get: operations["getUpdates"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/v1/approvals/{id}/preview": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                id: components["parameters"]["ResourceId"];
+            };
+            cookie?: never;
+        };
+        /** What approving would do to one of the person's own files, as a diff (memory only; null when none) */
+        get: operations["getApprovalPreview"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
 }
 export type webhooks = Record<string, never>;
 export interface components {
@@ -1770,6 +1806,8 @@ export interface components {
         StoredFallbackChain: {
             user_approved: boolean;
             chain: components["schemas"]["StoredFallbackEntry"][];
+            /** @description Try the cheapest approved model first instead of going down the list in order. Only models on the same provider as the running model are tried. */
+            cheapest_first?: boolean;
         };
         UsageSummaryTotals: {
             total_records: number;
@@ -2258,6 +2296,18 @@ export interface components {
             /** @enum {string} */
             kind: "file" | "page";
             label: string;
+        };
+        UpdateStatus: {
+            enabled: boolean;
+            current: string;
+            available: boolean;
+            latest?: string | null;
+            notes?: string | null;
+            url?: string | null;
+            check_failed: boolean;
+        };
+        ApprovalPreview: {
+            preview: string | null;
         };
     };
     responses: {
@@ -4581,6 +4631,49 @@ export interface operations {
                 content?: never;
             };
             default: components["responses"]["ApiError"];
+        };
+    };
+    getUpdates: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Update status */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["UpdateStatus"];
+                };
+            };
+        };
+    };
+    getApprovalPreview: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                id: components["parameters"]["ResourceId"];
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description The preview */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ApprovalPreview"];
+                };
+            };
+            404: components["responses"]["ApiError"];
         };
     };
 }

@@ -89,6 +89,9 @@ pub struct GovernanceContext {
     /// The person's shared folders, so an approval to change or delete one of their files can
     /// show what the change would do.
     pub local_files: Option<Arc<crate::local_files::LocalFiles>>,
+    /// Other models on the same provider to try, in order, when the run's model keeps failing
+    /// before it answers. Empty unless the person approved a fallback chain.
+    pub fallback_models: Vec<String>,
 }
 
 impl GovernanceContext {
@@ -108,6 +111,7 @@ impl GovernanceContext {
             connector_dispatch: None,
             local_browser: None,
             local_files: None,
+            fallback_models: Vec::new(),
         }
     }
 
@@ -382,21 +386,40 @@ async fn open_model_stream(
     cancel: &CancellationToken,
     events: &Option<mpsc::UnboundedSender<AgentEvent>>,
     run_id: Uuid,
+    fallbacks: &[String],
 ) -> Result<DeltaStream, LlmError> {
     let mut attempt = 1;
     loop {
-        let err = match stream_with_guard(provider, ctx, req.clone(), cancel.clone()).await {
-            Ok(mut stream) => match stream.next().await {
-                Some(Ok(first)) => {
-                    let head = futures_util::stream::once(async move { Ok(first) });
-                    return Ok(Box::pin(head.chain(stream)));
-                }
-                Some(Err(err)) => err,
-                None => return Ok(Box::pin(futures_util::stream::empty())),
-            },
+        let err = match first_chunk(provider, ctx, req.clone(), cancel).await {
+            Ok(stream) => return Ok(stream),
             Err(err) => err,
         };
         let Some(wait) = retry_wait(attempt, &err) else {
+            // The model is still failing after every try. Before any output there is nothing to
+            // repeat or undo, so the approved fallback models get one try each, in order.
+            if err.is_retryable() {
+                for model in fallbacks {
+                    tracing::warn!(%run_id, %model, "model keeps failing; trying an approved fallback");
+                    emit(
+                        events,
+                        AgentEvent::RunState {
+                            run_id,
+                            state: RunState::Running,
+                            reason: Some(format!(
+                                "model_fallback: {} keeps failing, trying {model}",
+                                req.model
+                            )),
+                        },
+                    );
+                    let mut other = req.clone();
+                    other.model.clone_from(model);
+                    match first_chunk(provider, ctx, other, cancel).await {
+                        Ok(stream) => return Ok(stream),
+                        Err(LlmError::Cancelled) => return Err(LlmError::Cancelled),
+                        Err(_) => {}
+                    }
+                }
+            }
             return Err(err);
         };
         tracing::warn!(%run_id, attempt, %err, "temporary model error; trying again");
@@ -418,6 +441,25 @@ async fn open_model_stream(
             () = cancel.cancelled() => return Err(LlmError::Cancelled),
         }
         attempt += 1;
+    }
+}
+
+/// Opens the stream and waits for its first piece, so an error before any output can be told
+/// apart from one in the middle of an answer.
+async fn first_chunk(
+    provider: &dyn LlmProvider,
+    ctx: &ProviderCallContext,
+    req: CompletionRequest,
+    cancel: &CancellationToken,
+) -> Result<DeltaStream, LlmError> {
+    let mut stream = stream_with_guard(provider, ctx, req, cancel.clone()).await?;
+    match stream.next().await {
+        Some(Ok(first)) => {
+            let head = futures_util::stream::once(async move { Ok(first) });
+            Ok(Box::pin(head.chain(stream)))
+        }
+        Some(Err(err)) => Err(err),
+        None => Ok(Box::pin(futures_util::stream::empty())),
     }
 }
 
@@ -465,6 +507,131 @@ mod retry_tests {
         ] {
             assert_eq!(retry_wait(1, &err), None, "{err}");
         }
+    }
+
+    fn fake() -> uggla_llm::FakeProvider {
+        uggla_llm::FakeProvider::new(Some(uggla_core::ProviderZdrMetadata {
+            region: uggla_core::Region::parse("eu-central-1"),
+            zdr_status: uggla_core::ZdrStatus::PlatformManagedZdr,
+        }))
+    }
+
+    fn ctx() -> ProviderCallContext {
+        ProviderCallContext {
+            org_residency: uggla_core::OrgResidency::Eu,
+            waiver: None,
+            now: Utc::now(),
+        }
+    }
+
+    fn request(model: &str) -> CompletionRequest {
+        CompletionRequest {
+            model: model.into(),
+            system: None,
+            messages: Vec::new(),
+            tools: Vec::new(),
+            max_tokens: None,
+            temperature: None,
+            enable_vision: false,
+        }
+    }
+
+    fn overloaded() -> uggla_llm::FakeResponse {
+        uggla_llm::FakeResponse::FailBeforeStream(LlmError::RateLimited {
+            retry_after_secs: Some(1),
+        })
+    }
+
+    fn answer(text: &str) -> uggla_llm::FakeResponse {
+        uggla_llm::FakeResponse::Stream {
+            deltas: vec![
+                uggla_llm::Delta::Text(text.into()),
+                uggla_llm::Delta::Done(uggla_llm::FinishReason::Stop),
+            ],
+            per_delta_delay: std::time::Duration::ZERO,
+        }
+    }
+
+    async fn collected(stream: DeltaStream) -> String {
+        let mut stream = stream;
+        let mut out = String::new();
+        while let Some(Ok(delta)) = stream.next().await {
+            if let uggla_llm::Delta::Text(t) = delta {
+                out.push_str(&t);
+            }
+        }
+        out
+    }
+
+    #[tokio::test]
+    async fn a_model_that_keeps_failing_hands_over_to_the_approved_fallback_and_says_so() {
+        let provider = fake();
+        for _ in 0..MODEL_ATTEMPTS {
+            provider.push_response(overloaded()).await;
+        }
+        provider.push_response(answer("from the fallback")).await;
+        let (tx, mut rx) = mpsc::unbounded_channel();
+        let events = Some(tx);
+        let stream = open_model_stream(
+            &provider,
+            &ctx(),
+            request("big"),
+            &CancellationToken::new(),
+            &events,
+            Uuid::new_v4(),
+            &["small".to_string()],
+        )
+        .await
+        .unwrap();
+        assert_eq!(collected(stream).await, "from the fallback");
+        let models: Vec<String> = provider
+            .recorded_calls()
+            .await
+            .into_iter()
+            .map(|c| c.model)
+            .collect();
+        assert_eq!(models, ["big", "big", "big", "big", "small"]);
+        let mut said = false;
+        while let Ok(event) = rx.try_recv() {
+            if let AgentEvent::RunState {
+                reason: Some(r), ..
+            } = event
+            {
+                said |= r.starts_with("model_fallback:") && r.contains("small");
+            }
+        }
+        assert!(said, "the person is told which model took over");
+    }
+
+    #[tokio::test]
+    async fn with_no_approved_fallback_the_error_stands_and_a_permanent_error_never_falls_back() {
+        let provider = fake();
+        provider
+            .push_response(uggla_llm::FakeResponse::FailBeforeStream(
+                LlmError::HttpStatus {
+                    status: 401,
+                    body: String::new(),
+                },
+            ))
+            .await;
+        let err = open_model_stream(
+            &provider,
+            &ctx(),
+            request("big"),
+            &CancellationToken::new(),
+            &None,
+            Uuid::new_v4(),
+            &["small".to_string()],
+        )
+        .await
+        .err()
+        .unwrap();
+        assert!(matches!(err, LlmError::HttpStatus { status: 401, .. }));
+        assert_eq!(
+            provider.recorded_calls().await.len(),
+            1,
+            "no second model tried"
+        );
     }
 }
 
@@ -1451,28 +1618,35 @@ pub async fn execute_or_resume_run_governed(
             }
         }
 
-        let mut delta_stream =
-            match open_model_stream(provider, &cfg.provider_ctx, req, &cancel, &events, run_id)
-                .await
-            {
-                Ok(s) => s,
-                Err(LlmError::Cancelled) => {
-                    for rid in &held_reservations {
-                        let _ = BudgetService::release(scope, *rid).await;
-                    }
-                    scope
-                        .runs()
-                        .update_state(run_id, RunState::Cancelled, run_tainted, Some(Utc::now()))
-                        .await?;
-                    return Ok(RunState::Cancelled);
+        let mut delta_stream = match open_model_stream(
+            provider,
+            &cfg.provider_ctx,
+            req,
+            &cancel,
+            &events,
+            run_id,
+            &gov.fallback_models,
+        )
+        .await
+        {
+            Ok(s) => s,
+            Err(LlmError::Cancelled) => {
+                for rid in &held_reservations {
+                    let _ = BudgetService::release(scope, *rid).await;
                 }
-                Err(e) => {
-                    for rid in &held_reservations {
-                        let _ = BudgetService::release(scope, *rid).await;
-                    }
-                    return Err(AgentError::Llm(e));
+                scope
+                    .runs()
+                    .update_state(run_id, RunState::Cancelled, run_tainted, Some(Utc::now()))
+                    .await?;
+                return Ok(RunState::Cancelled);
+            }
+            Err(e) => {
+                for rid in &held_reservations {
+                    let _ = BudgetService::release(scope, *rid).await;
                 }
-            };
+                return Err(AgentError::Llm(e));
+            }
+        };
 
         let mut assistant_text = String::new();
         let mut tool_builders: BTreeMap<usize, (String, String, String)> = BTreeMap::new();

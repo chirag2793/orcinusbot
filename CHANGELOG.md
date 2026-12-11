@@ -16,6 +16,8 @@ what does not yet, and how to report a problem.
 - Bots can edit part of a file (`edit_file`, undoable), list folders, find files by name and search
   inside files.
 - The bot computer image includes Word, Excel, PowerPoint and PDF tooling and LibreOffice.
+- A model that keeps failing hands over to the approved fallback models on the same provider,
+  optionally cheapest first (Usage & Limits).
 - Bots can ask you a question with choices (`ask_user`; the choices show as buttons), and send a
   workspace file to a web address (`upload_file`, approved each time and showing which file goes
   where). Undo now also appears for edits and for changes to your own folders.

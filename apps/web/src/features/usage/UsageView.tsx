@@ -178,6 +178,7 @@ export function UsageView(): React.ReactElement {
 
   const [chain, setChain] = React.useState<StoredFallbackEntry[]>([]);
   const [userApproved, setUserApproved] = React.useState<boolean>(false);
+  const [cheapestFirst, setCheapestFirst] = React.useState<boolean>(false);
   const [chainDirty, setChainDirty] = React.useState<boolean>(false);
   const [newProvider, setNewProvider] = React.useState<ProviderKind>("anthropic");
   const [newModel, setNewModel] = React.useState<string>("");
@@ -188,6 +189,7 @@ export function UsageView(): React.ReactElement {
     if (limitsQuery.data && !chainDirty) {
       setChain(limitsQuery.data.fallback_chain.chain);
       setUserApproved(limitsQuery.data.fallback_chain.user_approved);
+      setCheapestFirst(limitsQuery.data.fallback_chain.cheapest_first ?? false);
     }
   }, [limitsQuery.data, chainDirty]);
 
@@ -215,6 +217,7 @@ export function UsageView(): React.ReactElement {
     onSuccess: async (saved) => {
       setChain(saved.chain);
       setUserApproved(saved.user_approved);
+      setCheapestFirst(saved.cheapest_first ?? false);
       setChainDirty(false);
       setConfirmFallbackOpen(false);
       setFallbackError(null);
@@ -334,6 +337,7 @@ export function UsageView(): React.ReactElement {
     saveFallbackMutation.mutate({
       user_approved: userApproved,
       chain,
+      cheapest_first: cheapestFirst,
     });
   };
 
@@ -744,6 +748,23 @@ export function UsageView(): React.ReactElement {
             onCheckedChange={(checked) => {
               setChainDirty(true);
               setUserApproved(checked);
+            }}
+          />
+
+          <Switch
+            label={intl.formatMessage({
+              id: "usage.cheapestFirstLabel",
+              defaultMessage: "Try the cheapest model first",
+            })}
+            description={intl.formatMessage({
+              id: "usage.cheapestFirstDescription",
+              defaultMessage:
+                "When a model keeps failing, try the approved models from cheapest to dearest instead of in the order listed. Only models on the same provider are tried, and only before an answer has started.",
+            })}
+            checked={cheapestFirst}
+            onCheckedChange={(checked) => {
+              setChainDirty(true);
+              setCheapestFirst(checked);
             }}
           />
 

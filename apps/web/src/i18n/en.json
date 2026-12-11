@@ -468,5 +468,7 @@
   "activity.askUser": "Asking you a question",
   "activity.askUserDone": "Asked you a question",
   "activity.upload": "Sending a file out",
-  "activity.uploadDone": "Sent a file out"
+  "activity.uploadDone": "Sent a file out",
+  "usage.cheapestFirstLabel": "Try the cheapest model first",
+  "usage.cheapestFirstDescription": "When a model keeps failing, try the approved models from cheapest to dearest instead of in the order listed. Only models on the same provider are tried, and only before an answer has started."
 }
