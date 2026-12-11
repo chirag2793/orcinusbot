@@ -102,7 +102,6 @@ export function ConversationList({ onOpen }: { readonly onOpen?: () => void }): 
         {rows.map(({ bot, own, found }) => {
           const selected = bot.id === selectedBot?.id;
           const nested = needle ? found : selected && own.length > 1 ? own : [];
-          const showNew = selected && !needle;
           const latest = own[0];
           return (
             <li key={bot.id}>
@@ -174,28 +173,8 @@ export function ConversationList({ onOpen }: { readonly onOpen?: () => void }): 
                   <Trash2 size={16} aria-hidden="true" />
                 </button>
               </div>
-              {nested.length > 0 || showNew ? (
+              {nested.length > 0 ? (
                 <ul className="side-sessions">
-                  {showNew ? (
-                    <li>
-                      <button
-                        type="button"
-                        className="side-chat side-chat--new"
-                        onClick={() => {
-                          startNewChat();
-                          onOpen?.();
-                        }}
-                      >
-                        <Plus size={14} aria-hidden="true" />
-                        <span className="side-chat__title">
-                          <FormattedMessage
-                            id="chat.newConversation"
-                            defaultMessage="New conversation"
-                          />
-                        </span>
-                      </button>
-                    </li>
-                  ) : null}
                   {nested.map((session) => (
                     <li key={session.id}>
                       <button

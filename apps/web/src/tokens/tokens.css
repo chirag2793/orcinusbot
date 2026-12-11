@@ -940,13 +940,6 @@ body {
   inset-inline-end: calc(var(--space-1) + 2.25rem);
 }
 
-.side-chat--new {
-  display: flex;
-  align-items: center;
-  gap: var(--space-2);
-  color: var(--text-muted);
-}
-
 .side-bot__delete {
   position: absolute;
   inset-inline-end: var(--space-1);
