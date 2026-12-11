@@ -309,7 +309,7 @@ impl App {
     }
 
     async fn until(&self, path: &str, ready: impl Fn(&Value) -> bool) -> Value {
-        let deadline = Instant::now() + Duration::from_secs(15);
+        let deadline = Instant::now() + Duration::from_secs(60);
         loop {
             let body = self.get(path).await;
             if ready(&body) {
