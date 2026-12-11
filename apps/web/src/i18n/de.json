@@ -879,5 +879,7 @@
   "template.inbox.name": "Posteingangs-Helfer",
   "template.inbox.about": "Entwirft Antworten und zeigt sie Ihnen vor dem Senden.",
   "template.inbox.prompt": "Sie entwerfen Antworten auf Nachrichten in der eigenen Stimme der Person: kurz, höflich und auf den Punkt. Senden Sie selbst nie etwas. Zeigen Sie jeden Entwurf und warten Sie auf die Freigabe der Person.",
-  "results.notListed": "Diese Datei steht noch nicht in der Liste. Öffnen Sie Dateien, um sie zu suchen."
+  "results.notListed": "Diese Datei steht noch nicht in der Liste. Öffnen Sie Dateien, um sie zu suchen.",
+  "bots.settingsNamed": "Einstellungen für {botName}",
+  "chat.newConversation": "Neue Unterhaltung"
 }

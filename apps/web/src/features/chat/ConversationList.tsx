@@ -1,5 +1,5 @@
 import * as React from "react";
-import { Plus, SquarePen, Trash2 } from "lucide-react";
+import { Plus, Settings, SquarePen, Trash2 } from "lucide-react";
 import { FormattedMessage, useIntl } from "react-intl";
 import { useBusyBotIds } from "../../state/busyBots";
 import { BotAvatar } from "./BotAvatar";
@@ -102,6 +102,7 @@ export function ConversationList({ onOpen }: { readonly onOpen?: () => void }): 
         {rows.map(({ bot, own, found }) => {
           const selected = bot.id === selectedBot?.id;
           const nested = needle ? found : selected && own.length > 1 ? own : [];
+          const showNew = selected && !needle;
           const latest = own[0];
           return (
             <li key={bot.id}>
@@ -146,6 +147,20 @@ export function ConversationList({ onOpen }: { readonly onOpen?: () => void }): 
                 </button>
                 <button
                   type="button"
+                  className="icon-button side-bot__delete side-bot__settings"
+                  aria-label={intl.formatMessage(
+                    { id: "bots.settingsNamed", defaultMessage: "Settings for {botName}" },
+                    { botName: bot.name },
+                  )}
+                  onClick={() => {
+                    selectBot(bot.id);
+                    setDialog("configure");
+                  }}
+                >
+                  <Settings size={16} aria-hidden="true" />
+                </button>
+                <button
+                  type="button"
                   className="icon-button side-bot__delete"
                   aria-label={intl.formatMessage(
                     { id: "bots.deleteNamed", defaultMessage: "Delete {botName}" },
@@ -159,8 +174,28 @@ export function ConversationList({ onOpen }: { readonly onOpen?: () => void }): 
                   <Trash2 size={16} aria-hidden="true" />
                 </button>
               </div>
-              {nested.length > 0 ? (
+              {nested.length > 0 || showNew ? (
                 <ul className="side-sessions">
+                  {showNew ? (
+                    <li>
+                      <button
+                        type="button"
+                        className="side-chat side-chat--new"
+                        onClick={() => {
+                          startNewChat();
+                          onOpen?.();
+                        }}
+                      >
+                        <Plus size={14} aria-hidden="true" />
+                        <span className="side-chat__title">
+                          <FormattedMessage
+                            id="chat.newConversation"
+                            defaultMessage="New conversation"
+                          />
+                        </span>
+                      </button>
+                    </li>
+                  ) : null}
                   {nested.map((session) => (
                     <li key={session.id}>
                       <button
