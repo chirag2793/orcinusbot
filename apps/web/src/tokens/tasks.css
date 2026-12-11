@@ -113,12 +113,24 @@
   border: 0;
   background: none;
   color: var(--text-primary);
+  border-radius: var(--radius-md);
   text-align: left;
   cursor: pointer;
 }
 
+.pages__item:hover {
+  background-color: var(--bg-subtle);
+}
+
 .pages__item[aria-current="true"] {
+  background-color: var(--nav-active-bg);
+  color: var(--nav-active-text);
   font-weight: 600;
+}
+
+.pages__item:focus-visible {
+  outline: none;
+  box-shadow: var(--focus-ring);
 }
 
 .pages__head {

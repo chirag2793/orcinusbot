@@ -44,6 +44,19 @@ describe("memory", () => {
     expect(await screen.findByText(/Nothing remembered yet/)).toBeTruthy();
   });
 
+  it("keeps the page when the bot already shown is chosen again", async () => {
+    const api = createApiClient();
+    vi.spyOn(api, "listMemories").mockResolvedValue([]);
+    mount(api);
+    expect(await screen.findByText(/Nothing remembered yet/)).toBeTruthy();
+
+    const bots = screen.getByRole("list", { name: "Bots" });
+    fireEvent.click(within(bots).getByRole("button", { name: "Researcher" }));
+
+    expect(screen.getByText(/Nothing remembered yet/)).toBeTruthy();
+    expect(screen.getByLabelText(/Teach Researcher/)).toBeTruthy();
+  });
+
   it("keeps untrusted memories apart until they are approved", async () => {
     const api = createApiClient();
     const pending = memory({

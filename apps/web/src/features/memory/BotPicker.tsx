@@ -71,7 +71,11 @@ export function BotPicker({ selectedId, onSelect }: BotPickerProps): React.React
             className="pages__item"
             aria-current={bot.id === selectedId ? "true" : undefined}
             onClick={() => {
-              onSelect(bot);
+              // Choosing the bot already shown changes nothing. Callers clear their data
+              // when the bot changes, and the same id would never load it again.
+              if (bot.id !== selectedId) {
+                onSelect(bot);
+              }
             }}
           >
             <span className="pages__title">{bot.name}</span>
