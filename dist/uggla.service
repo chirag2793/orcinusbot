@@ -12,6 +12,11 @@ StateDirectoryMode=0700
 WorkingDirectory=/var/lib/uggla
 Environment=UGGLA_DB_PATH=/var/lib/uggla/uggla.db
 Environment=RUST_LOG=info
+# Bot computers' channel sockets go here. PrivateTmp hides this service's /tmp from the container
+# engine, so they cannot live there.
+RuntimeDirectory=uggla
+RuntimeDirectoryMode=0700
+Environment=XDG_RUNTIME_DIR=/run/uggla
 # Settings that are not secret: model provider, bind address.
 EnvironmentFile=-/etc/uggla/uggla.env
 # Secrets are root-only files that systemd hands to this service alone. None is ever
@@ -25,6 +30,8 @@ Environment=UGGLA_LLM_API_KEY_FILE=%d/llm-api-key
 ExecStart=/usr/local/bin/uggla-server
 Restart=on-failure
 RestartSec=5s
+# The server drains open requests for up to 10 s after SIGTERM, then exits.
+TimeoutStopSec=20s
 
 # Hardening (R10 / FR-009)
 NoNewPrivileges=yes

@@ -173,6 +173,106 @@ fn only_a_signed_complete_bundle_installs_and_upgrade_rollback_keep_data() {
     assert!(target.read("usr/bin/uggla-server").contains("v1"));
     assert_eq!(target.read("usr/share/uggla/web/index.html"), "v1");
     assert_eq!(fs::read(&state).unwrap(), b"operator data");
+
+    // Uninstalling keeps the data and the key that opens it; purge removes both.
+    assert!(target.install(&v2, "uninstall", &[]));
+    assert!(!target.root.join("usr/bin/uggla-server").exists());
+    assert!(!target.root.join("usr/share/uggla").exists());
+    assert!(!target.root.join("systemd/uggla.service").exists());
+    assert_eq!(fs::read(&state).unwrap(), b"operator data");
+    assert_eq!(target.read("etc/credentials/api-token"), token);
+    assert!(target.install(&v2, "uninstall", &["--purge"]));
+    assert!(!state.exists());
+    assert!(!target.root.join("etc").exists());
+}
+
+#[test]
+fn the_deb_installs_the_server_web_app_and_a_hardened_unit() {
+    if !run(Command::new("dpkg-deb").arg("--version")) {
+        eprintln!("skipped: dpkg-deb is not installed");
+        return;
+    }
+    let tmp = tempdir().unwrap();
+    let bins = tmp.path().join("bins");
+    let web = tmp.path().join("web");
+    let out = tmp.path().join("out");
+    fs::create_dir_all(&bins).unwrap();
+    fs::create_dir_all(web.join("assets")).unwrap();
+    for name in ["server-local", "receipt-verify"] {
+        let path = bins.join(name);
+        fs::write(&path, "#!/bin/sh\necho stand-in\n").unwrap();
+        fs::set_permissions(&path, fs::Permissions::from_mode(0o755)).unwrap();
+    }
+    fs::write(web.join("index.html"), "app").unwrap();
+    fs::write(web.join("assets/app.js.map"), "{}").unwrap();
+    assert!(run(Command::new(
+        repo_root().join("scripts/package-linux-deb.sh")
+    )
+    .arg(&out)
+    .arg("--unsigned")
+    .env("UGGLA_VERSION", "0.1.0-beta.1")
+    .env("UGGLA_DEB_ARCH", "amd64")
+    .env("UGGLA_BIN_SOURCE", &bins)
+    .env("UGGLA_WEB_DIST", &web)));
+    let deb = out.join("uggla_0.1.0~beta.1_amd64.deb");
+    assert!(deb.exists(), "no {}", deb.display());
+    assert!(out.join("uggla_0.1.0~beta.1_amd64.deb.sha256").exists());
+
+    let field = |name: &str| {
+        let o = Command::new("dpkg-deb")
+            .arg("--field")
+            .arg(&deb)
+            .arg(name)
+            .output()
+            .unwrap();
+        String::from_utf8(o.stdout).unwrap().trim().to_string()
+    };
+    assert_eq!(field("Package"), "uggla");
+    assert_eq!(field("Version"), "0.1.0~beta.1");
+    assert!(field("Depends").contains("systemd"));
+
+    let root = tmp.path().join("root");
+    assert!(run(Command::new("dpkg-deb").arg("-x").arg(&deb).arg(&root)));
+    let control = tmp.path().join("control");
+    assert!(run(Command::new("dpkg-deb")
+        .arg("-e")
+        .arg(&deb)
+        .arg(&control)));
+
+    assert!(root.join("usr/bin/uggla-server").exists());
+    assert!(root.join("usr/bin/receipt-verify").exists());
+    assert_eq!(
+        fs::read_to_string(root.join("usr/share/uggla/web/index.html")).unwrap(),
+        "app"
+    );
+    assert!(!root.join("usr/share/uggla/web/assets/app.js.map").exists());
+    let unit = fs::read_to_string(root.join("lib/systemd/system/uggla.service")).unwrap();
+    for directive in [
+        "ExecStart=/usr/bin/uggla-server",
+        "Environment=UGGLA_WEB_DIR=/usr/share/uggla/web",
+        "Environment=XDG_RUNTIME_DIR=/run/uggla",
+        "User=uggla",
+        "ProtectSystem=strict",
+        "LoadCredential=db-passphrase:/etc/uggla/credentials/db-passphrase",
+    ] {
+        assert!(unit.contains(directive), "unit lacks {directive}");
+    }
+    assert_eq!(
+        fs::read_to_string(control.join("conffiles"))
+            .unwrap()
+            .trim(),
+        "/etc/uggla/uggla.env"
+    );
+    let postinst = fs::read_to_string(control.join("postinst")).unwrap();
+    assert!(postinst.contains("credential db-passphrase 32"));
+    let postrm = fs::read_to_string(control.join("postrm")).unwrap();
+    assert!(postrm.contains("\"purge\""));
+    for script in ["postinst", "prerm", "postrm"] {
+        assert!(
+            run(Command::new("sh").arg("-n").arg(control.join(script))),
+            "{script} has a syntax error"
+        );
+    }
 }
 
 #[test]

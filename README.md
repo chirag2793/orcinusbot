@@ -287,6 +287,10 @@ Whatever the runtime: non-root inside, dropped capabilities, read-only base imag
 
 ## Packaging & distribution
 
+> **Linux beta (`0.1.0-beta.1`)**: install the signed `uggla` `.deb` or tarball from GitHub
+> Releases and follow the [beta guide](docs/beta.md). Changes are in [CHANGELOG.md](CHANGELOG.md).
+> The desktop shell, Windows/macOS installers and auto-update below are not built yet.
+
 SQLite + `sqlite-vec` for self-host and Postgres + pgvector for hosted remain the recommendation (see earlier rationale). Dual-backend contract tests stay in S1. The desktop shell, installer toolchains, signing, notarization, auto-update and CI matrix are unchanged in design, and signed notarized installers are now a hard launch gate for v0.1.0.
 
 | Piece | Choice | Notes |

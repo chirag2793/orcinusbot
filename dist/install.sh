@@ -1,9 +1,11 @@
 #!/usr/bin/env bash
-# Headless Linux installer / upgrader / rollback (R10 / FR-009).
+# Headless Linux installer / upgrader / rollback / uninstaller (R10 / FR-009).
 #
 #   sudo ./install.sh install --pubkey /path/to/release.pub
 #   sudo ./install.sh upgrade --pubkey /path/to/release.pub
 #   sudo ./install.sh rollback
+#   sudo ./install.sh uninstall            # keeps your data and its key
+#   sudo ./install.sh uninstall --purge    # also deletes them, for good
 #
 # Nothing is touched unless the checksum list is signed by the key you supply and lists
 # every file in the bundle. Data and credentials are kept across upgrades.
@@ -18,12 +20,13 @@ CONF_DIR="${UGGLA_CONF_DIR:-/etc/uggla}"
 SYSTEMD_DIR="${UGGLA_SYSTEMD_DIR:-/etc/systemd/system}"
 PUBKEY_FILE="${UGGLA_PUBKEY_FILE:-}"
 ALLOW_UNSIGNED=0
+PURGE=0
 DRY_RUN="${UGGLA_DRY_RUN:-0}"
 SERVICE_USER="uggla"
 
 while [[ $# -gt 0 ]]; do
   case "$1" in
-    install|upgrade|rollback) ACTION="$1"; shift ;;
+    install|upgrade|rollback|uninstall) ACTION="$1"; shift ;;
     --prefix) PREFIX="$2"; shift 2 ;;
     --bin-dir) BIN_DIR="$2"; shift 2 ;;
     --data-dir) DATA_DIR="$2"; shift 2 ;;
@@ -31,6 +34,7 @@ while [[ $# -gt 0 ]]; do
     --systemd-dir) SYSTEMD_DIR="$2"; shift 2 ;;
     --pubkey) PUBKEY_FILE="$2"; shift 2 ;;
     --allow-unsigned) ALLOW_UNSIGNED=1; shift ;;
+    --purge) PURGE=1; shift ;;
     --dry-run) DRY_RUN=1; shift ;;
     *) echo "Unknown argument: $1" >&2; exit 2 ;;
   esac
@@ -90,7 +94,8 @@ configure() {
       echo "#UGGLA_LLM_PROVIDER=openai-compat"
       echo "#UGGLA_LLM_BASE_URL=http://127.0.0.1:11434/v1"
       echo "#UGGLA_BIND_ADDR=127.0.0.1:8081"
-      echo "# Residency is EU unless set to other; an EU organisation also needs the region."
+      echo "# Residency is EU unless set to other. With EU, runs stay blocked until an owner"
+      echo "# accepts the provider's unverified data retention under Settings > Models."
       echo "#UGGLA_ORG_RESIDENCY=eu"
       echo "#UGGLA_LLM_REGION=eu-central-1"
       if [[ -d "$BUNDLE_DIR/web" ]]; then
@@ -162,5 +167,29 @@ case "$ACTION" in
     fi
     systemctl_if_live
     echo "OK: rollback restored $restored binaries (data kept in $DATA_DIR)"
+    ;;
+  uninstall)
+    if [[ "$DRY_RUN" != "1" ]] && command -v systemctl >/dev/null 2>&1 && [[ -d /run/systemd/system ]]; then
+      systemctl disable --now uggla.service >/dev/null 2>&1 || true
+    fi
+    rm -f "$SYSTEMD_DIR/uggla.service"
+    if [[ "$DRY_RUN" != "1" ]] && command -v systemctl >/dev/null 2>&1 && [[ -d /run/systemd/system ]]; then
+      systemctl daemon-reload
+    fi
+    for bin in "${BINARIES[@]}"; do
+      rm -f "$BIN_DIR/$bin" "$BIN_DIR/$bin.prev"
+    done
+    rm -rf "$SHARE_DIR"
+    if [[ "$PURGE" == "1" ]]; then
+      # The data is useless without the key in credentials, so the two go together.
+      rm -rf "$DATA_DIR" "$CONF_DIR"
+      if [[ "$DRY_RUN" != "1" ]] && id "$SERVICE_USER" >/dev/null 2>&1; then
+        userdel "$SERVICE_USER" >/dev/null 2>&1 || true
+      fi
+      echo "OK: uninstalled and deleted all data and settings"
+    else
+      echo "OK: uninstalled. Kept your data in $DATA_DIR and its key and settings in $CONF_DIR;"
+      echo "    installing again picks them up. Delete both with: uninstall --purge"
+    fi
     ;;
 esac

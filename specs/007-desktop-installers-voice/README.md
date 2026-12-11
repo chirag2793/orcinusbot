@@ -4,10 +4,10 @@ Status: **libraries and a database migration only. There is no desktop app, inst
 
 ## What does not exist yet
 
-- **Desktop app**: `apps/desktop/src-tauri` has no Tauri dependency, window or embedded server. `tauri.conf.json` holds a placeholder updater key and points at a `../dist` that is not built.
+- **Desktop app**: `apps/desktop/src-tauri` has no Tauri dependency, window or embedded server. `tauri.conf.json` points at a `../dist` that is not built and has no updater section: the updater key and endpoint are added when real signing keys and a release host exist (the earlier placeholder key was removed so it cannot ship by mistake). The Linux beta ships the headless server and web app instead (`uggla` `.deb` and tarball).
 - **Sandbox drivers**: VZ, WSL2, Hyper-V and WHPX run on `SimulatedBackend`.
 - **Speech-to-text**: no Whisper engine. `ScriptedSttEngine` is a test double, so word error rate and real-time factor are unmeasured (SC-003 is not met).
-- **Installers and signing**: the `desktop-installers` release job builds no NSIS/MSI/dmg and uploads nothing. SC-001 is not met.
+- **Installers and signing**: the `desktop-installers` release job builds no NSIS/MSI/dmg and uploads nothing; it runs only on a manual dispatch. SC-001 is not met for Windows and macOS. Linux ships as the signed `uggla` `.deb` and tarball from the `linux-packages` release job.
 - **Wiring**: redactor, importer, policy lock and updater are not connected to the server or UI.
 - **Windows named pipe**: the access list is validated, then binding returns "not implemented".
 

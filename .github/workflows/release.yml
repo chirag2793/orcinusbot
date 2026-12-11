@@ -1,4 +1,8 @@
-name: Release Provenance & SBOM
+name: Release (Linux beta, provenance & SBOM)
+
+# A `v*` tag publishes a release: the signed Linux tarball and `.deb`, the signed guest image,
+# SBOMs and build provenance. The tag must match the version in Cargo.toml
+# (scripts/check-version.sh). A manual run builds and tests everything without publishing.
 
 on:
   push:
@@ -7,9 +11,9 @@ on:
   workflow_dispatch:
     inputs:
       dry_run:
-        description: "Dry-run release (attest + SBOM without publishing)"
+        description: "Dry-run release (build, install-test, attest; publish nothing)"
         required: false
-        default: "true"
+        default: true
         type: boolean
 
 permissions:
@@ -18,20 +22,40 @@ permissions:
   attestations: write
   packages: write
 
+env:
+  CARGO_TERM_COLOR: always
+  # Publishing happens only for a pushed tag; a manual run is always a dry run.
+  PUBLISH: ${{ github.event_name == 'push' && startsWith(github.ref, 'refs/tags/v') }}
+
 jobs:
   verify-gates:
     name: Supply Chain & Quality Gates
     runs-on: ubuntu-24.04
+    outputs:
+      version: ${{ steps.version.outputs.version }}
     steps:
       - uses: actions/checkout@v4
         with:
           fetch-depth: 0
+      - name: Free runner disk space
+        run: |
+          sudo rm -rf /usr/share/dotnet /usr/local/lib/android /opt/ghc /usr/local/share/boost /opt/hostedtoolcache/CodeQL
+          df -h /
       - uses: dtolnay/rust-toolchain@master
         with:
           toolchain: "1.100.1"
           components: clippy, rustfmt
           targets: x86_64-unknown-linux-musl
       - uses: Swatinem/rust-cache@v2
+      - name: One version everywhere (and matching the tag)
+        id: version
+        run: |
+          if [ "$PUBLISH" = "true" ]; then
+            version="$(./scripts/check-version.sh "$GITHUB_REF_NAME")"
+          else
+            version="$(./scripts/check-version.sh)"
+          fi
+          echo "version=$version" >> "$GITHUB_OUTPUT"
       - name: Verify signed tag/commit
         run: |
           SHA=$(git rev-parse HEAD)
@@ -60,10 +84,12 @@ jobs:
           severity: CRITICAL,HIGH
           exit-code: "1"
 
-  build-and-attest:
-    name: Build Artifacts, SBOMs & Provenance
+  guest-image:
+    name: Bot Computer Guest Image (build, push, sign)
     needs: [verify-gates]
     runs-on: ubuntu-24.04
+    outputs:
+      image: ${{ steps.push.outputs.image }}
     steps:
       - uses: actions/checkout@v4
       - uses: dtolnay/rust-toolchain@master
@@ -71,19 +97,147 @@ jobs:
           toolchain: "1.100.1"
           targets: x86_64-unknown-linux-musl
       - uses: Swatinem/rust-cache@v2
-      - name: Build release binaries
+      - name: Install musl tools
+        run: sudo apt-get update && sudo apt-get install -y musl-tools
+      - name: Build the guest image
+        env:
+          UGGLA_GUEST_IMAGE: uggla/guest:release
+        run: ./scripts/build-guest-image.sh
+      - name: Record the Chromium version shipped
+        run: docker run --rm --entrypoint /usr/lib/chromium/chromium uggla/guest:release --version | tee chromium-version.txt
+      - name: Push to GHCR
+        id: push
+        if: env.PUBLISH == 'true'
+        env:
+          VERSION: ${{ needs.verify-gates.outputs.version }}
         run: |
-          mkdir -p dist
-          cargo build --release --no-default-features --features edition-hosted -p server-hosted
-          cargo build --release --no-default-features --features edition-hosted -p worker
-          cargo build --release --no-default-features --features edition-local  -p server-local
-          cargo build --release -p sandboxd-host
-          cargo build --release -p uggla-guest --target x86_64-unknown-linux-musl
-          cp target/release/server-hosted dist/
-          cp target/release/worker dist/
-          cp target/release/server-local dist/
-          cp target/release/sandboxd-host dist/
-          cp target/x86_64-unknown-linux-musl/release/sandboxd dist/sandboxd-linux-x86_64-musl
+          repo="ghcr.io/${GITHUB_REPOSITORY_OWNER,,}/uggla-guest"
+          echo "${{ secrets.GITHUB_TOKEN }}" | docker login ghcr.io -u "${{ github.actor }}" --password-stdin
+          docker tag uggla/guest:release "$repo:$VERSION"
+          docker push "$repo:$VERSION"
+          digest="$(docker image inspect --format '{{index .RepoDigests 0}}' "$repo:$VERSION")"
+          echo "image=$digest" >> "$GITHUB_OUTPUT"
+          echo "Pushed $digest"
+      - uses: sigstore/cosign-installer@v3
+        if: env.PUBLISH == 'true'
+      - name: Cosign sign the guest image (keyless)
+        if: env.PUBLISH == 'true'
+        run: cosign sign --yes "${{ steps.push.outputs.image }}"
+      - uses: actions/upload-artifact@v4
+        with:
+          name: guest-image-info
+          path: chromium-version.txt
+
+  linux-packages:
+    name: Linux Tarball & .deb (build, sign, install-test)
+    needs: [verify-gates, guest-image]
+    runs-on: ubuntu-24.04
+    steps:
+      - uses: actions/checkout@v4
+      - uses: dtolnay/rust-toolchain@master
+        with:
+          toolchain: "1.100.1"
+      - uses: Swatinem/rust-cache@v2
+      - uses: actions/setup-node@v4
+        with:
+          node-version: "22"
+      # `pnpm/action-setup` is not on the repository's allowed-actions list.
+      - name: Install pnpm
+        run: npm install --global pnpm@12
+      - name: Build the web app (sign-in on)
+        run: |
+          pnpm --dir apps/web install --frozen-lockfile
+          VITE_LOGIN_ENABLED=1 pnpm --dir apps/web exec vite build --outDir "$RUNNER_TEMP/web"
+      - name: Build release binaries
+        env:
+          UGGLA_BUILD_SHA: ${{ github.sha }}
+          # Pins the published guest image by digest; empty on a dry run (no image pushed).
+          UGGLA_RELEASE_GUEST_IMAGE: ${{ needs.guest-image.outputs.image }}
+        run: cargo build --release --locked -p server-local -p uggla-receipts --bin server-local --bin receipt-verify
+      - name: Load the release signing key
+        env:
+          SIGNING_KEY: ${{ secrets.UGGLA_RELEASE_SIGNING_KEY }}
+        run: |
+          if [ -n "$SIGNING_KEY" ]; then
+            (umask 077 && printf '%s\n' "$SIGNING_KEY" > "$RUNNER_TEMP/release.key")
+            echo "UGGLA_SIGN_KEY=$RUNNER_TEMP/release.key" >> "$GITHUB_ENV"
+            echo "SIGN_FLAG=" >> "$GITHUB_ENV"
+          elif [ "$PUBLISH" = "true" ]; then
+            echo "::error::UGGLA_RELEASE_SIGNING_KEY is not set; a release must be signed" >&2
+            exit 1
+          else
+            echo "SIGN_FLAG=--unsigned" >> "$GITHUB_ENV"
+          fi
+      - name: Package the tarball and the .deb
+        env:
+          UGGLA_WEB_DIST: ${{ runner.temp }}/web
+        run: |
+          mkdir -p dist-out
+          dist/package.sh dist-out $SIGN_FLAG
+          scripts/package-linux-deb.sh dist-out $SIGN_FLAG
+          if [ -n "${UGGLA_SIGN_KEY:-}" ]; then
+            openssl pkey -in "$UGGLA_SIGN_KEY" -pubout -out dist-out/uggla-release.pub
+          fi
+          ls -l dist-out
+      - name: Install the .deb on this runner and check it serves
+        env:
+          VERSION: ${{ needs.verify-gates.outputs.version }}
+        run: |
+          sudo apt-get install -y ./dist-out/uggla_*.deb
+          systemctl is-active uggla
+          for i in $(seq 1 30); do
+            if body="$(curl -fsS http://127.0.0.1:8081/healthz)"; then break; fi
+            sleep 2
+          done
+          echo "$body"
+          echo "$body" | grep -q "\"version\":\"$VERSION\""
+          curl -fsS http://127.0.0.1:8081/ | grep -qi '<html'
+          /usr/bin/uggla-server --version | grep -q "$VERSION"
+          sudo systemctl stop uggla
+          # The server's own drain message, not systemd's "Stopped" line.
+          sudo journalctl -u uggla --no-pager | grep -q "finishing open requests"
+          sudo apt-get purge -y uggla
+          test ! -e /var/lib/uggla
+      - name: Install the tarball and check it serves
+        run: |
+          mkdir -p "$RUNNER_TEMP/tar" && tar -xzf dist-out/uggla-local-*.tar.gz -C "$RUNNER_TEMP/tar"
+          pub="$GITHUB_WORKSPACE/dist-out/uggla-release.pub"
+          cd "$RUNNER_TEMP"/tar/uggla-*
+          if [ -f "$pub" ]; then
+            sudo ./install.sh install --pubkey "$pub"
+          else
+            sudo ./install.sh install --allow-unsigned
+          fi
+          for i in $(seq 1 30); do curl -fsS http://127.0.0.1:8081/healthz && break; sleep 2; done
+          curl -fsS http://127.0.0.1:8081/healthz
+          sudo ./install.sh uninstall --purge
+      - uses: actions/upload-artifact@v4
+        with:
+          name: uggla-linux
+          path: dist-out/
+
+  vm-matrix:
+    name: Packaging Script Preflight
+    needs: [linux-packages]
+    runs-on: ubuntu-24.04
+    steps:
+      - uses: actions/checkout@v4
+      - name: Packaging & fail-closed signing preflight
+        run: ./scripts/vm-matrix.sh --verify-local
+
+  build-and-attest:
+    name: SBOMs & Build Provenance
+    needs: [verify-gates, linux-packages]
+    runs-on: ubuntu-24.04
+    steps:
+      - uses: actions/checkout@v4
+      - uses: dtolnay/rust-toolchain@master
+        with:
+          toolchain: "1.100.1"
+      - uses: actions/download-artifact@v4
+        with:
+          name: uggla-linux
+          path: dist
       - name: Generate CycloneDX SBOM (cargo-sbom)
         run: |
           cargo install --locked cargo-sbom
@@ -98,20 +252,17 @@ jobs:
         uses: actions/attest-build-provenance@v2
         with:
           subject-path: "dist/*"
-      - name: Sign guest OCI image digest (Cosign keyless placeholder)
-        if: env.UGGLA_GUEST_IMAGE_DIGEST != ''
-        uses: sigstore/cosign-installer@v3
-      - name: Cosign sign guest image
-        if: env.UGGLA_GUEST_IMAGE_DIGEST != ''
-        run: cosign sign --yes "${{ env.UGGLA_GUEST_IMAGE_DIGEST }}"
       - name: Upload release bundle artifact
         uses: actions/upload-artifact@v4
         with:
           name: uggla-release-bundle
           path: dist/
 
+  # The desktop app is not part of the Linux beta (spec 007): there is no Tauri shell yet.
+  # Kept runnable by hand so the signing gates stay exercised.
   desktop-installers:
     name: Desktop Installers & Codesign (${{ matrix.os }})
+    if: github.event_name == 'workflow_dispatch'
     needs: [verify-gates]
     strategy:
       fail-fast: true
@@ -123,9 +274,6 @@ jobs:
           - os: macos-14
             target: aarch64-apple-darwin
             bundle: dmg-vz-helper
-          - os: ubuntu-24.04
-            target: x86_64-unknown-linux-gnu
-            bundle: deb-tarball
     runs-on: ${{ matrix.os }}
     steps:
       - uses: actions/checkout@v4
@@ -134,39 +282,57 @@ jobs:
           toolchain: "1.100"
       - name: Verify fail-closed codesign & build desktop shell
         env:
-          UGGLA_UPDATE_CHANNEL: ${{ github.ref_type == 'tag' && 'stable' || 'beta' }}
-          UGGLA_CODESIGN_MODE: ${{ github.ref_type == 'tag' && 'live' || 'test-cert' }}
+          UGGLA_UPDATE_CHANNEL: beta
+          UGGLA_CODESIGN_MODE: test-cert
         run: |
           cargo build --release -p uggla-desktop
-          if [ "${{ runner.os }}" = "Linux" ]; then
-            ./scripts/package-linux-deb.sh target/release/uggla-desktop 0.7.0 dist/desktop amd64
-          elif [ "${{ runner.os }}" = "Windows" ]; then
+          if [ "${{ runner.os }}" = "Windows" ]; then
             bash ./scripts/codesign-windows.sh target/release/uggla-desktop.exe
           fi
-
-  vm-matrix:
-    name: Clean-VM Installer Matrix
-    needs: [desktop-installers]
-    runs-on: ubuntu-24.04
-    steps:
-      - uses: actions/checkout@v4
-      - name: Run clean-VM packaging & fail-closed matrix checks
-        run: ./scripts/vm-matrix.sh --verify-local
+        shell: bash
 
   publish:
     name: Publish Release
-    needs: [verify-gates, build-and-attest, desktop-installers, vm-matrix]
-    if: startsWith(github.ref, 'refs/tags/v') && github.event.inputs.dry_run != 'true'
+    needs: [verify-gates, guest-image, linux-packages, build-and-attest, vm-matrix]
+    if: github.event_name == 'push' && startsWith(github.ref, 'refs/tags/v')
     runs-on: ubuntu-24.04
     permissions:
       contents: write
     steps:
+      - uses: actions/checkout@v4
       - uses: actions/download-artifact@v4
         with:
           name: uggla-release-bundle
           path: dist
+      - uses: actions/download-artifact@v4
+        with:
+          name: guest-image-info
+          path: guest
+      - name: Release notes from CHANGELOG.md
+        env:
+          VERSION: ${{ needs.verify-gates.outputs.version }}
+          IMAGE: ${{ needs.guest-image.outputs.image }}
+        run: |
+          awk -v v="$VERSION" '
+            index($0, "## [" v "]") == 1 { inside = 1; next }
+            inside && /^## \[/ { exit }
+            inside { print }
+          ' CHANGELOG.md > notes.md
+          {
+            echo
+            echo "### Verify"
+            echo
+            echo '```sh'
+            echo "sha256sum -c uggla_*.deb.sha256"
+            echo "openssl dgst -sha256 -verify uggla-release.pub -signature <file>.sig <file>"
+            echo "gh attestation verify <file> --owner ${{ github.repository_owner }}"
+            echo '```'
+            echo
+            echo "Guest image: \`$IMAGE\` ($(cat guest/chromium-version.txt))"
+          } >> notes.md
       - name: Create GitHub Release
         uses: softprops/action-gh-release@v2
         with:
           files: dist/*
-          generate_release_notes: true
+          body_path: notes.md
+          prerelease: ${{ contains(needs.verify-gates.outputs.version, '-') }}

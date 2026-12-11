@@ -1,6 +1,7 @@
 # Running the server
 
-Uggla is under development. This is the current setup for trying it, not a production guide.
+Uggla is in beta. To install a release on Linux, start with the [beta guide](beta.md); this page
+lists every setting and how to run Uggla from a checkout.
 
 ## Local edition
 
@@ -77,15 +78,15 @@ and calls to the connectors and websites your bots use, subject to the approvals
 | `UGGLA_BIND_ADDR` | `127.0.0.1:8081` (hosted `:8080`) | Listen address. Keep it on `127.0.0.1` unless you have put TLS in front; the sign-in page warns otherwise. |
 | `UGGLA_ALLOWED_ORIGINS` | the listen address | Browser origins allowed to open a WebSocket. |
 | `UGGLA_WEB_DIR` | none | Built web app to serve. |
-| `UGGLA_DB_PATH` | see `server-local` | Local database file. |
+| `UGGLA_DB_PATH` | your data folder | Local database file. Default `$XDG_DATA_HOME/uggla/uggla.db`, else `~/.local/share/uggla/uggla.db` (`~/Library/Application Support/Uggla` on macOS, `%LOCALAPPDATA%\Uggla` on Windows). An existing `./uggla-local.db` in the working directory is still used. |
 | `UGGLA_DB_PASSPHRASE` | none | Derives the local keys from a passphrase. Without it they live in the OS keychain. |
 | `UGGLA_LLM_PROVIDER` | none | `anthropic`, `openai`, `gemini`, `deepseek`, `nvidia` or `openai-compat`. Unset: every run fails. |
 | `UGGLA_LLM_API_KEY` | none | Provider key. |
 | `UGGLA_LLM_BASE_URL` | vendor address | Required for `openai-compat`. `nvidia` defaults to `https://integrate.api.nvidia.com/v1`; set it to use a self-hosted NIM instead. Plain `http` is accepted on localhost only. |
 | `UGGLA_LLM_REGION` | unknown | Region of the provider endpoint. |
 | `UGGLA_ORG_RESIDENCY` | `eu` | `eu` or `other`. |
-| `UGGLA_SANDBOX` | off | `docker` gives each bot its own computer (local edition only). |
-| `UGGLA_SANDBOX_IMAGE` | `uggla/guest:013` (`s1` when browser mode is off) | Guest image. |
+| `UGGLA_SANDBOX` | off | `docker` or `podman` gives each bot its own computer (local edition only). Podman is reached through its Docker-compatible socket: `DOCKER_HOST`, else `$XDG_RUNTIME_DIR/podman/podman.sock`, else `/run/podman/podman.sock`. |
+| `UGGLA_SANDBOX_IMAGE` | release builds: the published image, pinned by digest; development builds: `uggla/guest:013` (`s1` when browser mode is off) | Guest image. Only an image named by digest (`name@sha256:…`) is downloaded automatically; a missing tag must be built with `scripts/build-guest-image.sh`. |
 | `UGGLA_SANDBOX_BROWSER` | on | `0` runs terminal-only computers: the `s1` image and the plain container profile, with no browser. |
 | `UGGLA_TAVILY_API_KEY`, `UGGLA_BRAVE_API_KEY`, `UGGLA_EXA_API_KEY`, `UGGLA_YOUCOM_API_KEY`, `UGGLA_FIRECRAWL_API_KEY` | unset | Enables that provider for the `web_search` tool and makes it the default. Without any key, search uses DuckDuckGo's free instant-answer endpoint, which returns nothing for general queries. |
 | `UGGLA_SEARCH_PROVIDER` | first keyed provider | Picks the default provider (`tavily`, `brave`, `exa`, `youcom`, `firecrawl`, `duckduckgo`). Ignored if not configured. |
@@ -95,6 +96,11 @@ and calls to the connectors and websites your bots use, subject to the approvals
 | `UGGLA_SANDBOX_MAX` | `4` | Most computers running at once. |
 | `UGGLA_SANDBOX_IDLE_SECS` | `900` | A computer unused this long is removed. Its files are kept. |
 | `UGGLA_EVENT_POLL_SECS` | `60` | How often connected apps are checked for new events. |
+| `UGGLA_LOG_FORMAT` | `text` on a terminal, else `json` | Log format. `RUST_LOG` sets the level (default `info`). |
+
+`uggla-server --help` lists the main settings; `--version` prints the version, which `/healthz` and
+**Settings → General → About** also show. Stopping the server (Ctrl-C or SIGTERM) lets open requests
+finish for up to 10 seconds; jobs that were running continue from their last step on the next start.
 
 `UGGLA_API_TOKEN`, `UGGLA_LLM_API_KEY` and `UGGLA_DB_PASSPHRASE` can instead be read from a
 file named by `<NAME>_FILE`.
@@ -102,19 +108,23 @@ file named by `<NAME>_FILE`.
 ## Residency
 
 The default is `eu`, which is fail-closed: a provider reached with your own key has unverified data
-retention, so every run is blocked. Choose `other` only if that is acceptable for your data. There
-is no setting yet for a recorded waiver.
+retention, so every run is blocked until an owner accepts that. **Settings → Models** shows the
+block and an **Accept and use it** button. The acceptance is recorded per provider type, audited as
+a ZDR waiver (`zdr.waiver_granted`), kept across restarts, and can be withdrawn there at any time.
+Changing to a provider of another type asks again. Choose `UGGLA_ORG_RESIDENCY=other` instead only
+if your organisation has no EU residency requirement.
 
 ## Bot computers
 
-Needs Linux and Docker. Build the guest image once:
+Needs Linux and Docker or Podman. Release builds download their guest image on first use. For a
+development build, build it once:
 
 ```sh
 rustup target add x86_64-unknown-linux-musl
 ./scripts/build-guest-image.sh
 ```
 
-Then start the server with `UGGLA_SANDBOX=docker`. Bots get `shell_exec`, `read_file` and
+Then start the server with `UGGLA_SANDBOX=docker` (or `podman`). Bots get `shell_exec`, `read_file` and
 `write_file`, and the Computer panel gets a terminal. Commands that write ask for your approval.
 The container has no network interface of its own; the internet is reachable only through the filtered
 proxy (see below). Each computer also has a real browser and a graphical desktop. Files are in the
@@ -173,19 +183,24 @@ The body may be at most 256 KiB.
 
 ## Headless Linux
 
+Installing a release (`.deb` or signed tarball), upgrading, backing up and removing it are in the
+[beta guide](beta.md). To build the packages yourself:
+
 ```sh
 openssl genpkey -algorithm RSA -pkeyopt rsa_keygen_bits:3072 -out sign.key   # keep private
 openssl pkey -in sign.key -pubout -out sign.pub
 
 cargo build --release --locked -p server-local -p uggla-receipts
-UGGLA_SIGN_KEY=sign.key dist/package.sh                                     # writes to target/dist
+UGGLA_SIGN_KEY=sign.key dist/package.sh                                     # tarball, to target/dist
+UGGLA_SIGN_KEY=sign.key scripts/package-linux-deb.sh                        # .deb, to target/dist
 ```
 
-The web app is included only if pnpm is installed and `apps/web` dependencies are in place.
+The web app is built with sign-in on if pnpm is installed and `apps/web` dependencies are in
+place, or taken from `UGGLA_WEB_DIST`; the `.deb` requires it.
 
 On the target machine, unpack the tarball and run `sudo ./install.sh install --pubkey sign.pub`
-(later, `upgrade` or `rollback`). Settings go in `/etc/uggla/uggla.env`; secrets are separate
-root-only files that the installer creates.
+(later `upgrade`, `rollback`, or `uninstall [--purge]`). Settings go in `/etc/uggla/uggla.env`;
+secrets are separate root-only files that the installer creates.
 
 ## Bot Computer (Browser, Live Screen & Take Control)
 
