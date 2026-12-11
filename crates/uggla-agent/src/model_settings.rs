@@ -8,22 +8,45 @@ use std::time::Duration;
 
 use async_trait::async_trait;
 use base64::Engine as _;
+use chrono::{DateTime, Utc};
 use serde::{Deserialize, Serialize};
 use sha2::{Digest, Sha256};
 use tokio::sync::Mutex;
 use tokio_util::sync::CancellationToken;
-use uggla_core::{ProviderZdrMetadata, Region, ZdrStatus};
+use uggla_core::{OrgResidency, ProviderZdrMetadata, Region, Waiver, ZdrStatus};
 use uggla_llm::{
     CompletionRequest, DeltaStream, LabelledFigure, LlmError, LlmProvider, PriceTable,
     ProviderCapabilities, ProviderKind, UsageSummary,
 };
+use uggla_store::OrgScope;
 use uggla_vault::{Envelope, PlaintextDek, open_with_dek, seal_with_dek};
 use uuid::Uuid;
 
-use crate::runtime::{PROVIDER_NAMES, provider_from_env, provider_from_parts};
+use crate::runtime::{PROVIDER_NAMES, provider_from_env, provider_from_parts, residency_from_env};
 
 const AAD: &[u8] = b"uggla.model-key.v1";
 const MAX_KEY_CHARS: usize = 512;
+
+/// The id a provider's residency policy and waiver are kept under: its adapter kind, the same
+/// id the agent loop audits decisions with.
+pub(crate) fn policy_id(kind: ProviderKind) -> String {
+    serde_json::to_string(&kind)
+        .unwrap_or_default()
+        .trim_matches('"')
+        .to_string()
+}
+
+/// The owner's recorded acceptance of this provider's unverified data retention, if any. Runs
+/// carry it so the residency guard lets an EU organisation use a provider it chose to accept.
+pub(crate) async fn stored_waiver(scope: &dyn OrgScope, kind: ProviderKind) -> Option<Waiver> {
+    scope
+        .provider_policies()
+        .get(&policy_id(kind))
+        .await
+        .ok()
+        .flatten()
+        .and_then(|policy| policy.waiver)
+}
 
 /// The provider the runtime calls. Saving new settings swaps what is behind it, so runs started
 /// afterwards use the new key without a restart.
@@ -121,6 +144,11 @@ pub struct ModelSettingsView {
     /// The last four characters, enough to tell keys apart.
     pub key_hint: Option<String>,
     pub providers: Vec<&'static str>,
+    /// `eu` or `other`. With `eu`, a provider whose data retention is unverified (any key you
+    /// bring) is blocked until an owner accepts it.
+    pub residency: &'static str,
+    /// When an owner accepted this provider's unverified data retention.
+    pub residency_waiver_at: Option<DateTime<Utc>>,
 }
 
 #[derive(Debug, Deserialize)]
@@ -217,6 +245,7 @@ impl ModelSettings {
 
     pub async fn view(&self) -> ModelSettingsView {
         let providers = PROVIDER_NAMES.to_vec();
+        let residency = residency_from_env().as_db_str();
         if let Some(saved) = self.saved.lock().await.as_ref() {
             let key = self.key.lock().await;
             return ModelSettingsView {
@@ -226,6 +255,8 @@ impl ModelSettings {
                 has_key: key.is_some(),
                 key_hint: key.as_deref().map(hint),
                 providers,
+                residency,
+                residency_waiver_at: None,
             };
         }
         if let Ok(Some(_)) = provider_from_env() {
@@ -236,6 +267,8 @@ impl ModelSettings {
                 has_key: crate::runtime::secret_env("UGGLA_LLM_API_KEY").is_some(),
                 key_hint: None,
                 providers,
+                residency,
+                residency_waiver_at: None,
             };
         }
         ModelSettingsView {
@@ -245,6 +278,8 @@ impl ModelSettings {
             has_key: false,
             key_hint: None,
             providers,
+            residency,
+            residency_waiver_at: None,
         }
     }
 
@@ -373,13 +408,28 @@ fn settings_of(gov: &GovernanceHandles) -> Result<&Arc<ModelSettings>, ApiError>
         .ok_or_else(|| ApiError::not_found("model settings are set through the environment here"))
 }
 
+/// Adds the recorded residency waiver for the provider now in use.
+async fn with_waiver(
+    mut view: ModelSettingsView,
+    scope: &dyn OrgScope,
+    kind: ProviderKind,
+) -> ModelSettingsView {
+    if view.provider.is_some() {
+        view.residency_waiver_at = stored_waiver(scope, kind).await.map(|w| w.signed_at);
+    }
+    view
+}
+
 pub(crate) async fn get_model_settings(
     State(state): State<ApiState>,
     Extension(gov): Extension<Arc<GovernanceHandles>>,
     headers: HeaderMap,
 ) -> Result<Json<ModelSettingsView>, ApiError> {
-    authenticate(&state, &headers).await?;
-    Ok(Json(settings_of(&gov)?.view().await))
+    let (_principal, scope) = authenticate(&state, &headers).await?;
+    let view = settings_of(&gov)?.view().await;
+    Ok(Json(
+        with_waiver(view, &*scope, state.provider.kind()).await,
+    ))
 }
 
 pub(crate) async fn put_model_settings(
@@ -389,12 +439,13 @@ pub(crate) async fn put_model_settings(
     Json(req): Json<SaveModelReq>,
 ) -> Result<Json<SaveModelResult>, ApiError> {
     let (principal, scope) = authenticate(&state, &headers).await?;
-    let result = settings_of(&gov)?.save(req).await.map_err(|e| match e {
+    let mut result = settings_of(&gov)?.save(req).await.map_err(|e| match e {
         SettingsError::Invalid(why) => ApiError::bad_request(why),
         SettingsError::Storage => ApiError::internal("could not save the model settings"),
     })?;
     // The key is never written to the audit log, only that it changed.
     append_audit(&*scope, &principal, "settings.model.saved", "model").await?;
+    result.settings = with_waiver(result.settings, &*scope, state.provider.kind()).await;
     Ok(Json(result))
 }
 
@@ -409,5 +460,62 @@ pub(crate) async fn delete_model_settings(
         .await
         .map_err(|_| ApiError::internal("could not remove the saved key"))?;
     append_audit(&*scope, &principal, "settings.model.cleared", "model").await?;
-    Ok(Json(view))
+    Ok(Json(
+        with_waiver(view, &*scope, state.provider.kind()).await,
+    ))
+}
+
+/// An owner accepts that the provider in use has unverified data retention, so an EU
+/// organisation's bots may use it. Recorded per provider type and audited as a ZDR waiver.
+pub(crate) async fn put_residency_waiver(
+    State(state): State<ApiState>,
+    Extension(gov): Extension<Arc<GovernanceHandles>>,
+    headers: HeaderMap,
+) -> Result<Json<ModelSettingsView>, ApiError> {
+    let (principal, scope) = authenticate(&state, &headers).await?;
+    let view = settings_of(&gov)?.view().await;
+    if view.provider.is_none() {
+        return Err(ApiError::bad_request("Choose a model provider first."));
+    }
+    if residency_from_env() != OrgResidency::Eu {
+        return Err(ApiError::bad_request(
+            "This server's data residency is not EU, so there is nothing to accept.",
+        ));
+    }
+    let kind = state.provider.kind();
+    let (region, zdr_status) = state.provider.metadata().map_or_else(
+        || ("unknown".to_string(), ZdrStatus::ByoKeyUnverified),
+        |meta| (meta.region.as_str().to_string(), meta.zdr_status),
+    );
+    uggla_llm::residency::grant_zdr_waiver(
+        &*scope,
+        &policy_id(kind),
+        &region,
+        zdr_status,
+        principal.subject_id,
+        Utc::now(),
+    )
+    .await
+    .map_err(|_| ApiError::internal("could not record the acceptance"))?;
+    Ok(Json(with_waiver(view, &*scope, kind).await))
+}
+
+/// Withdraws the acceptance: an EU organisation's runs are blocked again for this provider.
+pub(crate) async fn delete_residency_waiver(
+    State(state): State<ApiState>,
+    Extension(gov): Extension<Arc<GovernanceHandles>>,
+    headers: HeaderMap,
+) -> Result<Json<ModelSettingsView>, ApiError> {
+    let (principal, scope) = authenticate(&state, &headers).await?;
+    let view = settings_of(&gov)?.view().await;
+    let kind = state.provider.kind();
+    uggla_llm::residency::revoke_zdr_waiver(
+        &*scope,
+        &policy_id(kind),
+        principal.subject_id,
+        Utc::now(),
+    )
+    .await
+    .map_err(|_| ApiError::internal("could not withdraw the acceptance"))?;
+    Ok(Json(with_waiver(view, &*scope, kind).await))
 }

@@ -756,6 +756,14 @@ export class UgglaApiClient {
     return this.request<ModelSettingsView>("DELETE", "/v1/settings/model");
   }
 
+  acceptResidencyWaiver(): Promise<ModelSettingsView> {
+    return this.request<ModelSettingsView>("PUT", "/v1/settings/model/residency-waiver");
+  }
+
+  withdrawResidencyWaiver(): Promise<ModelSettingsView> {
+    return this.request<ModelSettingsView>("DELETE", "/v1/settings/model/residency-waiver");
+  }
+
   getComputer(botId: string): Promise<ComputerStatus> {
     return this.request<ComputerStatus>("GET", `/v1/bots/${encodeSegment(botId)}/computer`);
   }

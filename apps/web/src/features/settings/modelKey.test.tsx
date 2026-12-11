@@ -7,6 +7,7 @@ import { UgglaWsClient, type WebSocketFactory, type WebSocketLike } from "../../
 import { UgglaAppProvider } from "../../state/sessionStore";
 import { ModelKeyCard } from "./ModelKeyCard";
 import { ModelKeyNudge } from "./ModelKeyNudge";
+import { AboutCard } from "./AboutCard";
 
 const SESSION: UiSession = {
   authenticated: true,
@@ -28,6 +29,8 @@ const NONE: ModelSettingsView = {
   has_key: false,
   key_hint: null,
   providers: ["anthropic", "openai", "gemini", "deepseek", "nvidia", "openai-compat"],
+  residency: "other",
+  residency_waiver_at: null,
 };
 
 function ws(): UgglaWsClient {
@@ -168,6 +171,74 @@ describe("model key settings", () => {
     await waitFor(() => {
       expect(container.querySelector("form")).toBeNull();
     });
+  });
+
+  it("on an EU server, says the bots are blocked and lets the owner accept and withdraw", async () => {
+    const user = userEvent.setup();
+    const blocked: ModelSettingsView = {
+      ...NONE,
+      source: "saved",
+      provider: "anthropic",
+      has_key: true,
+      key_hint: "…1234",
+      residency: "eu",
+    };
+    const accepted: ModelSettingsView = {
+      ...blocked,
+      residency_waiver_at: "2026-12-11T09:00:00Z",
+    };
+    const calls: string[] = [];
+    const fetchMock = vi.fn<FetchLike>((input, init) => {
+      const url = urlOf(input);
+      if (url.endsWith("/v1/settings/model/residency-waiver")) {
+        calls.push(init?.method ?? "GET");
+        return Promise.resolve(json(init?.method === "PUT" ? accepted : blocked));
+      }
+      if (url.endsWith("/v1/settings/model")) {
+        return Promise.resolve(json(blocked));
+      }
+      return Promise.resolve(json({}, 404));
+    });
+    render(app(fetchMock, <ModelKeyCard />));
+
+    const notice = await screen.findByTestId("residency-blocked");
+    expect(notice).toHaveTextContent("Anthropic (Claude)");
+    await user.click(screen.getByRole("button", { name: /accept and use it/i }));
+
+    expect(await screen.findByTestId("residency-accepted")).toHaveTextContent("2026");
+    expect(screen.queryByTestId("residency-blocked")).not.toBeInTheDocument();
+
+    await user.click(screen.getByRole("button", { name: /withdraw/i }));
+    expect(await screen.findByTestId("residency-blocked")).toBeInTheDocument();
+    expect(calls).toEqual(["PUT", "DELETE"]);
+  });
+
+  it("asks nothing about residency on a server that is not EU-bound", async () => {
+    const fetchMock = vi.fn<FetchLike>(() =>
+      Promise.resolve(json({ ...NONE, source: "saved", provider: "anthropic", has_key: true })),
+    );
+    render(app(fetchMock, <ModelKeyCard />));
+    expect(await screen.findByText(/Key saved/)).toBeInTheDocument();
+    expect(screen.queryByTestId("residency-blocked")).not.toBeInTheDocument();
+    expect(screen.queryByTestId("residency-accepted")).not.toBeInTheDocument();
+  });
+});
+
+describe("about card", () => {
+  it("shows the running server's version and edition", async () => {
+    const fetchMock = vi.fn<FetchLike>((input) =>
+      Promise.resolve(
+        urlOf(input).endsWith("/healthz")
+          ? json({ status: "ok", edition: "local", version: "0.1.0-beta.1" })
+          : json({}, 404),
+      ),
+    );
+    render(app(fetchMock, <AboutCard />));
+    const details = await screen.findByTestId("about-details");
+    await waitFor(() => {
+      expect(details).toHaveTextContent("0.1.0-beta.1");
+    });
+    expect(details).toHaveTextContent("local");
   });
 });
 

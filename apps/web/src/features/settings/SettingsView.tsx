@@ -14,6 +14,7 @@ import {
 import { formatExplicitTimestamp } from "../../i18n";
 import { setInterfaceMode, useAdvancedMode } from "../../state/interfaceMode";
 import { useUgglaApp, type UiDensity } from "../../state/sessionStore";
+import { AboutCard } from "./AboutCard";
 import { ComputersSection } from "./ComputersSection";
 import { ModelKeyCard } from "./ModelKeyCard";
 import { ModelsSection } from "./ModelsSection";
@@ -407,6 +408,8 @@ export function SettingsView(): React.ReactElement {
                 </p>
               </div>
             </Card>
+
+            <AboutCard />
           </>
         ) : null}
 

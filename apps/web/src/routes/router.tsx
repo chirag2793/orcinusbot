@@ -35,6 +35,7 @@ import {
 import { FormattedMessage, useIntl } from "react-intl";
 import { Badge, Banner, Button, Card, SkipLink, TooltipProvider } from "../components/ui";
 import { BrandMark } from "../components/BrandMark";
+import { CrashScreen } from "../components/ErrorBoundary";
 import { usePendingApprovals } from "../features/approvals/usePendingApprovals";
 import { AuthView } from "../features/auth/AuthView";
 import { CommandPalette } from "../features/chat/CommandPalette";
@@ -870,6 +871,8 @@ export function createAppRouter(history?: RouterHistory) {
   return createRouter({
     routeTree,
     history: resolvedHistory,
+    // One screen failing keeps the navigation and offers to try that screen again.
+    defaultErrorComponent: ({ error, reset }) => <CrashScreen error={error} onRetry={reset} />,
     defaultNotFoundComponent: () => (
       <Banner variant="warning" role="status" title={<FormattedMessage id="error.notFound" />} />
     ),

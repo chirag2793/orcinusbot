@@ -179,3 +179,49 @@ async fn a_key_chosen_in_the_app_is_kept_sealed_and_survives_a_restart() {
     assert_eq!(s2.get().await["source"], "none");
     assert!(!dir.path().join("m.model.json").exists());
 }
+
+#[tokio::test]
+async fn an_owner_can_accept_and_withdraw_unverified_retention_for_an_eu_server() {
+    let dir = tempfile::tempdir().unwrap();
+    let s = start(dir.path()).await;
+    let waiver = format!("{}/v1/settings/model/residency-waiver", s.base);
+    let send = |method: reqwest::Method| {
+        s.http
+            .request(method, &waiver)
+            .header("cookie", &s.cookie)
+            .header("x-csrf-token", &s.csrf)
+            .send()
+    };
+
+    // Nothing to accept before a provider is chosen.
+    assert_eq!(send(reqwest::Method::PUT).await.unwrap().status(), 400);
+
+    let saved = s
+        .put(json!({"provider": "openai-compat", "base_url": "http://127.0.0.1:9", "api_key": "k"}))
+        .await;
+    assert_eq!(saved.status(), 200);
+    let before = s.get().await;
+    assert_eq!(before["residency"], "eu");
+    assert!(before["residency_waiver_at"].is_null());
+
+    let accepted = send(reqwest::Method::PUT).await.unwrap();
+    assert_eq!(accepted.status(), 200);
+    let body: Value = accepted.json().await.unwrap();
+    assert!(body["residency_waiver_at"].is_string(), "{body}");
+
+    // Kept in the database, so a restart does not block the bots again.
+    let s2 = start(dir.path()).await;
+    assert!(s2.get().await["residency_waiver_at"].is_string());
+
+    let withdrawn = s2
+        .http
+        .delete(format!("{}/v1/settings/model/residency-waiver", s2.base))
+        .header("cookie", &s2.cookie)
+        .header("x-csrf-token", &s2.csrf)
+        .send()
+        .await
+        .unwrap();
+    let status = withdrawn.status();
+    assert_eq!(status, 200, "{:?}", withdrawn.text().await);
+    assert!(s2.get().await["residency_waiver_at"].is_null());
+}

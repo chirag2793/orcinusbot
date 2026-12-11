@@ -2161,6 +2161,46 @@
         }
       }
     },
+    "/v1/settings/model/residency-waiver": {
+      "put": {
+        "operationId": "putResidencyWaiver",
+        "summary": "Accept the current provider's unverified data retention for an EU organisation",
+        "responses": {
+          "200": {
+            "description": "Recorded",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ModelSettingsView"
+                }
+              }
+            }
+          },
+          "default": {
+            "$ref": "#/components/responses/ApiError"
+          }
+        }
+      },
+      "delete": {
+        "operationId": "deleteResidencyWaiver",
+        "summary": "Withdraw the acceptance; runs are blocked again",
+        "responses": {
+          "200": {
+            "description": "Withdrawn",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ModelSettingsView"
+                }
+              }
+            }
+          },
+          "default": {
+            "$ref": "#/components/responses/ApiError"
+          }
+        }
+      }
+    },
     "/v1/runs/{id}/pause": {
       "parameters": [
         {
@@ -2777,6 +2817,10 @@
           },
           "edition": {
             "$ref": "#/components/schemas/Edition"
+          },
+          "version": {
+            "type": "string",
+            "description": "The server's release version, for bug reports."
           },
           "error": {
             "type": "string"
@@ -4587,7 +4631,16 @@
       },
       "ModelSettingsView": {
         "type": "object",
-        "required": ["source", "provider", "base_url", "has_key", "key_hint", "providers"],
+        "required": [
+          "source",
+          "provider",
+          "base_url",
+          "has_key",
+          "key_hint",
+          "providers",
+          "residency",
+          "residency_waiver_at"
+        ],
         "properties": {
           "source": {
             "type": "string",
@@ -4610,6 +4663,16 @@
             "items": {
               "type": "string"
             }
+          },
+          "residency": {
+            "type": "string",
+            "enum": ["eu", "other"],
+            "description": "With eu, a provider with unverified data retention is blocked until an owner accepts it."
+          },
+          "residency_waiver_at": {
+            "type": ["string", "null"],
+            "format": "date-time",
+            "description": "When an owner accepted the current provider's unverified data retention."
           }
         }
       },

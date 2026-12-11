@@ -445,7 +445,7 @@ pub(crate) async fn summarise_quietly(
     };
     let ctx = ProviderCallContext {
         org_residency: principal.residency,
-        waiver: None,
+        waiver: crate::model_settings::stored_waiver(scope.as_ref(), state.provider.kind()).await,
         now: Utc::now(),
     };
     if let Err(err) = maybe_summarise(

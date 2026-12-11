@@ -1284,10 +1284,7 @@ pub async fn execute_or_resume_run_governed(
         }
 
         if gov.enforce_policy && cfg.provider_ctx.waiver.is_none() {
-            let pid = serde_json::to_string(&provider.kind())
-                .unwrap_or_default()
-                .trim_matches('"')
-                .to_string();
+            let pid = crate::model_settings::policy_id(provider.kind());
             decide_and_audit_provider_from_store(
                 scope,
                 cfg.provider_ctx.org_residency,

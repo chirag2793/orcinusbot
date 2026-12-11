@@ -1188,6 +1188,24 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/v1/settings/model/residency-waiver": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        /** Accept the current provider's unverified data retention for an EU organisation */
+        put: operations["putResidencyWaiver"];
+        post?: never;
+        /** Withdraw the acceptance; runs are blocked again */
+        delete: operations["deleteResidencyWaiver"];
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/v1/runs/{id}/pause": {
         parameters: {
             query?: never;
@@ -1500,6 +1518,8 @@ export interface components {
             /** @enum {string} */
             status: "ok" | "unhealthy";
             edition?: components["schemas"]["Edition"];
+            /** @description The server's release version, for bug reports. */
+            version?: string;
             error?: string;
         };
         ApiErrorBody: {
@@ -2131,6 +2151,16 @@ export interface components {
             has_key: boolean;
             key_hint: string | null;
             providers: string[];
+            /**
+             * @description With eu, a provider with unverified data retention is blocked until an owner accepts it.
+             * @enum {string}
+             */
+            residency: "eu" | "other";
+            /**
+             * Format: date-time
+             * @description When an owner accepted the current provider's unverified data retention.
+             */
+            residency_waiver_at: string | null;
         };
         SaveModelReq: {
             provider: string;
@@ -4072,6 +4102,48 @@ export interface operations {
         requestBody?: never;
         responses: {
             /** @description Success */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ModelSettingsView"];
+                };
+            };
+            default: components["responses"]["ApiError"];
+        };
+    };
+    putResidencyWaiver: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Recorded */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ModelSettingsView"];
+                };
+            };
+            default: components["responses"]["ApiError"];
+        };
+    };
+    deleteResidencyWaiver: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Withdrawn */
             200: {
                 headers: {
                     [name: string]: unknown;

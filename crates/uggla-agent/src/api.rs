@@ -811,6 +811,11 @@ fn build_api_router_with_gov(state: ApiState, gov: Arc<GovernanceHandles>) -> Ro
                 .delete(crate::model_settings::delete_model_settings),
         )
         .route(
+            "/v1/settings/model/residency-waiver",
+            put(crate::model_settings::put_residency_waiver)
+                .delete(crate::model_settings::delete_residency_waiver),
+        )
+        .route(
             "/v1/bots/{id}/computer",
             get(crate::computer_api::computer_status).post(crate::computer_api::wake_computer),
         )
@@ -1016,7 +1021,14 @@ fn runtime(
         match crate::runtime::provider_from_env()? {
             Some(configured) => configured,
             None => {
-                tracing::warn!("UGGLA_LLM_PROVIDER is not set: every run will fail");
+                if edition == Edition::Local {
+                    tracing::info!(
+                        "no model provider in the environment; choose one in the app under \
+                         Settings > Models"
+                    );
+                } else {
+                    tracing::warn!("UGGLA_LLM_PROVIDER is not set: every run will fail");
+                }
                 (Arc::new(FailClosedProvider), ProviderKind::OpenAiCompat)
             }
         };
@@ -1364,14 +1376,15 @@ pub(crate) async fn append_audit(
 }
 
 async fn healthz(State(state): State<ApiState>) -> (StatusCode, Json<serde_json::Value>) {
+    let version = env!("CARGO_PKG_VERSION");
     match state.store.health().await {
         Ok(()) => (
             StatusCode::OK,
-            Json(json!({ "status": "ok", "edition": state.edition })),
+            Json(json!({ "status": "ok", "edition": state.edition, "version": version })),
         ),
         Err(err) => (
             StatusCode::SERVICE_UNAVAILABLE,
-            Json(json!({ "status": "unhealthy", "error": err.to_string() })),
+            Json(json!({ "status": "unhealthy", "error": err.to_string(), "version": version })),
         ),
     }
 }
@@ -1757,7 +1770,11 @@ pub(crate) async fn spawn_run_execution(
                     worker_id: gov.worker_id.clone(),
                     provider_ctx: ProviderCallContext {
                         org_residency: principal.residency,
-                        waiver: None,
+                        waiver: crate::model_settings::stored_waiver(
+                            bg_scope.as_ref(),
+                            state.provider.kind(),
+                        )
+                        .await,
                         now: Utc::now(),
                     },
                     model: model_owned,
