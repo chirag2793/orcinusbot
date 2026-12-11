@@ -13,8 +13,10 @@ import type {
   ArtifactPreview,
   ArtifactVersion,
   BotSkill,
+  PublishedSkill,
   MemoryItem,
   PageSummary,
+  SkillBundleReq,
   SkillProposal,
   SkillSummary,
   UpdateStatus,
@@ -509,6 +511,11 @@ export class UgglaApiClient {
 
   listSkills(): Promise<SkillSummary[]> {
     return this.request<SkillSummary[]>("GET", "/v1/skills");
+  }
+
+  /** Saves a skill to the library. A name that exists already gets a new version. */
+  publishSkill(bundle: SkillBundleReq): Promise<PublishedSkill> {
+    return this.request<PublishedSkill>("POST", "/v1/skills", { body: bundle });
   }
 
   listBotSkills(botId: string): Promise<BotSkill[]> {

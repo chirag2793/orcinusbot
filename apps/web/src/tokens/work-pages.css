@@ -1,0 +1,436 @@
+/* Files, Memory and Skills: a head with the bot switcher, cards, and empty states. */
+
+.work-page {
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-5);
+  max-width: 72rem;
+}
+
+.work-page__head {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: flex-end;
+  justify-content: space-between;
+  gap: var(--space-3) var(--space-5);
+}
+
+.work-page__intro {
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-1);
+  max-width: 40rem;
+}
+
+.work-page__intro h1,
+.work-page__intro h3 {
+  margin: 0;
+}
+
+.work-page__intro p {
+  margin: 0;
+  color: var(--text-muted);
+}
+
+.work-page__tools {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: var(--space-2) var(--space-3);
+}
+
+.work-page__section {
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-3);
+}
+
+.work-page__section > h2 {
+  margin: 0;
+  font-size: var(--text-sm);
+  font-weight: 600;
+  letter-spacing: 0.02em;
+  text-transform: uppercase;
+  color: var(--text-muted);
+}
+
+/* The bots as a row of owls. */
+.bot-switch {
+  display: flex;
+  flex-wrap: wrap;
+  gap: var(--space-1);
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+
+.bot-switch__item {
+  display: inline-flex;
+  align-items: center;
+  gap: var(--space-2);
+  padding: var(--space-1) var(--space-3) var(--space-1) var(--space-2);
+  border: 1px solid var(--border-subtle);
+  border-radius: var(--radius-full);
+  background-color: var(--bg-surface);
+  color: var(--text-primary);
+  font: inherit;
+  font-size: var(--text-sm);
+  cursor: pointer;
+}
+
+.bot-switch__item:hover {
+  background-color: var(--bg-subtle);
+}
+
+.bot-switch__item[aria-current="true"] {
+  border-color: var(--accent-primary);
+  background-color: var(--nav-active-bg);
+  color: var(--nav-active-text);
+  font-weight: 600;
+}
+
+.bot-switch__item:focus-visible {
+  outline: none;
+  box-shadow: var(--focus-ring);
+}
+
+/* A search box and a few filters. */
+.work-search {
+  min-width: 12rem;
+}
+
+.chip-row {
+  display: flex;
+  flex-wrap: wrap;
+  gap: var(--space-1);
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+
+.chip {
+  padding: var(--space-1) var(--space-3);
+  border: 1px solid var(--border-subtle);
+  border-radius: var(--radius-full);
+  background-color: var(--bg-surface);
+  color: var(--text-secondary);
+  font: inherit;
+  font-size: var(--text-sm);
+  cursor: pointer;
+}
+
+.chip:hover {
+  background-color: var(--bg-subtle);
+}
+
+.chip[aria-pressed="true"] {
+  border-color: var(--accent-primary);
+  background-color: var(--accent-subtle);
+  color: var(--accent-subtle-text);
+  font-weight: 600;
+}
+
+.chip:focus-visible {
+  outline: none;
+  box-shadow: var(--focus-ring);
+}
+
+/* Cards in a grid. */
+.card-grid {
+  display: grid;
+  grid-template-columns: repeat(auto-fill, minmax(17rem, 1fr));
+  gap: var(--space-3);
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+
+.work-card {
+  position: relative;
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-2);
+  height: 100%;
+  padding: var(--space-4);
+  border: 1px solid var(--border-subtle);
+  border-radius: var(--radius-lg);
+  background-color: var(--bg-surface);
+  color: var(--text-primary);
+  box-shadow: var(--shadow-sm);
+}
+
+.work-card--pending {
+  border-color: var(--status-warning-border);
+  background-color: var(--status-warning-bg);
+  color: var(--status-warning-text);
+}
+
+.work-card--pending .work-card__meta {
+  color: var(--status-warning-text);
+}
+
+.work-card__title {
+  margin: 0;
+  font-size: var(--text-base);
+  font-weight: 600;
+  overflow-wrap: anywhere;
+}
+
+.work-card__body {
+  margin: 0;
+  overflow-wrap: anywhere;
+}
+
+.work-card__meta {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: var(--space-1) var(--space-2);
+  font-size: var(--text-sm);
+  color: var(--text-muted);
+}
+
+/* Badges keep their own width instead of stretching across the card. */
+.work-card > .ui-badge {
+  align-self: flex-start;
+}
+
+/* The actions sit at the bottom, so cards in one row line up. */
+.work-card__actions {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: var(--space-1) var(--space-3);
+  margin-top: auto;
+}
+
+/* Edit and forget show on hover or focus; always there for touch. */
+.work-card__hover {
+  display: flex;
+  gap: var(--space-1);
+  opacity: 0;
+  transition: opacity 120ms ease;
+}
+
+.work-card:hover .work-card__hover,
+.work-card:focus-within .work-card__hover {
+  opacity: 1;
+}
+
+@media (hover: none) {
+  .work-card__hover {
+    opacity: 1;
+  }
+}
+
+.work-card--button {
+  width: 100%;
+  text-align: start;
+  font: inherit;
+  cursor: pointer;
+}
+
+.work-card--button:hover {
+  background-color: var(--bg-subtle);
+}
+
+.work-card--button[aria-current="true"] {
+  border-color: var(--accent-primary);
+  background-color: var(--nav-active-bg);
+  color: var(--nav-active-text);
+}
+
+.work-card--button:focus-visible {
+  outline: none;
+  box-shadow: var(--focus-ring);
+}
+
+/* One line to teach a bot something, at the top of Memory. */
+.teach-row {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: flex-end;
+  gap: var(--space-3);
+  padding: var(--space-3) var(--space-4);
+  border: 1px solid var(--border-subtle);
+  border-radius: var(--radius-lg);
+  background-color: var(--bg-surface);
+}
+
+.teach-row > :first-child {
+  flex: 1 1 18rem;
+}
+
+/* What a page shows when it has nothing yet. */
+.empty-state {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: var(--space-2);
+  padding: var(--space-8) var(--space-4);
+  border: 1px dashed var(--border-default);
+  border-radius: var(--radius-lg);
+  text-align: center;
+}
+
+.empty-state__face {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  min-height: 3.5rem;
+  color: var(--text-muted);
+}
+
+.empty-state__title {
+  margin: 0;
+  font-size: var(--text-lg);
+}
+
+.empty-state__text {
+  max-width: 30rem;
+  margin: 0;
+  color: var(--text-muted);
+}
+
+.empty-state__action {
+  margin-top: var(--space-2);
+}
+
+/* Files: the list and, beside it, the file that is open. */
+.files-layout {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr);
+  gap: var(--space-5);
+  align-items: start;
+}
+
+.files-layout[data-open="true"] {
+  grid-template-columns: minmax(0, 1fr) minmax(20rem, 28rem);
+}
+
+@media (max-width: 64rem) {
+  .files-layout[data-open="true"] {
+    grid-template-columns: minmax(0, 1fr);
+  }
+}
+
+.file-card {
+  display: flex;
+  align-items: flex-start;
+  gap: var(--space-3);
+}
+
+.file-card__icon {
+  display: flex;
+  flex: none;
+  align-items: center;
+  justify-content: center;
+  width: 2.5rem;
+  height: 2.5rem;
+  border-radius: var(--radius-md);
+  background-color: var(--accent-subtle);
+  color: var(--accent-subtle-text);
+}
+
+.file-card__text {
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-1);
+  min-width: 0;
+}
+
+.file-list {
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-1);
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+
+.file-panel {
+  position: sticky;
+  top: var(--space-4);
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-3);
+  padding: var(--space-4);
+  border: 1px solid var(--border-subtle);
+  border-radius: var(--radius-lg);
+  background-color: var(--bg-surface);
+  box-shadow: var(--shadow-sm);
+}
+
+.file-panel__head {
+  display: flex;
+  align-items: flex-start;
+  justify-content: space-between;
+  gap: var(--space-2);
+}
+
+.file-panel__head h2 {
+  margin: 0;
+  font-size: var(--text-base);
+  overflow-wrap: anywhere;
+}
+
+.file-panel__preview {
+  max-height: 22rem;
+  overflow: auto;
+  margin: 0;
+  padding: var(--space-3);
+  border-radius: var(--radius-md);
+  background-color: var(--bg-subtle);
+  font-size: var(--text-sm);
+  white-space: pre-wrap;
+  overflow-wrap: anywhere;
+}
+
+.timeline {
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-2);
+  margin: 0;
+  padding: 0 0 0 var(--space-4);
+  border-inline-start: 2px solid var(--border-subtle);
+  list-style: none;
+}
+
+.timeline > li {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: var(--space-2);
+  font-size: var(--text-sm);
+}
+
+/* The new-skill form with a preview of what the bot will see. */
+.skill-form {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) minmax(0, 1fr);
+  gap: var(--space-4);
+}
+
+@media (max-width: 48rem) {
+  .skill-form {
+    grid-template-columns: minmax(0, 1fr);
+  }
+}
+
+.skill-form__fields {
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-3);
+}
+
+.skill-preview {
+  margin: 0;
+  padding: var(--space-3);
+  border: 1px dashed var(--border-default);
+  border-radius: var(--radius-md);
+  background-color: var(--bg-subtle);
+  font-size: var(--text-sm);
+  white-space: pre-wrap;
+  overflow-wrap: anywhere;
+}

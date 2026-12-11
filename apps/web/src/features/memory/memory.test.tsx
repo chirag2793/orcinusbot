@@ -44,6 +44,44 @@ describe("memory", () => {
     expect(await screen.findByText(/Nothing remembered yet/)).toBeTruthy();
   });
 
+  it("says where each memory came from", async () => {
+    const api = createApiClient();
+    vi.spyOn(api, "listMemories").mockResolvedValue([
+      memory({ id: "a1", content: "Told by the person" }),
+      memory({ id: "a2", content: "Picked up in a chat", source_run: "run-1" }),
+      memory({ id: "a3", content: "From a web page", tainted_source: true, source_run: "run-2" }),
+    ]);
+    mount(api);
+    expect(await screen.findByText("Told by the person")).toBeTruthy();
+    expect(screen.getByText("You told it")).toBeTruthy();
+    expect(screen.getByText("Learned in a chat")).toBeTruthy();
+    expect(screen.getByText("Learned from untrusted content")).toBeTruthy();
+  });
+
+  it("offers a search once there are enough memories to need one", async () => {
+    const api = createApiClient();
+    const many = Array.from({ length: 6 }, (_, i) =>
+      memory({ id: `m${String(i)}`, content: i === 3 ? "Likes tea" : `Fact number ${String(i)}` }),
+    );
+    vi.spyOn(api, "listMemories").mockResolvedValue(many);
+    mount(api);
+    const box = await screen.findByRole("searchbox", { name: "Search memories" });
+    fireEvent.change(box, { target: { value: "tea" } });
+    expect(screen.getByText("Likes tea")).toBeTruthy();
+    expect(screen.queryByText("Fact number 1")).toBeNull();
+    fireEvent.change(box, { target: { value: "zzz" } });
+    expect(screen.getByText("Nothing matches that search.")).toBeTruthy();
+  });
+
+  it("the empty page offers to teach the bot something", async () => {
+    const api = createApiClient();
+    vi.spyOn(api, "listMemories").mockResolvedValue([]);
+    mount(api);
+    const action = await screen.findByRole("button", { name: "Teach Researcher something" });
+    fireEvent.click(action);
+    expect(document.activeElement).toBe(screen.getByLabelText(/Teach Researcher something to/));
+  });
+
   it("keeps the page when the bot already shown is chosen again", async () => {
     const api = createApiClient();
     vi.spyOn(api, "listMemories").mockResolvedValue([]);

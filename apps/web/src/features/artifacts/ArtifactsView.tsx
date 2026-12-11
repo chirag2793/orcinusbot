@@ -7,10 +7,24 @@ import type {
   ArtifactVersion,
   BotRecord,
 } from "../../api/types";
-import { Badge, Banner, Button, Card } from "../../components/ui";
+import {
+  Archive,
+  Code2,
+  File as FileIcon,
+  FileText,
+  Files,
+  Image as ImageIcon,
+  Presentation,
+  Sheet,
+  X,
+  type LucideIcon,
+} from "lucide-react";
+import { EmptyState } from "../../components/EmptyState";
+import { Badge, Banner, Button, Input } from "../../components/ui";
 import { formatExplicitTimestamp } from "../../i18n";
 import { useUgglaApp } from "../../state/sessionStore";
 import { BotPicker } from "../memory/BotPicker";
+import { SharedFolders } from "./SharedFolders";
 
 const KIND_ORDER: readonly ArtifactKind[] = [
   "document",
@@ -36,6 +50,19 @@ const KIND_LABELS: Readonly<Record<ArtifactKind, { id: string; defaultMessage: s
   code: { id: "files.kind.code", defaultMessage: "Code" },
   archive: { id: "files.kind.archive", defaultMessage: "Archives" },
   other: { id: "files.kind.other", defaultMessage: "Other files" },
+};
+
+const KIND_ICONS: Readonly<Record<ArtifactKind, LucideIcon>> = {
+  document: FileText,
+  spreadsheet: Sheet,
+  presentation: Presentation,
+  pdf: FileText,
+  markdown: FileText,
+  image: ImageIcon,
+  text: FileText,
+  code: Code2,
+  archive: Archive,
+  other: FileIcon,
 };
 
 function describe(err: unknown): string {
@@ -72,6 +99,9 @@ export function ArtifactsView({
   const [versions, setVersions] = React.useState<readonly ArtifactVersion[]>([]);
   const [error, setError] = React.useState<string | null>(null);
   const [reload, setReload] = React.useState(0);
+  const [kind, setKind] = React.useState<ArtifactKind | "all">("all");
+  const [layout, setLayout] = React.useState<"grid" | "list">("grid");
+  const [query, setQuery] = React.useState("");
 
   const botId = bot?.id ?? null;
   React.useEffect(() => {
@@ -149,146 +179,257 @@ export function ArtifactsView({
       });
   };
 
-  const groups = KIND_ORDER.map((kind) => ({
-    kind,
-    items: (files ?? []).filter((f) => f.kind === kind),
-  })).filter((g) => g.items.length > 0);
+  const needle = query.trim().toLowerCase();
+  const kindsPresent = KIND_ORDER.filter((k) => (files ?? []).some((f) => f.kind === k));
+  const shown = [...(files ?? [])]
+    .filter(
+      (f) =>
+        (kind === "all" || f.kind === kind) &&
+        (needle === "" || f.name.toLowerCase().includes(needle)),
+    )
+    .sort((a, b) => b.modified_at.localeCompare(a.modified_at));
+
+  const fileItem = (file: Artifact): React.ReactElement => {
+    const Icon = KIND_ICONS[file.kind];
+    return (
+      <li key={file.path}>
+        <button
+          type="button"
+          className="work-card work-card--button"
+          aria-current={file.path === selectedPath ? "true" : undefined}
+          onClick={() => {
+            setSelected(file);
+          }}
+        >
+          <span className="file-card">
+            <span className="file-card__icon" aria-hidden="true">
+              <Icon size={20} />
+            </span>
+            <span className="file-card__text">
+              <span className="work-card__title">{file.path}</span>
+              <span className="work-card__meta">
+                {formatSize(file.size)} · {formatExplicitTimestamp(file.modified_at, "UTC")}
+              </span>
+            </span>
+          </span>
+        </button>
+      </li>
+    );
+  };
 
   return (
-    <Root className="stack" aria-labelledby="files-title">
-      <header className="stack">
-        <Heading id="files-title">
-          <FormattedMessage id="files.title" defaultMessage="Files" />
-        </Heading>
-        <p className="ui-card__description">
-          <FormattedMessage
-            id="files.description"
-            defaultMessage="What each bot has made. Download anything, read text in place, and put back an earlier version of a file."
-          />
-        </p>
-      </header>
-      {error !== null ? (
-        <Banner variant="danger" role="alert">
-          {error}
-        </Banner>
-      ) : null}
-      <div className={fixedBot ? "stack" : "pages"}>
+    <Root className="work-page" aria-labelledby="files-title">
+      <header className="work-page__head">
+        <div className="work-page__intro">
+          <Heading id="files-title">
+            <FormattedMessage id="files.title" defaultMessage="Files" />
+          </Heading>
+          <p>
+            <FormattedMessage
+              id="files.description"
+              defaultMessage="What each bot has made. Download anything, read text in place, and put back an earlier version of a file."
+            />
+          </p>
+        </div>
         {fixedBot ? null : (
           <BotPicker
             selectedId={botId}
             onSelect={(next) => {
               setFiles(null);
               setSelected(null);
+              setKind("all");
               setPicked(next);
             }}
           />
         )}
-        <div className="stack">
-          {files !== null && files.length === 0 ? (
-            <p>
-              <FormattedMessage
-                id="files.empty"
-                defaultMessage="No files yet. Ask the bot to write a report or a spreadsheet."
-              />
-            </p>
-          ) : null}
-          {groups.map((group) => (
-            <section key={group.kind} className="stack" aria-label={group.kind}>
-              <h2>
-                <FormattedMessage {...KIND_LABELS[group.kind]} />
-              </h2>
-              <ul className="pages__list">
-                {group.items.map((file) => (
-                  <li key={file.path}>
+      </header>
+      {error !== null ? (
+        <Banner variant="danger" role="alert">
+          {error}
+        </Banner>
+      ) : null}
+      {files !== null && files.length === 0 && bot !== null ? (
+        <EmptyState
+          bot={bot}
+          icon={Files}
+          title={intl.formatMessage({ id: "files.emptyTitle", defaultMessage: "No files yet" })}
+        >
+          <FormattedMessage
+            id="files.emptyText"
+            defaultMessage="Ask {botName} to write a report or a spreadsheet, and it shows up here."
+            values={{ botName: bot.name }}
+          />
+        </EmptyState>
+      ) : null}
+      {files !== null && files.length > 0 ? (
+        <div className="files-layout" data-open={selected !== null ? "true" : "false"}>
+          <div className="work-page__section">
+            <div className="work-page__tools">
+              <ul className="chip-row" aria-label="Type">
+                <li>
+                  <button
+                    type="button"
+                    className="chip"
+                    aria-pressed={kind === "all"}
+                    onClick={() => {
+                      setKind("all");
+                    }}
+                  >
+                    <FormattedMessage id="files.kindAll" defaultMessage="All files" />
+                  </button>
+                </li>
+                {kindsPresent.map((k) => (
+                  <li key={k}>
                     <button
                       type="button"
-                      className="pages__item"
-                      aria-current={file.path === selectedPath ? "true" : undefined}
+                      className="chip"
+                      aria-pressed={kind === k}
                       onClick={() => {
-                        setSelected(file);
+                        setKind(k);
                       }}
                     >
-                      <span className="pages__title">{file.path}</span>
-                      <small>
-                        {formatSize(file.size)} · {formatExplicitTimestamp(file.modified_at, "UTC")}
-                      </small>
+                      <FormattedMessage {...KIND_LABELS[k]} />
                     </button>
                   </li>
                 ))}
               </ul>
-            </section>
-          ))}
-          {selected !== null && bot !== null ? (
-            <Card title={selected.name}>
-              <div className="stack">
-                <div>
-                  <Button asChild size="sm" variant="secondary">
-                    <a
-                      href={api.artifactDownloadUrl(bot.id, selected.path)}
-                      download={selected.name}
+              <Input
+                className="work-search"
+                type="search"
+                hideLabel
+                label={intl.formatMessage({ id: "files.search", defaultMessage: "Search files" })}
+                placeholder={intl.formatMessage({
+                  id: "files.searchPlaceholder",
+                  defaultMessage: "Search files",
+                })}
+                value={query}
+                onChange={(event) => {
+                  setQuery(event.target.value);
+                }}
+              />
+              <ul className="chip-row" aria-label="Layout">
+                {(["grid", "list"] as const).map((mode) => (
+                  <li key={mode}>
+                    <button
+                      type="button"
+                      className="chip"
+                      aria-pressed={layout === mode}
+                      onClick={() => {
+                        setLayout(mode);
+                      }}
                     >
-                      <FormattedMessage id="files.download" defaultMessage="Download" />
-                    </a>
-                  </Button>
-                </div>
-                {preview !== null ? (
-                  <>
-                    <pre className="skills__steps">{preview.text}</pre>
-                    {preview.truncated ? (
-                      <Badge variant="neutral">
-                        <FormattedMessage
-                          id="files.truncated"
-                          defaultMessage="Only the start is shown. Download the file for the rest."
-                        />
-                      </Badge>
-                    ) : null}
-                  </>
-                ) : null}
-                {selected.kind === "image" ? (
-                  <img
-                    src={api.artifactDownloadUrl(bot.id, selected.path)}
-                    alt={intl.formatMessage(
-                      { id: "files.imageAlt", defaultMessage: "Preview of {name}" },
-                      { name: selected.name },
-                    )}
-                    className="files__image"
-                  />
-                ) : null}
-                {versions.length > 0 ? (
-                  <section className="stack" aria-label="Versions">
-                    <h3>
-                      <FormattedMessage id="files.versions" defaultMessage="Earlier versions" />
-                    </h3>
-                    <ul className="stack">
-                      {versions.map((v) => (
-                        <li key={v.id}>
+                      {mode === "grid" ? (
+                        <FormattedMessage id="files.layoutGrid" defaultMessage="Grid" />
+                      ) : (
+                        <FormattedMessage id="files.layoutList" defaultMessage="List" />
+                      )}
+                    </button>
+                  </li>
+                ))}
+              </ul>
+            </div>
+            {shown.length === 0 ? (
+              <p>
+                <FormattedMessage id="files.noMatch" defaultMessage="No files match." />
+              </p>
+            ) : (
+              <ul className={layout === "grid" ? "card-grid" : "file-list"}>
+                {shown.map(fileItem)}
+              </ul>
+            )}
+          </div>
+          {selected !== null && bot !== null ? (
+            <aside
+              className="file-panel"
+              aria-label={intl.formatMessage(
+                { id: "files.panelLabel", defaultMessage: "{name}" },
+                { name: selected.name },
+              )}
+            >
+              <div className="file-panel__head">
+                <h2>{selected.name}</h2>
+                <Button
+                  size="sm"
+                  variant="ghost"
+                  aria-label={intl.formatMessage({ id: "files.close", defaultMessage: "Close" })}
+                  onClick={() => {
+                    setSelected(null);
+                  }}
+                >
+                  <X size={16} aria-hidden="true" />
+                </Button>
+              </div>
+              <div className="work-card__meta">
+                {formatSize(selected.size)} · {formatExplicitTimestamp(selected.modified_at, "UTC")}
+              </div>
+              <div>
+                <Button asChild size="sm" variant="secondary">
+                  <a href={api.artifactDownloadUrl(bot.id, selected.path)} download={selected.name}>
+                    <FormattedMessage id="files.download" defaultMessage="Download" />
+                  </a>
+                </Button>
+              </div>
+              {preview !== null ? (
+                <>
+                  <pre className="file-panel__preview">{preview.text}</pre>
+                  {preview.truncated ? (
+                    <Badge variant="neutral">
+                      <FormattedMessage
+                        id="files.truncated"
+                        defaultMessage="Only the start is shown. Download the file for the rest."
+                      />
+                    </Badge>
+                  ) : null}
+                </>
+              ) : null}
+              {selected.kind === "image" ? (
+                <img
+                  src={api.artifactDownloadUrl(bot.id, selected.path)}
+                  alt={intl.formatMessage(
+                    { id: "files.imageAlt", defaultMessage: "Preview of {name}" },
+                    { name: selected.name },
+                  )}
+                  className="files__image"
+                />
+              ) : null}
+              {versions.length > 0 ? (
+                <section className="stack" aria-label="Versions">
+                  <h3>
+                    <FormattedMessage id="files.versions" defaultMessage="Earlier versions" />
+                  </h3>
+                  <ul className="timeline">
+                    {versions.map((v) => (
+                      <li key={v.id}>
+                        <span>
                           {formatExplicitTimestamp(v.saved_at, "UTC")} ·{" "}
-                          {v.existed ? formatSize(v.size) : null}
-                          {!v.existed ? (
+                          {v.existed ? (
+                            formatSize(v.size)
+                          ) : (
                             <FormattedMessage
                               id="files.created"
                               defaultMessage="Before the file existed"
                             />
-                          ) : null}{" "}
-                          <Button
-                            size="sm"
-                            variant="secondary"
-                            onClick={() => {
-                              restore(v.id);
-                            }}
-                          >
-                            <FormattedMessage id="files.restore" defaultMessage="Restore" />
-                          </Button>
-                        </li>
-                      ))}
-                    </ul>
-                  </section>
-                ) : null}
-              </div>
-            </Card>
+                          )}
+                        </span>
+                        <Button
+                          size="sm"
+                          variant="secondary"
+                          onClick={() => {
+                            restore(v.id);
+                          }}
+                        >
+                          <FormattedMessage id="files.restore" defaultMessage="Restore" />
+                        </Button>
+                      </li>
+                    ))}
+                  </ul>
+                </section>
+              ) : null}
+            </aside>
           ) : null}
         </div>
-      </div>
+      ) : null}
+      {bot !== null ? <SharedFolders botId={bot.id} /> : null}
     </Root>
   );
 }

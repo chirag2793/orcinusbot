@@ -1,10 +1,13 @@
 import * as React from "react";
 import { FormattedMessage, useIntl } from "react-intl";
 import type { BotRecord, BotSkill, SkillProposal, SkillSummary } from "../../api/types";
-import { Badge, Banner, Button, Card } from "../../components/ui";
+import { Sparkles } from "lucide-react";
+import { EmptyState } from "../../components/EmptyState";
+import { Badge, Banner, Button, Input, Switch } from "../../components/ui";
 import { formatExplicitTimestamp } from "../../i18n";
 import { useUgglaApp } from "../../state/sessionStore";
 import { BotPicker } from "../memory/BotPicker";
+import { NewSkillDialog } from "./NewSkillDialog";
 
 function describe(err: unknown): string {
   return err instanceof Error ? err.message : String(err);
@@ -33,6 +36,9 @@ export function SkillsView({
   const [loaded, setLoaded] = React.useState<Loaded | null>(null);
   const [error, setError] = React.useState<string | null>(null);
   const [reload, setReload] = React.useState(0);
+  const [creating, setCreating] = React.useState(false);
+  const [onlyAllowed, setOnlyAllowed] = React.useState(false);
+  const [query, setQuery] = React.useState("");
 
   const botId = bot?.id ?? null;
   React.useEffect(() => {
@@ -68,212 +74,292 @@ export function SkillsView({
   };
 
   const allowedIds = new Set((loaded?.allowed ?? []).map((a) => a.skill_id));
+  const needle = query.trim().toLowerCase();
+  const shown = (loaded?.library ?? []).filter(
+    (skill) =>
+      (!onlyAllowed || allowedIds.has(skill.id)) &&
+      (needle === "" || skill.name.toLowerCase().includes(needle)),
+  );
+
+  const card = (skill: SkillSummary, botName: string, botId: string): React.ReactElement => {
+    const latest = [...skill.versions].sort((a, b) => b.version - a.version)[0];
+    const pinned = (loaded?.allowed ?? []).find((a) => a.skill_id === skill.id);
+    const pinnedVersion = skill.versions.find((v) => v.id === pinned?.version_id);
+    const isOn = pinned !== undefined;
+    const behind = isOn && latest !== undefined && pinnedVersion?.id !== latest.id;
+    return (
+      <li key={skill.id}>
+        <article className="work-card">
+          <h3 className="work-card__title">{skill.name}</h3>
+          <div className="work-card__meta">
+            {latest !== undefined ? (
+              <span>
+                {pinnedVersion !== undefined
+                  ? intl.formatMessage(
+                      { id: "skills.pinned", defaultMessage: "Version {n}" },
+                      { n: pinnedVersion.version },
+                    )
+                  : intl.formatMessage(
+                      { id: "skills.latest", defaultMessage: "Latest: version {n}" },
+                      { n: latest.version },
+                    )}
+              </span>
+            ) : null}
+            <span aria-hidden="true">·</span>
+            <span>
+              {intl.formatMessage(
+                {
+                  id: "skills.versions",
+                  defaultMessage: "{count, plural, one {# version} other {# versions}}",
+                },
+                { count: skill.versions.length },
+              )}
+            </span>
+          </div>
+          <div className="work-card__actions">
+            <Switch
+              hideLabel
+              label={intl.formatMessage(
+                { id: "skills.allowSwitch", defaultMessage: "Allow {skill} for {botName}" },
+                { skill: skill.name, botName },
+              )}
+              checked={isOn}
+              onCheckedChange={(on) => {
+                if (on && latest !== undefined) {
+                  act(api.allowBotSkill(botId, skill.id, latest.id));
+                } else if (!on) {
+                  act(api.revokeBotSkill(botId, skill.id));
+                }
+              }}
+            />
+            <span aria-hidden="true">
+              {isOn ? (
+                <FormattedMessage
+                  id="skills.onFor"
+                  defaultMessage="On for {botName}"
+                  values={{ botName }}
+                />
+              ) : (
+                <FormattedMessage id="skills.off" defaultMessage="Off" />
+              )}
+            </span>
+            {behind ? (
+              <Button
+                size="sm"
+                variant="secondary"
+                onClick={() => {
+                  act(api.allowBotSkill(botId, skill.id, latest.id));
+                }}
+              >
+                <FormattedMessage
+                  id="skills.update"
+                  defaultMessage="Use latest version (v{n})"
+                  values={{ n: latest.version }}
+                />
+              </Button>
+            ) : null}
+          </div>
+        </article>
+      </li>
+    );
+  };
 
   return (
-    <Root className="stack" aria-labelledby="skills-title">
-      <header className="stack">
-        <Heading id="skills-title">
-          <FormattedMessage id="skills.title" defaultMessage="Skills" />
-        </Heading>
-        <p className="ui-card__description">
-          <FormattedMessage
-            id="skills.description"
-            defaultMessage="Reusable know-how a bot can follow. A skill never gives a bot new tools or secrets, and a new version only applies when you choose it."
-          />
-        </p>
+    <Root className="work-page" aria-labelledby="skills-title">
+      <header className="work-page__head">
+        <div className="work-page__intro">
+          <Heading id="skills-title">
+            <FormattedMessage id="skills.title" defaultMessage="Skills" />
+          </Heading>
+          <p>
+            <FormattedMessage
+              id="skills.description"
+              defaultMessage="Reusable know-how a bot can follow. A skill never gives a bot new tools or secrets, and a new version only applies when you choose it."
+            />
+          </p>
+        </div>
+        <div className="work-page__tools">
+          {fixedBot ? null : (
+            <BotPicker
+              selectedId={botId}
+              onSelect={(next) => {
+                setLoaded(null);
+                setPicked(next);
+              }}
+            />
+          )}
+          {bot !== null ? (
+            <Button
+              onClick={() => {
+                setCreating(true);
+              }}
+            >
+              <FormattedMessage id="skills.new" defaultMessage="New skill" />
+            </Button>
+          ) : null}
+        </div>
       </header>
       {error !== null ? (
         <Banner variant="danger" role="alert">
           {error}
         </Banner>
       ) : null}
-      <div className={fixedBot ? "stack" : "pages"}>
-        {fixedBot ? null : (
-          <BotPicker
-            selectedId={botId}
-            onSelect={(next) => {
-              setLoaded(null);
-              setPicked(next);
-            }}
-          />
-        )}
-        {bot !== null && loaded !== null ? (
-          <div className="stack">
-            {loaded.proposals.length > 0 ? (
-              <section className="stack" aria-label="Learned">
-                <h2>
-                  <FormattedMessage
-                    id="skills.proposalsTitle"
-                    defaultMessage="Learned by watching, needs your approval"
-                  />
-                </h2>
-                <ul className="stack">
-                  {loaded.proposals.map((p) => (
-                    <li key={p.id}>
-                      <Card>
-                        <div className="stack">
-                          <strong>{p.bundle?.manifest?.name ?? p.kind}</strong>
-                          {p.bundle?.manifest?.description ? (
-                            <p>{p.bundle.manifest.description}</p>
-                          ) : null}
-                          {p.bundle?.instructions ? (
-                            <pre className="skills__steps">{p.bundle.instructions}</pre>
-                          ) : null}
-                          <small>
-                            {formatExplicitTimestamp(p.created_at, "UTC")}{" "}
-                            {p.tainted ? (
-                              <Badge variant="taint">
-                                <FormattedMessage
-                                  id="skills.tainted"
-                                  defaultMessage="Recorded from page content, review the steps"
-                                />
-                              </Badge>
-                            ) : null}
-                          </small>
-                          <div>
-                            <Button
-                              size="sm"
-                              onClick={() => {
-                                act(api.decideSkillProposal(p.id, true));
-                              }}
-                            >
-                              <FormattedMessage id="skills.approve" defaultMessage="Approve" />
-                            </Button>{" "}
-                            <Button
-                              size="sm"
-                              variant="ghost"
-                              onClick={() => {
-                                act(api.decideSkillProposal(p.id, false));
-                              }}
-                            >
-                              <FormattedMessage id="skills.reject" defaultMessage="Reject" />
-                            </Button>
-                          </div>
-                        </div>
-                      </Card>
-                    </li>
-                  ))}
-                </ul>
-              </section>
-            ) : null}
-            <section className="stack" aria-label="Enabled">
+      {bot !== null && loaded !== null ? (
+        <>
+          {loaded.proposals.length > 0 ? (
+            <section className="work-page__section" aria-label="Learned">
               <h2>
                 <FormattedMessage
-                  id="skills.enabledTitle"
-                  defaultMessage="{botName} can use"
-                  values={{ botName: bot.name }}
+                  id="skills.proposalsTitle"
+                  defaultMessage="Learned by watching, needs your approval"
                 />
               </h2>
-              {loaded.allowed.length === 0 ? (
+              <ul className="card-grid">
+                {loaded.proposals.map((p) => (
+                  <li key={p.id}>
+                    <article className="work-card work-card--pending">
+                      <h3 className="work-card__title">{p.bundle?.manifest?.name ?? p.kind}</h3>
+                      {p.bundle?.manifest?.description ? (
+                        <p className="work-card__body">{p.bundle.manifest.description}</p>
+                      ) : null}
+                      {p.bundle?.instructions ? (
+                        <pre className="skills__steps">{p.bundle.instructions}</pre>
+                      ) : null}
+                      <div className="work-card__meta">
+                        <span>{formatExplicitTimestamp(p.created_at, "UTC")}</span>
+                        {p.tainted ? (
+                          <Badge variant="taint">
+                            <FormattedMessage
+                              id="skills.tainted"
+                              defaultMessage="Recorded from page content, review the steps"
+                            />
+                          </Badge>
+                        ) : null}
+                      </div>
+                      <div className="work-card__actions">
+                        <Button
+                          size="sm"
+                          onClick={() => {
+                            act(api.decideSkillProposal(p.id, true));
+                          }}
+                        >
+                          <FormattedMessage id="skills.approve" defaultMessage="Approve" />
+                        </Button>
+                        <Button
+                          size="sm"
+                          variant="ghost"
+                          onClick={() => {
+                            act(api.decideSkillProposal(p.id, false));
+                          }}
+                        >
+                          <FormattedMessage id="skills.reject" defaultMessage="Reject" />
+                        </Button>
+                      </div>
+                    </article>
+                  </li>
+                ))}
+              </ul>
+            </section>
+          ) : null}
+          {loaded.library.length === 0 ? (
+            <EmptyState
+              bot={bot}
+              icon={Sparkles}
+              title={intl.formatMessage({
+                id: "skills.emptyTitle",
+                defaultMessage: "No skills yet",
+              })}
+              action={
+                <Button
+                  onClick={() => {
+                    setCreating(true);
+                  }}
+                >
+                  <FormattedMessage id="skills.new" defaultMessage="New skill" />
+                </Button>
+              }
+            >
+              <FormattedMessage
+                id="skills.emptyText"
+                defaultMessage="A skill is a set of steps {botName} follows when it fits, like how you write a weekly report. Write one, and turn it on for {botName}."
+                values={{ botName: bot.name }}
+              />
+            </EmptyState>
+          ) : (
+            <section className="work-page__section" aria-label="Library">
+              <div className="work-page__tools">
+                <ul className="chip-row" aria-label="Filter">
+                  <li>
+                    <button
+                      type="button"
+                      className="chip"
+                      aria-pressed={!onlyAllowed}
+                      onClick={() => {
+                        setOnlyAllowed(false);
+                      }}
+                    >
+                      <FormattedMessage id="skills.filterAll" defaultMessage="All skills" />
+                    </button>
+                  </li>
+                  <li>
+                    <button
+                      type="button"
+                      className="chip"
+                      aria-pressed={onlyAllowed}
+                      onClick={() => {
+                        setOnlyAllowed(true);
+                      }}
+                    >
+                      <FormattedMessage
+                        id="skills.filterOn"
+                        defaultMessage="On for {botName} ({count})"
+                        values={{ botName: bot.name, count: allowedIds.size }}
+                      />
+                    </button>
+                  </li>
+                </ul>
+                {loaded.library.length >= 6 ? (
+                  <Input
+                    className="work-search"
+                    type="search"
+                    hideLabel
+                    label={intl.formatMessage({
+                      id: "skills.search",
+                      defaultMessage: "Search skills",
+                    })}
+                    placeholder={intl.formatMessage({
+                      id: "skills.searchPlaceholder",
+                      defaultMessage: "Search skills",
+                    })}
+                    value={query}
+                    onChange={(event) => {
+                      setQuery(event.target.value);
+                    }}
+                  />
+                ) : null}
+              </div>
+              {shown.length === 0 ? (
                 <p>
                   <FormattedMessage
-                    id="skills.noneEnabled"
-                    defaultMessage="No skills yet. Allow one from the library below."
+                    id="skills.noMatch"
+                    defaultMessage="No skills match. Try All skills."
                   />
                 </p>
               ) : (
-                <ul className="stack">
-                  {loaded.allowed.map((a) => {
-                    const skill = loaded.library.find((s) => s.id === a.skill_id);
-                    const version = skill?.versions.find((v) => v.id === a.version_id);
-                    return (
-                      <li key={a.skill_id}>
-                        <Card>
-                          <div className="stack">
-                            <strong>{a.name ?? a.skill_id}</strong>
-                            <small>
-                              {version !== undefined
-                                ? intl.formatMessage(
-                                    { id: "skills.pinned", defaultMessage: "Version {n}" },
-                                    { n: version.version },
-                                  )
-                                : null}
-                            </small>
-                            <div>
-                              <Button
-                                size="sm"
-                                variant="ghost"
-                                onClick={() => {
-                                  act(api.revokeBotSkill(bot.id, a.skill_id));
-                                }}
-                              >
-                                <FormattedMessage id="skills.remove" defaultMessage="Remove" />
-                              </Button>
-                            </div>
-                          </div>
-                        </Card>
-                      </li>
-                    );
-                  })}
-                </ul>
+                <ul className="card-grid">{shown.map((skill) => card(skill, bot.name, bot.id))}</ul>
               )}
             </section>
-            <section className="stack" aria-label="Library">
-              <h2>
-                <FormattedMessage id="skills.libraryTitle" defaultMessage="Skill library" />
-              </h2>
-              {loaded.library.length === 0 ? (
-                <p>
-                  <FormattedMessage
-                    id="skills.libraryEmpty"
-                    defaultMessage="The library is empty. Show a bot how to do a task in Live View and the skill appears here once approved."
-                  />
-                </p>
-              ) : (
-                <ul className="stack">
-                  {loaded.library.map((skill) => {
-                    const latest = [...skill.versions].sort((a, b) => b.version - a.version)[0];
-                    return (
-                      <li key={skill.id}>
-                        <Card>
-                          <div className="stack">
-                            <strong>{skill.name}</strong>
-                            <small>
-                              {intl.formatMessage(
-                                {
-                                  id: "skills.versions",
-                                  defaultMessage:
-                                    "{count, plural, one {# version} other {# versions}}",
-                                },
-                                { count: skill.versions.length },
-                              )}
-                            </small>
-                            {latest !== undefined ? (
-                              <div>
-                                <Button
-                                  size="sm"
-                                  variant="secondary"
-                                  onClick={() => {
-                                    act(api.allowBotSkill(bot.id, skill.id, latest.id));
-                                  }}
-                                >
-                                  {allowedIds.has(skill.id) ? (
-                                    <FormattedMessage
-                                      id="skills.update"
-                                      defaultMessage="Use latest version (v{n})"
-                                      values={{ n: latest.version }}
-                                    />
-                                  ) : (
-                                    <FormattedMessage
-                                      id="skills.allow"
-                                      defaultMessage="Allow for {botName}"
-                                      values={{ botName: bot.name }}
-                                    />
-                                  )}
-                                </Button>
-                              </div>
-                            ) : null}
-                          </div>
-                        </Card>
-                      </li>
-                    );
-                  })}
-                </ul>
-              )}
-            </section>
-          </div>
-        ) : null}
-      </div>
+          )}
+          <NewSkillDialog
+            bot={bot}
+            open={creating}
+            onOpenChange={setCreating}
+            onSaved={() => {
+              setReload((n) => n + 1);
+            }}
+          />
+        </>
+      ) : null}
     </Root>
   );
 }

@@ -1,5 +1,5 @@
 import { afterEach, describe, expect, it, vi } from "vitest";
-import { fireEvent, render, screen, waitFor } from "@testing-library/react";
+import { fireEvent, render, screen, waitFor, within } from "@testing-library/react";
 import { createApiClient } from "../../api/client";
 import type { BotRecord, SkillProposal, SkillSummary } from "../../api/types";
 import { AppIntlProvider } from "../../i18n";
@@ -40,11 +40,9 @@ describe("skills", () => {
     const allow = vi.spyOn(api, "allowBotSkill").mockResolvedValue(undefined);
     mount(api);
 
-    expect(
-      await screen.findByText("No skills yet. Allow one from the library below."),
-    ).toBeTruthy();
-    expect(screen.getByText("2 versions")).toBeTruthy();
-    fireEvent.click(screen.getByRole("button", { name: "Allow for Researcher" }));
+    expect(await screen.findByText("2 versions")).toBeTruthy();
+    expect(screen.getByText("Off")).toBeTruthy();
+    fireEvent.click(screen.getByRole("switch", { name: "Allow weekly-report for Researcher" }));
     await waitFor(() => {
       expect(allow).toHaveBeenCalledWith(BOT.id, SKILL.id, "v2");
     });
@@ -62,9 +60,69 @@ describe("skills", () => {
 
     expect(await screen.findByText("Version 1")).toBeTruthy();
     expect(screen.getByRole("button", { name: "Use latest version (v2)" })).toBeTruthy();
-    fireEvent.click(screen.getByRole("button", { name: "Remove" }));
+    fireEvent.click(screen.getByRole("switch", { name: "Allow weekly-report for Researcher" }));
     await waitFor(() => {
       expect(revoke).toHaveBeenCalledWith(BOT.id, SKILL.id);
+    });
+  });
+
+  it("shows what a skill is for and a way to write the first one when there are none", async () => {
+    const api = createApiClient();
+    vi.spyOn(api, "listSkills").mockResolvedValue([]);
+    vi.spyOn(api, "listBotSkills").mockResolvedValue([]);
+    vi.spyOn(api, "listSkillProposals").mockResolvedValue([]);
+    mount(api);
+    expect(await screen.findByText("No skills yet")).toBeTruthy();
+    expect(screen.getByText(/A skill is a set of steps Researcher follows/)).toBeTruthy();
+    expect(screen.getAllByRole("button", { name: "New skill" })).toHaveLength(2);
+  });
+
+  it("writes a new skill, shows what the bot will see, saves it and allows it", async () => {
+    const api = createApiClient();
+    vi.spyOn(api, "listSkills").mockResolvedValue([]);
+    vi.spyOn(api, "listBotSkills").mockResolvedValue([]);
+    vi.spyOn(api, "listSkillProposals").mockResolvedValue([]);
+    const publish = vi.spyOn(api, "publishSkill").mockResolvedValue({
+      skill_id: "s1",
+      version_id: "sv1",
+      version: 1,
+      digest_hex: "00",
+    });
+    const allow = vi.spyOn(api, "allowBotSkill").mockResolvedValue(undefined);
+    mount(api);
+
+    fireEvent.click(
+      (await screen.findAllByRole("button", { name: "New skill" }))[0] as HTMLElement,
+    );
+    const dialog = await screen.findByRole("dialog");
+    const save = within(dialog).getByRole<HTMLButtonElement>("button", { name: "Save skill" });
+    expect(save.disabled).toBe(true);
+    fireEvent.change(within(dialog).getByLabelText(/^Name/), {
+      target: { value: "  weekly-report " },
+    });
+    fireEvent.change(within(dialog).getByLabelText(/^When to use it/), {
+      target: { value: "Every Friday" },
+    });
+    fireEvent.change(within(dialog).getByLabelText(/^Steps/), {
+      target: { value: "1. Collect the numbers\n2. Write the summary" },
+    });
+    expect(within(dialog).getByTestId("skill-preview").textContent).toBe(
+      "weekly-report\nEvery Friday\n\n1. Collect the numbers\n2. Write the summary",
+    );
+    fireEvent.click(save);
+    await waitFor(() => {
+      expect(publish).toHaveBeenCalledWith({
+        manifest: {
+          name: "weekly-report",
+          version_label: "1.0",
+          description: "Every Friday",
+          declared_permissions: {},
+        },
+        instructions: "1. Collect the numbers\n2. Write the summary",
+      });
+    });
+    await waitFor(() => {
+      expect(allow).toHaveBeenCalledWith(BOT.id, "s1", "sv1");
     });
   });
 

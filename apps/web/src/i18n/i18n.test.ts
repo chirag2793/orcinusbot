@@ -37,6 +37,7 @@ const SAMPLE_ICU_VALUES: Readonly<
   link: (chunks) => chunks,
   deviceId: "dev-01",
   addr: "127.0.0.1:8081",
+  skill: "weekly-report",
   version: "0.1.0",
   actionLabel: "manage vault secrets",
   requiredRoles: "owner, admin",

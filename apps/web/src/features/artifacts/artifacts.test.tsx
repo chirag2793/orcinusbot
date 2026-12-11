@@ -43,7 +43,7 @@ describe("files", () => {
     expect(await screen.findByText(/No files yet/)).toBeTruthy();
   });
 
-  it("groups files by kind and shows text as text, never as markup", async () => {
+  it("offers each kind as a filter and shows text as text, never as markup", async () => {
     const api = createApiClient();
     vi.spyOn(api, "listArtifacts").mockResolvedValue([
       file(),
@@ -66,6 +66,48 @@ describe("files", () => {
     expect(link.getAttribute("href")).toContain(
       `/v1/bots/${BOT.id}/artifacts/file?path=summary.md`,
     );
+  });
+
+  it("narrows the files by type and by name, in a grid or a list, and closes the panel", async () => {
+    const api = createApiClient();
+    vi.spyOn(api, "listArtifacts").mockResolvedValue([
+      file(),
+      file({ path: "q3.docx", name: "q3.docx", kind: "document", previewable: false }),
+    ]);
+    vi.spyOn(api, "previewArtifact").mockResolvedValue({
+      path: "summary.md",
+      text: "hello",
+      truncated: false,
+    });
+    vi.spyOn(api, "artifactHistory").mockResolvedValue([]);
+    mount(api);
+
+    await screen.findByRole("button", { name: /summary\.md/ });
+    fireEvent.click(screen.getByRole("button", { name: "Documents" }));
+    expect(screen.queryByRole("button", { name: /summary\.md/ })).toBeNull();
+    expect(screen.getByRole("button", { name: /q3\.docx/ })).toBeTruthy();
+    fireEvent.click(screen.getByRole("button", { name: "All files" }));
+    fireEvent.change(screen.getByRole("searchbox", { name: "Search files" }), {
+      target: { value: "SUMM" },
+    });
+    expect(screen.queryByRole("button", { name: /q3\.docx/ })).toBeNull();
+    fireEvent.change(screen.getByRole("searchbox", { name: "Search files" }), {
+      target: { value: "zzz" },
+    });
+    expect(screen.getByText("No files match.")).toBeTruthy();
+    fireEvent.change(screen.getByRole("searchbox", { name: "Search files" }), {
+      target: { value: "" },
+    });
+
+    expect(document.querySelector(".card-grid")).not.toBeNull();
+    fireEvent.click(screen.getByRole("button", { name: "List" }));
+    expect(document.querySelector(".file-list")).not.toBeNull();
+    expect(document.querySelector(".card-grid")).toBeNull();
+
+    fireEvent.click(screen.getByRole("button", { name: /summary\.md/ }));
+    expect(await screen.findByRole("complementary", { name: "summary.md" })).toBeTruthy();
+    fireEvent.click(screen.getByRole("button", { name: "Close" }));
+    expect(screen.queryByRole("complementary", { name: "summary.md" })).toBeNull();
   });
 
   it("does not ask for a text preview of a binary file", async () => {

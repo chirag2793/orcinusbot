@@ -3,21 +3,27 @@ import { FormattedMessage, useIntl } from "react-intl";
 import type { BotRecord } from "../../api/types";
 import { Banner } from "../../components/ui";
 import { useUgglaApp } from "../../state/sessionStore";
+import { BotAvatar } from "../chat/BotAvatar";
 
 export interface BotPickerProps {
   readonly selectedId: string | null;
   readonly onSelect: (bot: BotRecord) => void;
+  /** Called once the bots are known, so a page can tell "no bots" from "still loading". */
+  readonly onLoaded?: (bots: readonly BotRecord[]) => void;
 }
 
-/** A list of the organisation's bots to choose from. A list of buttons, not a native select,
- *  so it follows the app's light and dark themes. The first bot is chosen when none is. */
-export function BotPicker({ selectedId, onSelect }: BotPickerProps): React.ReactElement {
+/** The organisation's bots as a row of owls to choose from, for the head of a page. A list of
+ *  buttons, not a native select, so it follows the app's light and dark themes. The first bot
+ *  is chosen when none is. */
+export function BotPicker({ selectedId, onSelect, onLoaded }: BotPickerProps): React.ReactElement {
   const { api } = useUgglaApp();
   const intl = useIntl();
   const [bots, setBots] = React.useState<readonly BotRecord[] | null>(null);
   const [error, setError] = React.useState<string | null>(null);
   const onSelectRef = React.useRef(onSelect);
   onSelectRef.current = onSelect;
+  const onLoadedRef = React.useRef(onLoaded);
+  onLoadedRef.current = onLoaded;
 
   React.useEffect(() => {
     let stopped = false;
@@ -28,6 +34,7 @@ export function BotPicker({ selectedId, onSelect }: BotPickerProps): React.React
           return;
         }
         setBots(next);
+        onLoadedRef.current?.(next);
         const first = next[0];
         if (selectedId === null && first !== undefined) {
           onSelectRef.current(first);
@@ -61,14 +68,14 @@ export function BotPicker({ selectedId, onSelect }: BotPickerProps): React.React
   }
   return (
     <ul
-      className="pages__list"
+      className="bot-switch"
       aria-label={intl.formatMessage({ id: "botPicker.label", defaultMessage: "Bots" })}
     >
       {(bots ?? []).map((bot) => (
         <li key={bot.id}>
           <button
             type="button"
-            className="pages__item"
+            className="bot-switch__item"
             aria-current={bot.id === selectedId ? "true" : undefined}
             onClick={() => {
               // Choosing the bot already shown changes nothing. Callers clear their data
@@ -78,7 +85,8 @@ export function BotPicker({ selectedId, onSelect }: BotPickerProps): React.React
               }
             }}
           >
-            <span className="pages__title">{bot.name}</span>
+            <BotAvatar name={bot.name} config={bot.config} size={24} />
+            <span>{bot.name}</span>
           </button>
         </li>
       ))}

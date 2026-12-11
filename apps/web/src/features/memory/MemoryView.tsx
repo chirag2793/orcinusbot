@@ -1,7 +1,9 @@
 import * as React from "react";
 import { FormattedMessage, useIntl } from "react-intl";
 import type { BotRecord, MemoryItem } from "../../api/types";
-import { Badge, Banner, Button, Card, ConfirmDialog, Textarea } from "../../components/ui";
+import { Brain, Pencil, Trash2 } from "lucide-react";
+import { EmptyState } from "../../components/EmptyState";
+import { Badge, Banner, Button, ConfirmDialog, Input, Textarea } from "../../components/ui";
 import { formatExplicitTimestamp } from "../../i18n";
 import { useUgglaApp } from "../../state/sessionStore";
 import { BotPicker } from "./BotPicker";
@@ -80,14 +82,34 @@ export function MemoryView({
         }
       : {};
 
-  const pending = (items ?? []).filter((m) => m.status === "pending");
-  const active = (items ?? []).filter((m) => m.status === "active");
+  const [query, setQuery] = React.useState("");
+  const draftRef = React.useRef<HTMLTextAreaElement>(null);
+  const needle = query.trim().toLowerCase();
+  const shownItems = (items ?? []).filter(
+    (m) => needle === "" || m.content.toLowerCase().includes(needle),
+  );
+  const pending = shownItems.filter((m) => m.status === "pending");
+  const active = shownItems.filter((m) => m.status === "active");
 
-  const row = (memory: MemoryItem): React.ReactElement => {
+  /** Where a memory came from, in words: told by the person, learned in a chat, or taken from
+   *  untrusted content. */
+  const sourceOf = (memory: MemoryItem): React.ReactNode =>
+    memory.tainted_source ? (
+      <Badge variant="taint">
+        <FormattedMessage id="memory.tainted" defaultMessage="Learned from untrusted content" />
+      </Badge>
+    ) : memory.source_run !== null ? (
+      <FormattedMessage id="memory.fromChat" defaultMessage="Learned in a chat" />
+    ) : (
+      <FormattedMessage id="memory.fromYou" defaultMessage="You told it" />
+    );
+
+  const card = (memory: MemoryItem): React.ReactElement => {
     const isEditing = editing?.id === memory.id;
+    const isPending = memory.status === "pending";
     return (
-      <li key={memory.id} className="stack">
-        <Card>
+      <li key={memory.id}>
+        <article className={`work-card${isPending ? " work-card--pending" : ""}`}>
           {isEditing ? (
             <div className="stack">
               <Textarea
@@ -101,7 +123,7 @@ export function MemoryView({
                 }}
                 {...tooLongError(editing.text)}
               />
-              <div>
+              <div className="work-card__actions">
                 <Button
                   size="sm"
                   disabled={editing.text.trim() === "" || tooLong(editing.text)}
@@ -111,7 +133,7 @@ export function MemoryView({
                   }}
                 >
                   <FormattedMessage id="memory.save" defaultMessage="Save" />
-                </Button>{" "}
+                </Button>
                 <Button
                   size="sm"
                   variant="ghost"
@@ -124,85 +146,79 @@ export function MemoryView({
               </div>
             </div>
           ) : (
-            <div className="stack">
-              <p>{memory.content}</p>
-              <small>
-                {formatExplicitTimestamp(memory.created_at, "UTC")}{" "}
-                {memory.tainted_source ? (
-                  <Badge variant="taint">
-                    <FormattedMessage
-                      id="memory.tainted"
-                      defaultMessage="Learned from untrusted content"
-                    />
-                  </Badge>
-                ) : null}
-                {memory.status === "pending" ? (
-                  <Badge variant="warning">
-                    <FormattedMessage
-                      id="memory.pending"
-                      defaultMessage="Waiting for your approval"
-                    />
-                  </Badge>
-                ) : null}
-              </small>
-              <div>
-                {memory.status === "pending" ? (
-                  <>
-                    <Button
-                      size="sm"
-                      onClick={() => {
-                        act(api.approveMemory(memory.id));
-                      }}
-                    >
-                      <FormattedMessage id="memory.approve" defaultMessage="Approve" />
-                    </Button>{" "}
-                  </>
-                ) : null}
-                <Button
-                  size="sm"
-                  variant="secondary"
-                  onClick={() => {
-                    setEditing({ id: memory.id, text: memory.content });
-                  }}
-                >
-                  <FormattedMessage id="memory.edit" defaultMessage="Edit" />
-                </Button>{" "}
-                <Button
-                  size="sm"
-                  variant="ghost"
-                  onClick={() => {
-                    setRemoving(memory);
-                  }}
-                >
-                  <FormattedMessage id="memory.delete" defaultMessage="Delete" />
-                </Button>
+            <>
+              <p className="work-card__body">{memory.content}</p>
+              {isPending ? (
+                <Badge variant="warning">
+                  <FormattedMessage
+                    id="memory.pending"
+                    defaultMessage="Waiting for your approval"
+                  />
+                </Badge>
+              ) : null}
+              <div className="work-card__meta">
+                <span>{sourceOf(memory)}</span>
+                <span aria-hidden="true">·</span>
+                <span>{formatExplicitTimestamp(memory.created_at, "UTC")}</span>
               </div>
-            </div>
+              <div className="work-card__actions">
+                {isPending ? (
+                  <Button
+                    size="sm"
+                    onClick={() => {
+                      act(api.approveMemory(memory.id));
+                    }}
+                  >
+                    <FormattedMessage id="memory.approve" defaultMessage="Approve" />
+                  </Button>
+                ) : null}
+                <span className="work-card__hover">
+                  <Button
+                    size="sm"
+                    variant="ghost"
+                    aria-label={intl.formatMessage({ id: "memory.edit", defaultMessage: "Edit" })}
+                    onClick={() => {
+                      setEditing({ id: memory.id, text: memory.content });
+                    }}
+                  >
+                    <Pencil size={14} aria-hidden="true" />
+                  </Button>
+                  <Button
+                    size="sm"
+                    variant="ghost"
+                    aria-label={intl.formatMessage({
+                      id: "memory.delete",
+                      defaultMessage: "Delete",
+                    })}
+                    onClick={() => {
+                      setRemoving(memory);
+                    }}
+                  >
+                    <Trash2 size={14} aria-hidden="true" />
+                  </Button>
+                </span>
+              </div>
+            </>
           )}
-        </Card>
+        </article>
       </li>
     );
   };
 
   return (
-    <Root className="stack" aria-labelledby="memory-title">
-      <header className="stack">
-        <Heading id="memory-title">
-          <FormattedMessage id="memory.title" defaultMessage="Memory" />
-        </Heading>
-        <p className="ui-card__description">
-          <FormattedMessage
-            id="memory.description"
-            defaultMessage="What each bot remembers about you and your work. Correct or remove anything; nothing learned from untrusted content is used until you approve it."
-          />
-        </p>
-      </header>
-      {error !== null ? (
-        <Banner variant="danger" role="alert">
-          {error}
-        </Banner>
-      ) : null}
-      <div className={fixedBot ? "stack" : "pages"}>
+    <Root className="work-page" aria-labelledby="memory-title">
+      <header className="work-page__head">
+        <div className="work-page__intro">
+          <Heading id="memory-title">
+            <FormattedMessage id="memory.title" defaultMessage="Memory" />
+          </Heading>
+          <p>
+            <FormattedMessage
+              id="memory.description"
+              defaultMessage="What each bot remembers about you and your work. Correct or remove anything; nothing learned from untrusted content is used until you approve it."
+            />
+          </p>
+        </div>
         {fixedBot ? null : (
           <BotPicker
             selectedId={botId}
@@ -212,65 +228,111 @@ export function MemoryView({
             }}
           />
         )}
-        <div className="stack">
-          {bot !== null ? (
-            <Card>
-              <div className="stack">
-                <Textarea
-                  label={intl.formatMessage(
-                    {
-                      id: "memory.addLabel",
-                      defaultMessage: "Teach {botName} something to remember",
-                    },
-                    { botName: bot.name },
-                  )}
-                  value={draft}
-                  onChange={(event) => {
-                    setDraft(event.target.value);
-                  }}
-                  {...tooLongError(draft)}
-                />
-                <div>
-                  <Button
-                    size="sm"
-                    disabled={draft.trim() === "" || tooLong(draft)}
-                    onClick={() => {
-                      act(api.addMemory(bot.id, draft.trim()));
-                      setDraft("");
-                    }}
-                  >
-                    <FormattedMessage id="memory.add" defaultMessage="Remember this" />
-                  </Button>
-                </div>
-              </div>
-            </Card>
-          ) : null}
-          {items !== null && items.length === 0 ? (
-            <p>
-              <FormattedMessage
-                id="memory.empty"
-                defaultMessage="Nothing remembered yet. Tell the bot something above, or it will pick things up as you work together."
-              />
-            </p>
-          ) : null}
-          {pending.length > 0 ? (
-            <section className="stack" aria-label="Pending">
-              <h2>
-                <FormattedMessage id="memory.pendingTitle" defaultMessage="Needs your approval" />
-              </h2>
-              <ul className="stack">{pending.map(row)}</ul>
-            </section>
-          ) : null}
-          {active.length > 0 ? (
-            <section className="stack" aria-label="Remembered">
-              <h2>
-                <FormattedMessage id="memory.activeTitle" defaultMessage="Remembered" />
-              </h2>
-              <ul className="stack">{active.map(row)}</ul>
-            </section>
-          ) : null}
+      </header>
+      {error !== null ? (
+        <Banner variant="danger" role="alert">
+          {error}
+        </Banner>
+      ) : null}
+      {bot !== null ? (
+        <div className="teach-row">
+          <Textarea
+            ref={draftRef}
+            rows={2}
+            label={intl.formatMessage(
+              {
+                id: "memory.addLabel",
+                defaultMessage: "Teach {botName} something to remember",
+              },
+              { botName: bot.name },
+            )}
+            value={draft}
+            onChange={(event) => {
+              setDraft(event.target.value);
+            }}
+            {...tooLongError(draft)}
+          />
+          <Button
+            disabled={draft.trim() === "" || tooLong(draft)}
+            onClick={() => {
+              act(api.addMemory(bot.id, draft.trim()));
+              setDraft("");
+            }}
+          >
+            <FormattedMessage id="memory.add" defaultMessage="Remember this" />
+          </Button>
         </div>
-      </div>
+      ) : null}
+      {items !== null && items.length === 0 && bot !== null ? (
+        <EmptyState
+          bot={bot}
+          icon={Brain}
+          title={intl.formatMessage({
+            id: "memory.emptyTitle",
+            defaultMessage: "Nothing remembered yet",
+          })}
+          action={
+            <Button
+              variant="secondary"
+              onClick={() => {
+                draftRef.current?.focus();
+              }}
+            >
+              <FormattedMessage
+                id="memory.emptyAction"
+                defaultMessage="Teach {botName} something"
+                values={{ botName: bot.name }}
+              />
+            </Button>
+          }
+        >
+          <FormattedMessage
+            id="memory.emptyText"
+            defaultMessage="Tell {botName} something above, or it will pick things up as you work together."
+            values={{ botName: bot.name }}
+          />
+        </EmptyState>
+      ) : null}
+      {(items?.length ?? 0) >= 6 ? (
+        <Input
+          className="work-search"
+          type="search"
+          hideLabel
+          label={intl.formatMessage({
+            id: "memory.search",
+            defaultMessage: "Search memories",
+          })}
+          placeholder={intl.formatMessage({
+            id: "memory.searchPlaceholder",
+            defaultMessage: "Search memories",
+          })}
+          value={query}
+          onChange={(event) => {
+            setQuery(event.target.value);
+          }}
+        />
+      ) : null}
+      {pending.length > 0 ? (
+        <section className="work-page__section" aria-label="Pending">
+          <h2>
+            <FormattedMessage id="memory.pendingTitle" defaultMessage="Needs your approval" />
+          </h2>
+          <ul className="card-grid">{pending.map(card)}</ul>
+        </section>
+      ) : null}
+      {active.length > 0 ? (
+        <section className="work-page__section" aria-label="Remembered">
+          <h2>
+            <FormattedMessage id="memory.activeTitle" defaultMessage="Remembered" />
+          </h2>
+          <ul className="card-grid">{active.map(card)}</ul>
+        </section>
+      ) : null}
+      {items !== null && items.length > 0 && shownItems.length === 0 ? (
+        <p>
+          <FormattedMessage id="memory.noMatch" defaultMessage="Nothing matches that search." />
+        </p>
+      ) : null}
       <ConfirmDialog
         open={removing !== null}
         onOpenChange={(open) => {

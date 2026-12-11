@@ -281,6 +281,23 @@ export interface SkillSummary {
   readonly name: string;
   readonly versions: readonly SkillVersionSummary[];
 }
+/** What a new skill is written as: a name, what it is for, and the steps to follow. */
+export interface SkillBundleReq {
+  readonly manifest: {
+    readonly name: string;
+    readonly version_label: string;
+    readonly description: string;
+    readonly declared_permissions: Record<string, never>;
+  };
+  readonly instructions: string;
+}
+/** The version a new skill was saved as. */
+export interface PublishedSkill {
+  readonly skill_id: string;
+  readonly version_id: string;
+  readonly version: number;
+  readonly digest_hex: string;
+}
 /** A skill a bot may use, pinned to one version. */
 export interface BotSkill {
   readonly skill_id: string;

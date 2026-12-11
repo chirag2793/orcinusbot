@@ -1556,6 +1556,126 @@ async function handleApiRequest(
     return true;
   }
 
+  // Files, memory and skills: a little sample content so these pages can be looked at.
+  {
+    const parts = pathname.split("/");
+    const isBotPage =
+      parts.length >= 5 &&
+      parts.length <= 6 &&
+      parts[1] === "v1" &&
+      parts[2] === "bots" &&
+      ["artifacts", "memories", "skills"].includes(parts[4] ?? "");
+    const bot = isBotPage
+      ? [pathname, parts[3] ?? "", parts[4], parts[5] ? `/${parts[5]}` : undefined]
+      : null;
+    if (bot && method === "GET") {
+      const what = bot[2];
+      const sub = bot[3];
+      if (what === "artifacts" && sub === "/preview") {
+        sendJson(res, 200, {
+          path: "summary.md",
+          text: "# Q3 summary\n\nRevenue grew by ten percent.",
+          truncated: false,
+        });
+      } else if (what === "artifacts" && sub === "/history") {
+        sendJson(res, 200, [
+          { id: "h2", saved_at: "2026-12-09T09:00:00Z", existed: true, size: 1800 },
+          { id: "h1", saved_at: "2026-12-08T09:00:00Z", existed: false, size: 0 },
+        ]);
+      } else if (what === "artifacts") {
+        sendJson(res, 200, [
+          {
+            path: "summary.md",
+            name: "summary.md",
+            kind: "markdown",
+            size: 2048,
+            modified_at: "2026-12-10T09:00:00Z",
+            previewable: true,
+          },
+          {
+            path: "reports/q3.docx",
+            name: "q3.docx",
+            kind: "document",
+            size: 48200,
+            modified_at: "2026-12-09T15:00:00Z",
+            previewable: false,
+          },
+          {
+            path: "budget.xlsx",
+            name: "budget.xlsx",
+            kind: "spreadsheet",
+            size: 91000,
+            modified_at: "2026-12-08T11:00:00Z",
+            previewable: false,
+          },
+          {
+            path: "deck.pptx",
+            name: "deck.pptx",
+            kind: "presentation",
+            size: 1200000,
+            modified_at: "2026-12-07T11:00:00Z",
+            previewable: false,
+          },
+        ]);
+      } else if (what === "memories") {
+        sendJson(res, 200, [
+          {
+            id: "m1",
+            bot_id: bot[1],
+            content: "Prefers weekly summaries on Monday morning.",
+            status: "active",
+            tainted_source: false,
+            source_run: null,
+            created_at: "2026-12-01T09:00:00Z",
+          },
+          {
+            id: "m2",
+            bot_id: bot[1],
+            content: "Works in euros and uses metric units.",
+            status: "active",
+            tainted_source: false,
+            source_run: "run-1",
+            created_at: "2026-12-03T09:00:00Z",
+          },
+          {
+            id: "m3",
+            bot_id: bot[1],
+            content: "The vendor portal needs a code sent by email.",
+            status: "pending",
+            tainted_source: true,
+            source_run: "run-2",
+            created_at: "2026-12-05T09:00:00Z",
+          },
+        ]);
+      } else {
+        sendJson(res, 200, [{ skill_id: "s1", name: "weekly-report", version_id: "v1" }]);
+      }
+      return true;
+    }
+  }
+  if (pathname === "/v1/skills" && method === "GET") {
+    sendJson(res, 200, [
+      {
+        id: "s1",
+        name: "weekly-report",
+        versions: [
+          { id: "v1", version: 1, digest_hex: "00", created_at: "2026-12-01T09:00:00Z" },
+          { id: "v2", version: 2, digest_hex: "11", created_at: "2026-12-05T09:00:00Z" },
+        ],
+      },
+      {
+        id: "s2",
+        name: "file-expenses",
+        versions: [{ id: "w1", version: 1, digest_hex: "22", created_at: "2026-12-02T09:00:00Z" }],
+      },
+    ]);
+    return true;
+  }
+  if (pathname === "/v1/proposals" && method === "GET") {
+    sendJson(res, 200, []);
+    return true;
+  }
+
   // Bots
   if (pathname === "/v1/bots" && method === "GET") {
     sendJson(
