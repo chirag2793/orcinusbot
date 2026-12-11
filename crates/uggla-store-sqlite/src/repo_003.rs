@@ -752,6 +752,27 @@ impl ApprovalRepo for SqliteOrgScope {
         rows.iter().map(parse_approval).collect()
     }
 
+    async fn list_decided_since(
+        &self,
+        since: DateTime<Utc>,
+        limit: u32,
+    ) -> Result<Vec<ApprovalRecord>, StoreError> {
+        let rows = sqlx::query(
+            "SELECT id, org_id, run_id, step_no, request_hash, summary, risk_class, origin, tainted,
+                    state, expires_at, decided_by, decided_at, decision_scope, decision_sig, created_at
+             FROM approvals
+             WHERE org_id = ?1 AND decided_at IS NOT NULL AND decided_at >= ?2
+             ORDER BY decided_at DESC LIMIT ?3",
+        )
+        .bind(self.org_id.as_uuid().as_bytes().as_slice())
+        .bind(audit::format_timestamp_rfc3339(audit::normalize_timestamp(since)))
+        .bind(i64::from(limit))
+        .fetch_all(&self.pool)
+        .await
+        .map_err(map_sqlx_error)?;
+        rows.iter().map(parse_approval).collect()
+    }
+
     async fn decide(
         &self,
         id: Uuid,

@@ -2161,6 +2161,46 @@
         }
       }
     },
+    "/v1/settings/model/residency-waiver": {
+      "put": {
+        "operationId": "putResidencyWaiver",
+        "summary": "Accept the current provider's unverified data retention for an EU organisation",
+        "responses": {
+          "200": {
+            "description": "Recorded",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ModelSettingsView"
+                }
+              }
+            }
+          },
+          "default": {
+            "$ref": "#/components/responses/ApiError"
+          }
+        }
+      },
+      "delete": {
+        "operationId": "deleteResidencyWaiver",
+        "summary": "Withdraw the acceptance; runs are blocked again",
+        "responses": {
+          "200": {
+            "description": "Withdrawn",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ModelSettingsView"
+                }
+              }
+            }
+          },
+          "default": {
+            "$ref": "#/components/responses/ApiError"
+          }
+        }
+      }
+    },
     "/v1/runs/{id}/pause": {
       "parameters": [
         {
@@ -2711,6 +2751,50 @@
           }
         }
       }
+    },
+    "/v1/updates": {
+      "get": {
+        "operationId": "getUpdates",
+        "summary": "Whether a newer release exists (informs only; off unless UGGLA_UPDATE_CHECK is on)",
+        "responses": {
+          "200": {
+            "description": "Update status",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/UpdateStatus"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/v1/approvals/{id}/preview": {
+      "parameters": [
+        {
+          "$ref": "#/components/parameters/ResourceId"
+        }
+      ],
+      "get": {
+        "operationId": "getApprovalPreview",
+        "summary": "What approving would do to one of the person's own files, as a diff (memory only; null when none)",
+        "responses": {
+          "200": {
+            "description": "The preview",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApprovalPreview"
+                }
+              }
+            }
+          },
+          "404": {
+            "$ref": "#/components/responses/ApiError"
+          }
+        }
+      }
     }
   },
   "components": {
@@ -2777,6 +2861,10 @@
           },
           "edition": {
             "$ref": "#/components/schemas/Edition"
+          },
+          "version": {
+            "type": "string",
+            "description": "The server's release version, for bug reports."
           },
           "error": {
             "type": "string"
@@ -3490,6 +3578,10 @@
             "items": {
               "$ref": "#/components/schemas/StoredFallbackEntry"
             }
+          },
+          "cheapest_first": {
+            "type": "boolean",
+            "description": "Try the cheapest approved model first instead of going down the list in order. Only models on the same provider as the running model are tried."
           }
         }
       },
@@ -4587,7 +4679,16 @@
       },
       "ModelSettingsView": {
         "type": "object",
-        "required": ["source", "provider", "base_url", "has_key", "key_hint", "providers"],
+        "required": [
+          "source",
+          "provider",
+          "base_url",
+          "has_key",
+          "key_hint",
+          "providers",
+          "residency",
+          "residency_waiver_at"
+        ],
         "properties": {
           "source": {
             "type": "string",
@@ -4610,6 +4711,16 @@
             "items": {
               "type": "string"
             }
+          },
+          "residency": {
+            "type": "string",
+            "enum": ["eu", "other"],
+            "description": "With eu, a provider with unverified data retention is blocked until an owner accepts it."
+          },
+          "residency_waiver_at": {
+            "type": ["string", "null"],
+            "format": "date-time",
+            "description": "When an owner accepted the current provider's unverified data retention."
           }
         }
       },
@@ -4902,6 +5013,42 @@
           },
           "label": {
             "type": "string"
+          }
+        }
+      },
+      "UpdateStatus": {
+        "type": "object",
+        "required": ["enabled", "current", "available", "check_failed"],
+        "properties": {
+          "enabled": {
+            "type": "boolean"
+          },
+          "current": {
+            "type": "string"
+          },
+          "available": {
+            "type": "boolean"
+          },
+          "latest": {
+            "type": ["string", "null"]
+          },
+          "notes": {
+            "type": ["string", "null"]
+          },
+          "url": {
+            "type": ["string", "null"]
+          },
+          "check_failed": {
+            "type": "boolean"
+          }
+        }
+      },
+      "ApprovalPreview": {
+        "type": "object",
+        "required": ["preview"],
+        "properties": {
+          "preview": {
+            "type": ["string", "null"]
           }
         }
       }

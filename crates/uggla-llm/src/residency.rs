@@ -82,8 +82,6 @@ pub async fn stream_with_fallback(
     Err(last_err.unwrap_or_else(|| LlmError::InvalidConfig("all fallback providers failed".into())))
 }
 
-const STATIC_ZDR_AUDIT_SALT: [u8; 32] = *b"uggla-zdr-audit-salt-v1-003-!!!!";
-
 #[derive(Serialize)]
 struct ZdrAuditPayload<'a> {
     provider_id: &'a str,
@@ -91,15 +89,21 @@ struct ZdrAuditPayload<'a> {
     allowed: bool,
 }
 
-fn zdr_audit_hmac(provider_id: &str, action: &str, allowed: bool) -> Result<[u8; 32], LlmError> {
-    audit::compute_payload_hmac(
-        &STATIC_ZDR_AUDIT_SALT,
+async fn zdr_audit_hmac(
+    scope: &dyn OrgScope,
+    provider_id: &str,
+    action: &str,
+    allowed: bool,
+) -> Result<[u8; 32], LlmError> {
+    audit::scoped_payload_hmac(
+        scope.audit(),
         &ZdrAuditPayload {
             provider_id,
             action,
             allowed,
         },
     )
+    .await
     .map_err(|e| LlmError::InvalidConfig(format!("zdr audit hmac: {e}")))
 }
 
@@ -125,7 +129,7 @@ pub async fn decide_and_audit_provider_from_store(
 
     match &dec {
         Decision::Allow => {
-            let phmac = zdr_audit_hmac(provider_id, "allow", true)?;
+            let phmac = zdr_audit_hmac(scope, provider_id, "allow", true).await?;
             let _ = scope
                 .audit()
                 .append(NewAudit {
@@ -139,7 +143,7 @@ pub async fn decide_and_audit_provider_from_store(
             Ok(dec)
         }
         Decision::AllowWithWaiver(_) => {
-            let phmac = zdr_audit_hmac(provider_id, "allow_waiver", true)?;
+            let phmac = zdr_audit_hmac(scope, provider_id, "allow_waiver", true).await?;
             let _ = scope
                 .audit()
                 .append(NewAudit {
@@ -153,7 +157,7 @@ pub async fn decide_and_audit_provider_from_store(
             Ok(dec)
         }
         Decision::Block(reason) => {
-            let phmac = zdr_audit_hmac(provider_id, "block", false)?;
+            let phmac = zdr_audit_hmac(scope, provider_id, "block", false).await?;
             let _ = scope
                 .audit()
                 .append(NewAudit {
@@ -194,7 +198,7 @@ pub async fn grant_zdr_waiver(
         .await
         .map_err(|e| LlmError::InvalidConfig(format!("upsert zdr waiver: {e}")))?;
 
-    let phmac = zdr_audit_hmac(provider_id, "waiver_granted", true)?;
+    let phmac = zdr_audit_hmac(scope, provider_id, "waiver_granted", true).await?;
     scope
         .audit()
         .append(NewAudit {
@@ -230,7 +234,7 @@ pub async fn revoke_zdr_waiver(
             .await
             .map_err(|e| LlmError::InvalidConfig(format!("revoke zdr waiver: {e}")))?;
     }
-    let phmac = zdr_audit_hmac(provider_id, "waiver_revoked", false)?;
+    let phmac = zdr_audit_hmac(scope, provider_id, "waiver_revoked", false).await?;
     scope
         .audit()
         .append(NewAudit {

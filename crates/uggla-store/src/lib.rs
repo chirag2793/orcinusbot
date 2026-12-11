@@ -27,10 +27,10 @@ pub use models::{
     EventDeliveryState, EventSubscriptionRecord, ExtensionPairingRecord, GpuDeviceRecord,
     GpuDeviceState, GpuIsolationKind, GpuPoolRecord, GuestFormat, GuestImageExtraMetadata,
     GuestImageRecord, GuestOs, HelpRequestReason, HelpRequestRecord, HelpRequestState, ImportMode,
-    ImportSessionRecord, ImportSource, LocalPcGrantMode, LocalPcGrantRecord, MediaArtifactRecord,
-    MemoryRecord, MemoryStatus, MessageRecord, MessageRole, NewAudit, NewSecretRecord,
-    OrganizationRecord, PageRecord, PolicyLockStateRecord, PolicyRuleRecord, ProposalKind,
-    ProposalRecord, ProposalState, ProviderConnectionRecord, ProviderZdrPolicyRecord,
+    ImportSessionRecord, ImportSource, LocalPcGrantMode, LocalPcGrantRecord, LoopDocRecord,
+    MediaArtifactRecord, MemoryRecord, MemoryStatus, MessageRecord, MessageRole, NewAudit,
+    NewSecretRecord, OrganizationRecord, PageRecord, PolicyLockStateRecord, PolicyRuleRecord,
+    ProposalKind, ProposalRecord, ProposalState, ProviderConnectionRecord, ProviderZdrPolicyRecord,
     ReceiptRecord, RetentionPolicyRecord, RoutineAutonomy, RoutineCatchup, RoutineFireRecord,
     RoutineFireState, RoutineRecord, RunRecord, RunState, RunStepRecord, SandboxDeviceRecord,
     SandboxHostRecord, SandboxRecord, SecretGrantRecord, SecretMetadataRecord, SessionNoteKind,
@@ -95,6 +95,7 @@ pub trait OrgScope: Send + Sync {
     fn computer(&self) -> &dyn ComputerRepo;
     fn session_notes(&self) -> &dyn SessionNoteRepo;
     fn run_pauses(&self) -> &dyn RunPauseRepo;
+    fn loop_docs(&self) -> &dyn LoopDocRepo;
     fn extra_surfaces(&self) -> &dyn ExtraSurfacesRepo;
 }
 
@@ -130,6 +131,8 @@ pub trait AuditRepo: Send + Sync {
     async fn verify(&self, from_seq: u64) -> Result<ChainReport, StoreError>;
     async fn rotate_chain_key(&self) -> Result<u32, StoreError>;
     async fn chain_key_versions(&self) -> Result<Vec<u32>, StoreError>;
+    /// Returns this org's secret `payload_hmac` salt (see [`audit::derive_payload_salt`]).
+    async fn payload_salt(&self) -> Result<Zeroizing<[u8; 32]>, StoreError>;
 }
 
 #[async_trait]
@@ -351,6 +354,12 @@ pub trait ApprovalRepo: Send + Sync {
     async fn get(&self, id: Uuid) -> Result<Option<ApprovalRecord>, StoreError>;
     async fn list_pending(&self) -> Result<Vec<ApprovalRecord>, StoreError>;
     async fn list_by_run(&self, run_id: Uuid) -> Result<Vec<ApprovalRecord>, StoreError>;
+    /// Approvals decided at or after `since`, newest first, at most `limit` (policy suggestions).
+    async fn list_decided_since(
+        &self,
+        since: DateTime<Utc>,
+        limit: u32,
+    ) -> Result<Vec<ApprovalRecord>, StoreError>;
     #[allow(clippy::too_many_arguments)]
     async fn decide(
         &self,
@@ -700,6 +709,18 @@ pub trait SessionNoteRepo: Send + Sync {
         session_id: Uuid,
         kind: SessionNoteKind,
     ) -> Result<Option<SessionNoteRecord>, StoreError>;
+}
+
+/// Small per-loop state documents (spec 018), keyed by (`kind`, `id`) within the org.
+#[async_trait]
+pub trait LoopDocRepo: Send + Sync {
+    /// Writes the document, replacing one with the same kind and id.
+    async fn put(&self, rec: LoopDocRecord) -> Result<(), StoreError>;
+    async fn get(&self, kind: &str, id: Uuid) -> Result<Option<LoopDocRecord>, StoreError>;
+    /// Documents of one kind, most recently updated first, at most `limit`.
+    async fn list(&self, kind: &str, limit: u32) -> Result<Vec<LoopDocRecord>, StoreError>;
+    /// Returns `true` when a document was removed.
+    async fn delete(&self, kind: &str, id: Uuid) -> Result<bool, StoreError>;
 }
 
 /// Runs the user paused (spec 017). A paused run stops at its next step and recovery leaves

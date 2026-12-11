@@ -7,8 +7,6 @@ use uuid::Uuid;
 use crate::decision::{ApprovalSigner, verify_decision_signature};
 use crate::error::ApprovalsError;
 
-const STATIC_APPROVAL_AUDIT_SALT: [u8; 32] = *b"uggla-approval-audit-salt-003!!!";
-
 #[derive(Debug, Clone)]
 pub struct ApprovalRequestInput {
     pub run_id: Uuid,
@@ -33,8 +31,13 @@ struct ApprovalAuditPayload<'a> {
     tainted: bool,
 }
 
-fn audit_hmac(payload: &ApprovalAuditPayload<'_>) -> Result<[u8; 32], ApprovalsError> {
-    audit::compute_payload_hmac(&STATIC_APPROVAL_AUDIT_SALT, payload).map_err(ApprovalsError::Store)
+async fn audit_hmac(
+    scope: &dyn OrgScope,
+    payload: &ApprovalAuditPayload<'_>,
+) -> Result<[u8; 32], ApprovalsError> {
+    audit::scoped_payload_hmac(scope.audit(), payload)
+        .await
+        .map_err(ApprovalsError::Store)
 }
 
 pub struct ApprovalService;
@@ -71,14 +74,18 @@ impl ApprovalService {
         };
         scope.approvals().create(rec.clone()).await?;
 
-        let phmac = audit_hmac(&ApprovalAuditPayload {
-            approval_id: id,
-            run_id: input.run_id,
-            step_no: input.step_no,
-            action: "request",
-            state: "pending",
-            tainted: input.tainted,
-        })?;
+        let phmac = audit_hmac(
+            scope,
+            &ApprovalAuditPayload {
+                approval_id: id,
+                run_id: input.run_id,
+                step_no: input.step_no,
+                action: "request",
+                state: "pending",
+                tainted: input.tainted,
+            },
+        )
+        .await?;
         scope
             .audit()
             .append(NewAudit {
@@ -163,14 +170,18 @@ impl ApprovalService {
                 .await?;
         }
 
-        let phmac = audit_hmac(&ApprovalAuditPayload {
-            approval_id,
-            run_id: updated.run_id,
-            step_no: updated.step_no,
-            action: "decide",
-            state,
-            tainted: updated.tainted,
-        })?;
+        let phmac = audit_hmac(
+            scope,
+            &ApprovalAuditPayload {
+                approval_id,
+                run_id: updated.run_id,
+                step_no: updated.step_no,
+                action: "decide",
+                state,
+                tainted: updated.tainted,
+            },
+        )
+        .await?;
         scope
             .audit()
             .append(NewAudit {

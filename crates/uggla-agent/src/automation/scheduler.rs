@@ -305,6 +305,10 @@ pub(crate) async fn start_run(
     else {
         return;
     };
+    // Event-driven goals (spec 018): the routine's goal becomes the run's.
+    if let Err(err) = crate::loops::goal::inherit_routine_goal(scope, run_id).await {
+        tracing::warn!(%run_id, %err, "could not give the routine's goal to its run");
+    }
     let claimed = scope
         .runs()
         .claim(run_id, &gov.worker_id, Utc::now(), RUN_LEASE_SECS)

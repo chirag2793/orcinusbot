@@ -11,9 +11,16 @@ import {
   type EnterprisePolicyLock,
   type SelectOption,
 } from "../../components/ui";
-import { formatExplicitTimestamp } from "../../i18n";
+import {
+  detectLocale,
+  formatExplicitTimestamp,
+  LOCALE_NAMES,
+  saveLocale,
+  SUPPORTED_LOCALES,
+} from "../../i18n";
 import { setInterfaceMode, useAdvancedMode } from "../../state/interfaceMode";
 import { useUgglaApp, type UiDensity } from "../../state/sessionStore";
+import { AboutCard } from "./AboutCard";
 import { ComputersSection } from "./ComputersSection";
 import { ModelKeyCard } from "./ModelKeyCard";
 import { ModelsSection } from "./ModelsSection";
@@ -381,6 +388,30 @@ export function SettingsView(): React.ReactElement {
                 />
 
                 <Select
+                  id="settings-language-select"
+                  label={intl.formatMessage({
+                    id: "settings.languageLabel",
+                    defaultMessage: "Language",
+                  })}
+                  hint={intl.formatMessage({
+                    id: "settings.languageHint",
+                    defaultMessage: "The page reloads to change language.",
+                  })}
+                  options={SUPPORTED_LOCALES.map((tag) => ({
+                    value: tag,
+                    label: LOCALE_NAMES[tag],
+                  }))}
+                  value={detectLocale()}
+                  onValueChange={(nextValue) => {
+                    const chosen = SUPPORTED_LOCALES.find((tag) => tag === nextValue);
+                    if (chosen !== undefined && chosen !== detectLocale()) {
+                      saveLocale(chosen);
+                      globalThis.location.reload();
+                    }
+                  }}
+                />
+
+                <Select
                   id="settings-timezone-select"
                   label={intl.formatMessage({
                     id: "settings.timeZoneLabel",
@@ -407,6 +438,8 @@ export function SettingsView(): React.ReactElement {
                 </p>
               </div>
             </Card>
+
+            <AboutCard />
           </>
         ) : null}
 

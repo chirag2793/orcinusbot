@@ -1,0 +1,81 @@
+# Changelog
+
+All notable changes to Uggla are listed here. The format follows
+[Keep a Changelog](https://keepachangelog.com/en/1.1.0/), and versions follow
+[Semantic Versioning](https://semver.org/). One version number is used everywhere: the binaries,
+`/healthz`, the web app, the packages and the git tag (`scripts/check-version.sh` enforces it).
+
+## [0.1.0-beta.1] - Unreleased
+
+First public beta, for Linux. Install the `.deb` (Debian 12+, Ubuntu 22.04+) or the signed
+`.tar.gz`, then open <http://127.0.0.1:8081>. See [docs/beta.md](docs/beta.md) for what works,
+what does not yet, and how to report a problem.
+
+### Added
+
+- Bots can edit part of a file (`edit_file`, undoable), list folders, find files by name and search
+  inside files.
+- The bot computer image includes Word, Excel, PowerPoint and PDF tooling and LibreOffice.
+- A chat turn lists the files and pages the run made, under its reply, with links to Files and
+  Pages; failed or stopped writes are not listed as made.
+- The app is available in German (a draft that needs review by a native speaker). Choose the
+  language in Settings > General; it is remembered, and otherwise follows the browser. The English
+  catalog has every UI message (`pnpm i18n:sync`; CI checks it) and any language is checked for the
+  same keys and placeholders.
+- A bot's own panel has Memory, Skills and Files tabs next to Settings, Threads, Pages and Folders.
+- Lists and readers stack on a phone-sized screen instead of scrolling sideways.
+- A stylesheet check keeps literal colours out of the CSS so light, dark and high-contrast reach
+  every element.
+- A bot can use a cheaper model for the steps that read tool output (`tool_followup_model`); usage
+  is recorded against the model that ran each step.
+- A model that keeps failing hands over to the approved fallback models on the same provider,
+  optionally cheapest first (Usage & Limits).
+- Bots can ask you a question with choices (`ask_user`; the choices show as buttons), and send a
+  workspace file to a web address (`upload_file`, approved each time and showing which file goes
+  where). Undo now also appears for edits and for changes to your own folders.
+- Bots can read a web page as text (`fetch_url`), download a file, read a spreadsheet
+  (`spreadsheet_read`), and change Word text as a tracked change (`docx_tracked_edit`).
+- Each release publishes `latest.json` for the update banner; a bot can have its own `fast_model`.
+- Routines can be scheduled in words ("every Monday at 8am"), with a preview of the next runs.
+- Connector OAuth tokens are refreshed automatically before they expire.
+- **Files**, **Memory** and **Skills** screens: what each bot made (preview, download, restore an
+  earlier version), what it remembers (edit, delete, approve what came from untrusted content), and
+  its skills (allow a version, remove, approve skills learned by watching).
+- Approvals to change or delete a file in a shared folder show a diff first, and the change can be
+  undone.
+- Bots can copy text files between a shared folder and their workspace (`local_files_import`,
+  `local_files_export`); exporting shows a diff, needs approval, and can be undone.
+- An update banner when a newer release exists (`UGGLA_UPDATE_CHECK=on`, off by default).
+- Connector calls that run long move to the background; the bot collects the result later with
+  `connector_task_result` (`UGGLA_CONNECTOR_DETACH_SECS`).
+- `UGGLA_FAST_MODEL` picks a cheaper model for conversation summaries.
+- `uggla` Debian package: the server, the web app with sign-in, a hardened systemd unit, and
+  maintainer scripts that create the service user and its secrets. `apt remove` keeps your data;
+  `apt purge` deletes it.
+- `install.sh uninstall` (keeps data) and `uninstall --purge` for the tarball.
+- Settings → Models shows when an EU-resident server blocks the chosen provider, and lets an owner
+  accept the provider's unverified data retention (recorded and audited as a ZDR waiver) or
+  withdraw it.
+- Settings → General → About shows the server version and copies details for a bug report.
+- `uggla-server --help` and `--version`; `/healthz` reports the version.
+- Bot computers can run on Podman (`UGGLA_SANDBOX=podman`) as well as Docker.
+- The release workflow builds, signs and publishes the Linux tarball, the `.deb`, SBOMs and
+  build provenance, and pushes the signed guest image.
+
+### Changed
+
+- With no `UGGLA_DB_PATH`, the database lives in the per-user data folder
+  (`$XDG_DATA_HOME/uggla`, else `~/.local/share/uggla`). An existing `./uggla-local.db` in the
+  working directory is still used.
+- Logs are readable lines on a terminal and JSON otherwise (`UGGLA_LOG_FORMAT` overrides); the
+  default level is `info`.
+- A run blocked by data residency now says why and what to do, instead of `ZdrUnverified`.
+- A database that cannot be unlocked explains the missing keychain and `UGGLA_DB_PASSPHRASE`.
+
+### Fixed
+
+- A ZDR waiver recorded for a provider was ignored by the run's residency guard, so EU runs stayed
+  blocked.
+- Stopping the service (`systemctl stop`, Ctrl-C) now drains open requests for up to 10 seconds
+  instead of dropping them; interrupted runs resume from their last step on the next start.
+- The web app no longer shows a blank page when a screen fails to render; it offers to reload.

@@ -1188,6 +1188,24 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/v1/settings/model/residency-waiver": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        /** Accept the current provider's unverified data retention for an EU organisation */
+        put: operations["putResidencyWaiver"];
+        post?: never;
+        /** Withdraw the acceptance; runs are blocked again */
+        delete: operations["deleteResidencyWaiver"];
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/v1/runs/{id}/pause": {
         parameters: {
             query?: never;
@@ -1490,6 +1508,42 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/v1/updates": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** Whether a newer release exists (informs only; off unless UGGLA_UPDATE_CHECK is on) */
+        get: operations["getUpdates"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/v1/approvals/{id}/preview": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                id: components["parameters"]["ResourceId"];
+            };
+            cookie?: never;
+        };
+        /** What approving would do to one of the person's own files, as a diff (memory only; null when none) */
+        get: operations["getApprovalPreview"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
 }
 export type webhooks = Record<string, never>;
 export interface components {
@@ -1500,6 +1554,8 @@ export interface components {
             /** @enum {string} */
             status: "ok" | "unhealthy";
             edition?: components["schemas"]["Edition"];
+            /** @description The server's release version, for bug reports. */
+            version?: string;
             error?: string;
         };
         ApiErrorBody: {
@@ -1750,6 +1806,8 @@ export interface components {
         StoredFallbackChain: {
             user_approved: boolean;
             chain: components["schemas"]["StoredFallbackEntry"][];
+            /** @description Try the cheapest approved model first instead of going down the list in order. Only models on the same provider as the running model are tried. */
+            cheapest_first?: boolean;
         };
         UsageSummaryTotals: {
             total_records: number;
@@ -2131,6 +2189,16 @@ export interface components {
             has_key: boolean;
             key_hint: string | null;
             providers: string[];
+            /**
+             * @description With eu, a provider with unverified data retention is blocked until an owner accepts it.
+             * @enum {string}
+             */
+            residency: "eu" | "other";
+            /**
+             * Format: date-time
+             * @description When an owner accepted the current provider's unverified data retention.
+             */
+            residency_waiver_at: string | null;
         };
         SaveModelReq: {
             provider: string;
@@ -2228,6 +2296,18 @@ export interface components {
             /** @enum {string} */
             kind: "file" | "page";
             label: string;
+        };
+        UpdateStatus: {
+            enabled: boolean;
+            current: string;
+            available: boolean;
+            latest?: string | null;
+            notes?: string | null;
+            url?: string | null;
+            check_failed: boolean;
+        };
+        ApprovalPreview: {
+            preview: string | null;
         };
     };
     responses: {
@@ -4083,6 +4163,48 @@ export interface operations {
             default: components["responses"]["ApiError"];
         };
     };
+    putResidencyWaiver: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Recorded */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ModelSettingsView"];
+                };
+            };
+            default: components["responses"]["ApiError"];
+        };
+    };
+    deleteResidencyWaiver: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Withdrawn */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ModelSettingsView"];
+                };
+            };
+            default: components["responses"]["ApiError"];
+        };
+    };
     pauseRun: {
         parameters: {
             query?: never;
@@ -4509,6 +4631,49 @@ export interface operations {
                 content?: never;
             };
             default: components["responses"]["ApiError"];
+        };
+    };
+    getUpdates: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Update status */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["UpdateStatus"];
+                };
+            };
+        };
+    };
+    getApprovalPreview: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                id: components["parameters"]["ResourceId"];
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description The preview */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ApprovalPreview"];
+                };
+            };
+            404: components["responses"]["ApiError"];
         };
     };
 }

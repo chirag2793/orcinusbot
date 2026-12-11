@@ -1,10 +1,10 @@
 import { afterEach, describe, expect, it, vi } from "vitest";
 import { cleanup, fireEvent, render, screen, waitFor, within } from "@testing-library/react";
 import { createApiClient } from "../../api/client";
-import type { BackgroundTask, RunActivity } from "../../api/types";
+import type { ActivityStep, BackgroundTask, RunActivity } from "../../api/types";
 import { AppIntlProvider } from "../../i18n";
 import { UgglaAppProvider } from "../../state/sessionStore";
-import { ActivityTimeline, RunSteps } from "./ActivityTimeline";
+import { ActivityTimeline, AnswerContext, RunSteps } from "./ActivityTimeline";
 import { BackgroundTasks, isTaskActive } from "./BackgroundTasks";
 
 const SESSION = "11111111-1111-4111-8111-111111111111";
@@ -413,6 +413,104 @@ describe("undoing a file write", () => {
     const api = createApiClient({ fetchImpl: () => Promise.resolve(new Response("{}")) });
     renderTimeline(api);
     expect(screen.queryByRole("button", { name: "Undo" })).toBeNull();
+  });
+});
+
+describe("undoing writes made by the other file tools", () => {
+  it("offers Undo for an edit and for a change to the person's own files", () => {
+    const api = createApiClient({ fetchImpl: () => Promise.resolve(new Response("{}")) });
+    for (const tool of [
+      "edit_file",
+      "local_files_write",
+      "local_files_delete",
+      "local_files_export",
+    ]) {
+      const step: ActivityStep = {
+        kind: "tool",
+        call_id: tool,
+        tool,
+        status: "completed",
+        summary_redacted: "done\nundo_id: 99999999-9999-4999-8999-999999999999",
+      };
+      const view = render(
+        <AppIntlProvider>
+          <UgglaAppProvider apiClient={api}>
+            <ActivityTimeline steps={[step]} botId="bot-1" />
+          </UgglaAppProvider>
+        </AppIntlProvider>,
+      );
+      expect(screen.getByRole("button", { name: "Undo" }), tool).toBeTruthy();
+      view.unmount();
+    }
+  });
+
+  it("offers no Undo for a tool that has nothing to undo", () => {
+    const api = createApiClient({ fetchImpl: () => Promise.resolve(new Response("{}")) });
+    const step: ActivityStep = {
+      kind: "tool",
+      call_id: "r",
+      tool: "read_file",
+      status: "completed",
+      summary_redacted: "undo_id: 99999999-9999-4999-8999-999999999999",
+    };
+    render(
+      <AppIntlProvider>
+        <UgglaAppProvider apiClient={api}>
+          <ActivityTimeline steps={[step]} botId="bot-1" />
+        </UgglaAppProvider>
+      </AppIntlProvider>,
+    );
+    expect(screen.queryByRole("button", { name: "Undo" })).toBeNull();
+  });
+});
+
+describe("a question from the bot", () => {
+  const asked = (args: string): ActivityStep => ({
+    kind: "tool",
+    call_id: "q1",
+    tool: "ask_user",
+    status: "completed",
+    args_redacted: args,
+  });
+
+  function renderQuestion(args: string, answer: ((text: string) => void) | null) {
+    const api = createApiClient({ fetchImpl: () => Promise.resolve(new Response("{}")) });
+    return render(
+      <AppIntlProvider>
+        <UgglaAppProvider apiClient={api}>
+          <AnswerContext.Provider value={answer}>
+            <ActivityTimeline steps={[asked(args)]} />
+          </AnswerContext.Provider>
+        </UgglaAppProvider>
+      </AppIntlProvider>,
+    );
+  }
+
+  it("shows the question with its choices and sends the one picked, once", () => {
+    const answer = vi.fn();
+    renderQuestion('{"question":"Which file?","options":["a.csv","b.csv"]}', answer);
+    expect(screen.getByText("Which file?")).toBeTruthy();
+    fireEvent.click(screen.getByRole("button", { name: "b.csv" }));
+    expect(answer).toHaveBeenCalledExactlyOnceWith("b.csv");
+    // The other choices are closed once one is made.
+    expect(screen.getByRole<HTMLButtonElement>("button", { name: "a.csv" }).disabled).toBe(true);
+  });
+
+  it("shows a free question as text, never as markup", () => {
+    renderQuestion('{"question":"Is <b>this</b> ok?"}', vi.fn());
+    expect(screen.getByText("Is <b>this</b> ok?")).toBeTruthy();
+    expect(document.querySelector("b")).toBeNull();
+    expect(screen.queryByRole("button")).toBeNull();
+  });
+
+  it("falls back to the plain tool line when the arguments are not a question", () => {
+    renderQuestion("not json", vi.fn());
+    expect(screen.getByText("Asked you a question")).toBeTruthy();
+  });
+
+  it("cannot be answered where the chat gave no way to", () => {
+    renderQuestion('{"question":"Which?","options":["x"]}', null);
+    expect(screen.getByRole<HTMLButtonElement>("button", { name: "x" }).disabled).toBe(true);
   });
 });
 

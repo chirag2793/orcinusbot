@@ -143,6 +143,7 @@ impl TeachRecorder {
                 version_label: "0.1.0-taught".into(),
                 description: format!("Taught workflow with {} steps", compiled_steps.len()),
                 declared_permissions: serde_json::json!({"mode": "taught_ui_replay"}),
+                checks: Vec::new(),
             },
             instructions,
         );

@@ -10,6 +10,8 @@ use crate::error::AgentError;
 pub enum StepKind {
     LlmCall,
     ToolCall,
+    /// A goal check (spec 018): the result holds the verdict.
+    Verify,
 }
 
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]

@@ -3,6 +3,13 @@
 # (no --no-sandbox, and the launcher wrapper that reads CHROMIUM_USER_FLAGS is bypassed; narrow seccomp in uggla-sandbox allows unprivileged userns), and network=none.
 FROM alpine:3.21
 
+# Office documents (Word, Excel, PowerPoint, PDF) are made and edited with python-docx, openpyxl,
+# python-pptx and pypdf; LibreOffice converts between formats and exports PDF. Checked by
+# scripts/check-guest-office.sh.
+
+# Exact versions with wheel hashes; see requirements.txt.
+COPY requirements.txt /tmp/guest-requirements.txt
+
 RUN apk add --no-cache \
       chromium \
       nss \
@@ -27,6 +34,16 @@ RUN apk add --no-cache \
       xdotool \
       scrot \
       xclip \
+      libreoffice-writer \
+      libreoffice-calc \
+      libreoffice-impress \
+      poppler-utils \
+      py3-openpyxl \
+      py3-lxml \
+      py3-pillow \
+    && pip install --no-cache-dir --break-system-packages --require-hashes --no-deps \
+         --only-binary=:all: -r /tmp/guest-requirements.txt \
+    && rm /tmp/guest-requirements.txt \
     && mkdir -p /workspace /workspace/.chrome-profile /run/uggla-chan \
     && chown -R 65534:65534 /workspace
 

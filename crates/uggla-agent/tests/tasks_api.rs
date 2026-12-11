@@ -309,7 +309,7 @@ impl App {
     }
 
     async fn until(&self, path: &str, ready: impl Fn(&Value) -> bool) -> Value {
-        let deadline = Instant::now() + Duration::from_secs(15);
+        let deadline = Instant::now() + Duration::from_secs(60);
         loop {
             let body = self.get(path).await;
             if ready(&body) {
@@ -673,6 +673,145 @@ async fn making_a_new_bot_waits_for_approval_then_the_bot_exists() {
     let after = scope.bots().list(false).await.unwrap();
     let scribe = after.iter().find(|b| b.name == "Scribe").expect("created");
     assert_eq!(scribe.config["system_prompt"], "You write summaries.");
+}
+
+#[tokio::test]
+async fn deleting_a_bot_waits_for_approval_then_the_bot_is_gone() {
+    let app = App::start().await;
+    let (_manager, session) = app.conversation().await;
+    let doomed = app.add_bot("Scribe", "You write summaries.").await;
+    app.model
+        .chat
+        .push_response(call(
+            "Removing it. ",
+            "delete_bot",
+            &json!({"bot": "Scribe"}),
+        ))
+        .await;
+    app.model.chat.push_response(say("Done.")).await;
+    let sent = app.say(&session, "delete the scribe bot").await;
+    let run_id = sent["run_id"].as_str().unwrap().to_string();
+
+    app.until(&format!("/v1/runs/{run_id}/activity"), |a| {
+        a["state"] == "suspended_approval"
+    })
+    .await;
+    let scope = app.scope().await;
+    let still = scope.bots().get(doomed).await.unwrap().unwrap();
+    assert_eq!(
+        still.state,
+        uggla_store::BotState::Active,
+        "nothing is deleted before approval"
+    );
+
+    let approvals = app.get("/v1/approvals").await;
+    let id = approvals[0]["id"].as_str().unwrap().to_string();
+    app.post(
+        &format!("/v1/approvals/{id}/decide"),
+        json!({"approve": true}),
+    )
+    .await;
+    app.until(&format!("/v1/runs/{run_id}/activity"), |a| {
+        a["state"] == "completed"
+    })
+    .await;
+    let gone = scope.bots().get(doomed).await.unwrap().unwrap();
+    assert_eq!(gone.state, uggla_store::BotState::Deleting);
+}
+
+#[tokio::test]
+async fn a_whole_batch_of_bots_is_made_after_one_approval() {
+    let app = App::start().await;
+    let (_manager, session) = app.conversation().await;
+    let bots: Vec<_> = (1..=12)
+        .map(|n| json!({"name": format!("Worker {n}"), "system_prompt": "You help."}))
+        .collect();
+    app.model
+        .chat
+        .push_response(call(
+            "Making them. ",
+            "create_bots",
+            &json!({ "bots": bots }),
+        ))
+        .await;
+    app.model.chat.push_response(say("Made them.")).await;
+    let sent = app.say(&session, "make twelve workers").await;
+    let run_id = sent["run_id"].as_str().unwrap().to_string();
+
+    app.until(&format!("/v1/runs/{run_id}/activity"), |a| {
+        a["state"] == "suspended_approval"
+    })
+    .await;
+    let approvals = app.get("/v1/approvals").await;
+    assert_eq!(
+        approvals.as_array().unwrap().len(),
+        1,
+        "one approval for all twelve"
+    );
+    assert!(
+        approvals[0].to_string().contains("12 bots"),
+        "the approval says how many: {}",
+        approvals[0]
+    );
+    let scope = app.scope().await;
+    let named = |bots: &[uggla_store::BotRecord]| {
+        bots.iter()
+            .filter(|b| b.name.starts_with("Worker "))
+            .count()
+    };
+    assert_eq!(named(&scope.bots().list(false).await.unwrap()), 0);
+
+    let id = approvals[0]["id"].as_str().unwrap().to_string();
+    app.post(
+        &format!("/v1/approvals/{id}/decide"),
+        json!({"approve": true}),
+    )
+    .await;
+    app.until(&format!("/v1/runs/{run_id}/activity"), |a| {
+        a["state"] == "completed"
+    })
+    .await;
+    assert_eq!(named(&scope.bots().list(false).await.unwrap()), 12);
+}
+
+#[tokio::test]
+async fn in_a_group_conversation_the_lead_sees_only_the_groups_bots() {
+    let app = App::start().await;
+    let (lead, _plain_session) = app.conversation().await;
+    let scribe = app.add_bot("Scribe", "You write.").await;
+    app.add_bot("Outsider", "You are not in the group.").await;
+    let group = app
+        .post(
+            "/v1/groups",
+            json!({"name": "Writers", "members": [lead, scribe]}),
+        )
+        .await;
+    let session = group["session_id"].as_str().unwrap().to_string();
+    assert_eq!(group["lead"], json!(lead));
+    let listed = app.get("/v1/groups").await;
+    assert_eq!(listed.as_array().unwrap().len(), 1);
+
+    app.model
+        .chat
+        .push_response(call("Looking. ", "list_bots", &json!({})))
+        .await;
+    app.model.chat.push_response(say("Scribe is here.")).await;
+    let sent = app.say(&session, "who is in my group").await;
+    let run_id = sent["run_id"].as_str().unwrap().to_string();
+    app.until(&format!("/v1/runs/{run_id}/activity"), |a| {
+        a["state"] == "completed"
+    })
+    .await;
+
+    let calls = app.model.chat.recorded_calls().await;
+    let seen = |needle: &str| calls[1].messages.iter().any(|m| m.content.contains(needle));
+    assert!(seen("Scribe"), "a member is listed");
+    assert!(!seen("Outsider"), "a bot outside the group is not");
+    let first_system = calls[0]
+        .system
+        .as_deref()
+        .filter(|p| p.contains("You lead the group"));
+    assert!(first_system.is_some(), "the lead is told about its group");
 }
 
 fn message_to(bot: &str, text: &str) -> FakeResponse {

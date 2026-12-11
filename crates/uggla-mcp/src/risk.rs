@@ -15,8 +15,6 @@ use uuid::Uuid;
 use crate::error::McpError;
 use crate::manifest::{AuthKind, ConnectorManifest, ManifestTool};
 
-const CONNECTOR_CALL_AUDIT_SALT: [u8; 32] = *b"uggla-mcp-call-audit-salt-v1!!!!";
-
 #[derive(Serialize)]
 struct ConnectorCallAuditPayload<'a> {
     action: &'a str,
@@ -277,8 +275,8 @@ async fn append_call_audit(
     now: DateTime<Utc>,
 ) -> Result<(), McpError> {
     let norm_now = audit::normalize_timestamp(now);
-    let hmac = audit::compute_payload_hmac(
-        &CONNECTOR_CALL_AUDIT_SALT,
+    let hmac = audit::scoped_payload_hmac(
+        scope.audit(),
         &ConnectorCallAuditPayload {
             action: "connector.call",
             install_id,
@@ -289,7 +287,8 @@ async fn append_call_audit(
             effect,
             tainted,
         },
-    )?;
+    )
+    .await?;
     scope
         .audit()
         .append(NewAudit {

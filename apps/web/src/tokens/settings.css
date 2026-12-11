@@ -89,6 +89,36 @@
   cursor: pointer;
 }
 
+.settings__residency {
+  justify-content: space-between;
+  padding: var(--space-2) var(--space-3);
+  border-radius: var(--radius-md, 0.5rem);
+  background-color: var(--bg-subtle, var(--bg-elevated));
+}
+
+.settings__residency-text {
+  margin: 0;
+  color: var(--text-secondary, var(--text-primary));
+  font-size: var(--text-sm);
+}
+
+.settings__about {
+  display: grid;
+  grid-template-columns: max-content 1fr;
+  gap: var(--space-1) var(--space-4);
+  margin: 0 0 var(--space-3);
+}
+
+.settings__about dt {
+  color: var(--text-muted);
+}
+
+.settings__about dd {
+  margin: 0;
+  color: var(--text-primary);
+  font-variant-numeric: tabular-nums;
+}
+
 @media (max-width: 40rem) {
   .settings {
     grid-template-columns: minmax(0, 1fr);

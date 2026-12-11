@@ -29,6 +29,7 @@ proptest! {
                     "tools": [tool_name],
                     "secrets": [secret_name],
                 }),
+                checks: Vec::new(),
             },
             instructions,
         );
@@ -92,6 +93,7 @@ instructions = "hi"
             version_label: "1.0.0".into(),
             description: "Classify invoices".into(),
             declared_permissions: serde_json::json!({"requested_tools": ["mail.read"], "requested_secrets": ["erp_token"]}),
+            checks: Vec::new(),
         },
         "Step 1: categorize PDFs.",
     );
@@ -135,6 +137,7 @@ instructions = "hi"
             version_label: "2.0.0".into(),
             description: "v2".into(),
             declared_permissions: serde_json::json!({}),
+            checks: Vec::new(),
         },
         "Step 1: v2 instructions.",
     );
@@ -200,6 +203,7 @@ instructions = "hi"
             version_label: "1.0".into(),
             description: "d".into(),
             declared_permissions: serde_json::json!({}),
+            checks: Vec::new(),
         },
         "i".repeat(MAX_BUNDLE_INSTRUCTIONS_BYTES),
     );
@@ -215,6 +219,7 @@ instructions = "hi"
             version_label: "1.0".into(),
             description: "d".into(),
             declared_permissions: serde_json::json!({}),
+            checks: Vec::new(),
         },
         "ok",
     );

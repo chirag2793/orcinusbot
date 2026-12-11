@@ -20,9 +20,13 @@ fn release_workflow_requires_gates_before_attestation_sboms_and_publish() {
     assert!(release.contains("cargo sbom --output-format cyclone_dx_json_1_4"));
     assert!(release.contains("spdx-json"));
     assert!(release.contains("needs: [verify-gates]"));
-    assert!(
-        release.contains("needs: [verify-gates, build-and-attest, desktop-installers, vm-matrix]")
-    );
+    assert!(release.contains(
+        "needs: [verify-gates, guest-image, linux-packages, build-and-attest, vm-matrix]"
+    ));
+    // A release is only published signed, and its packages are installed and run first.
+    assert!(release.contains("UGGLA_RELEASE_SIGNING_KEY is not set; a release must be signed"));
+    assert!(release.contains("sudo apt-get install -y ./dist-out/uggla_*.deb"));
+    assert!(release.contains("scripts/check-version.sh"));
     assert!(release.contains("cosign sign"));
     assert!(signing_doc.contains("gh attestation verify"));
 }

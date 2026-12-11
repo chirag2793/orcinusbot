@@ -216,6 +216,7 @@ pub fn classify_browser_tool_risk(tool_name: &str, args: &Value) -> RiskClass {
 #[must_use]
 pub fn is_computer_tool(tool_name: &str) -> bool {
     matches!(tool_name, "shell_exec" | "read_file" | "write_file")
+        || crate::workspace_tools::is_workspace_tool(tool_name)
         || crate::desktop::is_desktop_tool(tool_name)
 }
 
@@ -234,6 +235,8 @@ pub fn classify_container_browser_risk(tool_name: &str, args: &Value) -> RiskCla
 /// without an undo.
 const MAX_UNDO_PER_BOT: usize = 20;
 const MAX_UNDO_BYTES: usize = 1 << 20;
+/// Set by the release build to the published guest image, `name@sha256:...`.
+const RELEASE_GUEST_IMAGE: Option<&str> = option_env!("UGGLA_RELEASE_GUEST_IMAGE");
 
 pub struct SandboxManager {
     driver: ContainerDriver,
@@ -285,13 +288,18 @@ fn private_dir(path: &Path, mode: u32) -> Result<(), DriverError> {
 }
 
 impl SandboxManager {
-    /// `Some` when `UGGLA_SANDBOX=docker`. `workspaces` is where bot files are kept.
+    /// `Some` when `UGGLA_SANDBOX` is `docker` or `podman`. `workspaces` is where bot files are kept.
     pub fn from_env(workspaces: PathBuf) -> Result<Option<Arc<Self>>, String> {
-        match std::env::var("UGGLA_SANDBOX").ok().as_deref() {
+        let podman = match std::env::var("UGGLA_SANDBOX").ok().as_deref() {
             None | Some("") => return Ok(None),
-            Some("docker") => {}
-            Some(other) => return Err(format!("unknown UGGLA_SANDBOX `{other}`")),
-        }
+            Some("docker") => false,
+            Some("podman") => true,
+            Some(other) => {
+                return Err(format!(
+                    "unknown UGGLA_SANDBOX `{other}`: use docker or podman"
+                ));
+            }
+        };
         let channels = std::env::var_os("XDG_RUNTIME_DIR")
             .map_or_else(std::env::temp_dir, PathBuf::from)
             .join("uggla");
@@ -304,19 +312,24 @@ impl SandboxManager {
             std::env::var("UGGLA_SANDBOX_BROWSER").ok().as_deref(),
             Some("0" | "false" | "off")
         );
-        let default_image = if browser {
-            "uggla/guest:013"
-        } else {
-            "uggla/guest:s1"
+        // A release build names the guest image it was published with, pinned by digest, and
+        // downloads it on first use. Development builds use the locally built tags.
+        let default_image = match RELEASE_GUEST_IMAGE.filter(|image| !image.is_empty()) {
+            Some(image) => image,
+            None if browser => "uggla/guest:013",
+            None => "uggla/guest:s1",
         };
         let workspaces = std::path::absolute(workspaces).map_err(|e| e.to_string())?;
+        let driver = if podman {
+            ContainerDriver::connect_podman()
+        } else {
+            ContainerDriver::connect_local_defaults()
+        };
         let manager = Arc::new(Self {
             local_browser: crate::local_browser::LocalBrowserManager::from_env(
                 workspaces.join("local-browser"),
             ),
-            driver: ContainerDriver::connect_local_defaults()
-                .map_err(|e| e.to_string())?
-                .with_browser(browser),
+            driver: driver.map_err(|e| e.to_string())?.with_browser(browser),
             image: std::env::var("UGGLA_SANDBOX_IMAGE").unwrap_or_else(|_| default_image.into()),
             undo: crate::undo_journal::UndoJournal::new(workspaces.join(".undo"), MAX_UNDO_PER_BOT),
             workspaces,
@@ -422,6 +435,15 @@ impl SandboxManager {
 
     /// Puts a file back as it was before a write, or removes it if the write created it. Starts
     /// the bot's computer if it has gone idle. Each undo works once.
+    /// The kept earlier versions of one file, newest first.
+    pub async fn file_versions(
+        &self,
+        bot_id: Uuid,
+        path: &str,
+    ) -> Vec<crate::undo_journal::VersionInfo> {
+        self.undo.history(bot_id, path).await
+    }
+
     pub async fn undo_write(&self, bot_id: Uuid, undo_id: Uuid) -> Result<String, String> {
         let entry = self
             .undo
@@ -733,6 +755,36 @@ impl SandboxTools {
         ]
     }
 
+    /// Changes part of a file in the bot's computer and records what it held, so it can be undone.
+    async fn edit_file(
+        &self,
+        driver: &ContainerDriver,
+        id: SandboxId,
+        args: &Value,
+    ) -> Result<String, String> {
+        let edit = crate::workspace_tools::parse_edit(args)?;
+        let before = driver
+            .get_file(id, edit.path)
+            .await
+            .map_err(|e| e.to_string())?;
+        let before_text = String::from_utf8(before.clone())
+            .map_err(|_| "the file is not text; use write_file".to_string())?;
+        let (after, count) = crate::workspace_tools::apply_edit(&before_text, &edit)?;
+        driver
+            .put_file(id, edit.path, after.as_bytes())
+            .await
+            .map_err(|e| e.to_string())?;
+        let mut note = format!("replaced {count} occurrence(s) in {}", edit.path);
+        if before.len() <= MAX_UNDO_BYTES {
+            let undo_id = self
+                .manager
+                .remember_write(self.bot_id, edit.path, Some(before))
+                .await;
+            note.push_str(&format!("\nundo_id: {undo_id}"));
+        }
+        Ok(note)
+    }
+
     async fn run(&self, name: &str, args: &Value) -> Result<String, String> {
         let text = |key: &str| {
             args.get(key)
@@ -802,6 +854,37 @@ impl SandboxTools {
                     Ok(text)
                 } else {
                     Err(format!("exit code {}\n{text}", out.exit_code))
+                }
+            }
+            n if crate::workspace_tools::is_workspace_tool(n) => {
+                self.manager.touch(self.bot_id).await;
+                if n == crate::workspace_tools::EDIT_FILE {
+                    return self.edit_file(driver, id, args).await;
+                }
+                let script = crate::workspace_tools::script_for(n, args)?;
+                let out = driver
+                    .exec(
+                        id,
+                        "/bin/sh",
+                        &["-c".to_string(), script],
+                        BTreeMap::new(),
+                        None,
+                        COMMAND_TIMEOUT_MS,
+                        None,
+                    )
+                    .await
+                    .map_err(|e| e.to_string())?;
+                let text = format!(
+                    "{}{}",
+                    String::from_utf8_lossy(&out.stdout),
+                    String::from_utf8_lossy(&out.stderr)
+                );
+                if out.exit_code != 0 {
+                    Err(text)
+                } else if text.trim().is_empty() {
+                    Ok("no matches".into())
+                } else {
+                    Ok(text)
                 }
             }
             "shell_exec" => {
@@ -978,8 +1061,7 @@ impl SandboxTools {
                         .scope(vctx.org_id)
                         .await
                         .map_err(|e| e.to_string())?;
-                    let mut nonce = [0u8; 16];
-                    rand::thread_rng().fill_bytes(&mut nonce);
+                    let nonce: [u8; 16] = rand::random();
                     let release = vctx
                         .vault
                         .release_for_fill(
@@ -1003,11 +1085,12 @@ impl SandboxTools {
                         )
                         .await
                         .map_err(|e| e.to_string())?;
-                    let phmac = uggla_store::audit::compute_payload_hmac(
-                        b"uggla-browser-fill-audit-v1!01!!",
-                        &json!({ "bot_id": self.bot_id, "ok": ok }),
+                    let phmac = uggla_store::audit::scoped_payload_hmac(
+                        scope.audit(),
+                        &json!({ "action": "browser.fill", "bot_id": self.bot_id, "ok": ok }),
                     )
-                    .unwrap_or([0u8; 32]);
+                    .await
+                    .unwrap_or_default();
                     let _ = scope
                         .audit()
                         .append(NewAudit {
@@ -1138,12 +1221,14 @@ impl ToolExecutor for SandboxTools {
                 &["reason"],
             ),
         ];
+        defs.extend(crate::workspace_tools::definitions());
         defs.extend(crate::desktop::definitions());
         defs
     }
 
     fn is_idempotent(&self, tool_name: &str) -> bool {
         crate::desktop::is_idempotent(tool_name)
+            || crate::workspace_tools::is_idempotent(tool_name)
             || matches!(
                 tool_name,
                 "read_file" | "browser_snapshot" | "browser_back" | "browser_read" | ASK_HUMAN_TOOL
@@ -1451,6 +1536,10 @@ mod approval_tests {
             "shell_exec",
             "read_file",
             "write_file",
+            "list_dir",
+            "find_files",
+            "search_files",
+            "edit_file",
             "desktop_run",
             "desktop_screenshot",
             "desktop_windows",

@@ -113,12 +113,24 @@
   border: 0;
   background: none;
   color: var(--text-primary);
+  border-radius: var(--radius-md);
   text-align: left;
   cursor: pointer;
 }
 
+.pages__item:hover {
+  background-color: var(--bg-subtle);
+}
+
 .pages__item[aria-current="true"] {
+  background-color: var(--nav-active-bg);
+  color: var(--nav-active-text);
   font-weight: 600;
+}
+
+.pages__item:focus-visible {
+  outline: none;
+  box-shadow: var(--focus-ring);
 }
 
 .pages__head {
@@ -285,4 +297,149 @@
 
 .conversation-hits__item small {
   color: var(--text-muted);
+}
+
+.skills__steps {
+  margin: 0;
+  padding: var(--space-2);
+  border: 1px solid var(--border-subtle);
+  background: var(--bg-subtle);
+  color: var(--text-primary);
+  font-size: var(--text-sm);
+  white-space: pre-wrap;
+  overflow-wrap: anywhere;
+}
+
+.files__image {
+  max-width: 100%;
+  max-height: 24rem;
+  object-fit: contain;
+  border: 1px solid var(--border-subtle);
+  background: var(--bg-subtle);
+}
+
+.question-card {
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-2);
+  padding: var(--space-3);
+  border: 1px solid var(--border-default);
+  background: var(--bg-surface);
+  color: var(--text-primary);
+}
+
+.question-card__text {
+  margin: 0;
+  font-weight: 600;
+  overflow-wrap: anywhere;
+}
+
+.question-card__options {
+  display: flex;
+  flex-wrap: wrap;
+  gap: var(--space-2);
+}
+
+.run-results {
+  margin-top: var(--space-2);
+  padding: var(--space-2) var(--space-3);
+  border: 1px solid var(--border-subtle);
+  background: var(--bg-subtle);
+  color: var(--text-primary);
+}
+
+.run-results__title {
+  margin: 0 0 var(--space-1);
+  font-size: var(--text-sm);
+}
+
+.run-results__list {
+  display: flex;
+  flex-wrap: wrap;
+  gap: var(--space-2);
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+
+.run-results__item {
+  display: flex;
+  align-items: center;
+  gap: var(--space-2);
+  padding: var(--space-1) var(--space-3) var(--space-1) var(--space-1);
+  border: 1px solid var(--border-subtle);
+  border-radius: var(--radius-md);
+  background-color: var(--bg-surface);
+  font-size: var(--text-sm);
+}
+
+.run-results__card {
+  display: inline-flex;
+  align-items: center;
+  gap: var(--space-2);
+  padding: 0;
+  border: 0;
+  background: none;
+  color: inherit;
+  font: inherit;
+  text-align: start;
+}
+
+button.run-results__card {
+  cursor: pointer;
+}
+
+button.run-results__card:hover .run-results__name {
+  text-decoration: underline;
+}
+
+button.run-results__card:focus-visible {
+  outline: none;
+  box-shadow: var(--focus-ring);
+}
+
+.run-results__card .file-card__icon {
+  width: 2rem;
+  height: 2rem;
+}
+
+/* A file from the chat, opened beside it. */
+.file-drawer {
+  position: fixed;
+  inset-block: 0;
+  inset-inline-end: 0;
+  z-index: var(--z-modal);
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-3);
+  width: min(30rem, 100vw);
+  overflow-y: auto;
+  padding: var(--space-4);
+  border-inline-start: 1px solid var(--border-default);
+  background-color: var(--bg-elevated);
+  color: var(--text-primary);
+  box-shadow: var(--shadow-lg);
+}
+
+.file-panel__title {
+  margin: 0;
+  font-size: var(--text-base);
+  overflow-wrap: anywhere;
+}
+
+.run-results__name {
+  overflow-wrap: anywhere;
+  font-weight: 600;
+}
+
+/* A phone: the list and the reader stack instead of sitting side by side, so nothing scrolls
+   sideways at 360px. */
+@media (max-width: 40rem) {
+  .pages {
+    grid-template-columns: minmax(0, 1fr);
+  }
+
+  .question-card__options > button {
+    flex: 1 1 auto;
+  }
 }

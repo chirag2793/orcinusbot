@@ -42,6 +42,35 @@ describe("design rules", () => {
     expect(offenders).toEqual([]);
   });
 
+  it("keeps literal colours out of the stylesheets, so every theme reaches every element", () => {
+    // These define the themes themselves (tokens, polish overrides, the sign-in page's own
+    // light and dark sets) or the brand colours of the avatars.
+    const DEFINE_COLOURS = new Set(["tokens.css", "polish.css", "login.css"]);
+    // Literals that are the same in every theme on purpose: a mask only uses alpha, the dialog
+    // scrim darkens whatever is behind it, and a brand logo (connectors.css) needs a white tile.
+    const ALLOWED = [
+      /mask-image:/,
+      /^\s*#000 (calc|3rem)/,
+      /background-color:\s*rgb\(15 23 42 \/ 0\.65\)/,
+    ];
+    const dir = join(ROOT, "tokens");
+    const offenders = readdirSync(dir)
+      .filter((name) => name.endsWith(".css") && !DEFINE_COLOURS.has(name))
+      .flatMap((name) =>
+        readFileSync(join(dir, name), "utf8")
+          .split("\n")
+          .map((line, index) => ({ name, line, index: index + 1 }))
+          .filter(
+            ({ line }) =>
+              /(^|[^&\w-])#[0-9a-fA-F]{3,8}\b|\brgba?\(|\bhsla?\(/.test(line) &&
+              !ALLOWED.some((re) => re.test(line)) &&
+              !(name === "connectors.css" && /^\s*background:\s*#fff;/.test(line)),
+          )
+          .map(({ name: n, index, line }) => `${n}:${String(index)} ${line.trim()}`),
+      );
+    expect(offenders).toEqual([]);
+  });
+
   it("uses lucide icons, not emoji", () => {
     const offenders = files
       .filter((f) => /\p{Extended_Pictographic}/u.test(f.text))

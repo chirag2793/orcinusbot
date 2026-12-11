@@ -623,3 +623,38 @@
 [data-theme="high-contrast"] .ui-markdown a {
   color: var(--accent-subtle-text);
 }
+
+/* Shown when a screen fails to render (components/ErrorBoundary.tsx). */
+.crash-screen {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: var(--space-3);
+  max-width: 32rem;
+  margin: var(--space-8) auto;
+  padding: var(--space-6);
+  text-align: center;
+  color: var(--text-primary);
+}
+
+.crash-screen__icon {
+  color: var(--status-warning-border);
+}
+
+.crash-screen__title {
+  margin: 0;
+  font-size: var(--text-xl);
+}
+
+.crash-screen__body {
+  margin: 0;
+  color: var(--text-secondary, var(--text-primary));
+}
+
+.crash-screen__actions {
+  display: flex;
+  flex-wrap: wrap;
+  justify-content: center;
+  gap: var(--space-2);
+  margin-top: var(--space-2);
+}

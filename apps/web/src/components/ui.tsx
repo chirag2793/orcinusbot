@@ -640,6 +640,8 @@ export function TabsContent({ className, ...props }: TabsContentProps): React.Re
 
 export interface SwitchProps {
   readonly label: string;
+  /** Keep the label for screen readers only, when the page shows its own words beside it. */
+  readonly hideLabel?: boolean;
   readonly description?: string;
   readonly checked?: boolean;
   readonly defaultChecked?: boolean;
@@ -653,6 +655,7 @@ export interface SwitchProps {
 
 export function Switch({
   label,
+  hideLabel = false,
   description,
   checked,
   defaultChecked,
@@ -677,7 +680,11 @@ export function Switch({
     <div className={cx("stack", className)}>
       <div className="ui-switch-row">
         <div>
-          <label id={labelId} htmlFor={switchId} className="ui-field__label">
+          <label
+            id={labelId}
+            htmlFor={switchId}
+            className={cx("ui-field__label", hideLabel && "sr-only")}
+          >
             {label}
           </label>
           {description ? (

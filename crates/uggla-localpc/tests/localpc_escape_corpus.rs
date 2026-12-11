@@ -1,5 +1,6 @@
 use std::fs;
 use std::sync::Arc;
+#[cfg(unix)]
 use std::sync::atomic::{AtomicBool, Ordering};
 use std::time::{Duration, Instant};
 
@@ -7,9 +8,11 @@ use async_trait::async_trait;
 use tempfile::tempdir;
 use uggla_approvals::policy::RuleScope;
 use uggla_core::policy::{EnterprisePolicyLock, LocalSurfaceSettings};
+#[cfg(unix)]
+use uggla_localpc::LocalPcOpKind;
 use uggla_localpc::{
     ApprovalDecision, ConsentAction, ConsentVerifier, GrantMode, LocalPcEngine, LocalPcError,
-    LocalPcOpKind, LocalPcOpRequest, RootGrant, resolve_confined_path,
+    LocalPcOpRequest, RootGrant, resolve_confined_path,
 };
 use uuid::Uuid;
 
@@ -413,14 +416,18 @@ async fn toctou_symlink_swap_race_never_reads_outside_root() {
     let target_swap = target.clone();
     let secret_swap = secret.clone();
 
+    // The safe file is written beside the target and renamed over it, so a read can only ever
+    // see the whole safe file or the symlink, never a half-written file.
+    let staged_swap = dir.path().join("staged.txt");
     let swapper = std::thread::spawn(move || {
         let mut toggle = false;
         while !stop_swap.load(Ordering::Relaxed) {
-            let _ = fs::remove_file(&target_swap);
             if toggle {
+                let _ = fs::remove_file(&target_swap);
                 let _ = symlink(&secret_swap, &target_swap);
             } else {
-                let _ = fs::write(&target_swap, b"SAFE");
+                let _ = fs::write(&staged_swap, b"SAFE");
+                let _ = fs::rename(&staged_swap, &target_swap);
             }
             toggle = !toggle;
         }

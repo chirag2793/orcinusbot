@@ -11,7 +11,6 @@ use axum::routing::{delete, get, post, put};
 use axum::{Json, Router};
 use chrono::{DateTime, Utc};
 use futures_util::{SinkExt, StreamExt};
-use hmac::{Hmac, Mac};
 use rand::RngCore;
 use serde::{Deserialize, Serialize};
 use serde_json::json;
@@ -154,6 +153,8 @@ pub struct GovernanceHandles {
     /// Folders on the person's computer shared with bots (spec 011). One for the server, so a
     /// revoke stops every call in flight.
     pub local_files: Arc<crate::local_files::LocalFiles>,
+    /// Tells the person when a newer release exists. Off unless turned on.
+    pub updates: Arc<crate::update_check::UpdateChecker>,
 }
 
 impl GovernanceHandles {
@@ -187,7 +188,14 @@ impl GovernanceHandles {
             oauth_pending: Arc::new(Mutex::new(HashMap::new())),
             model_cache: Arc::new(Mutex::new(None)),
             local_files: Arc::new(crate::local_files::LocalFiles::new()),
+            updates: Arc::new(crate::update_check::UpdateChecker::disabled()),
         }
+    }
+
+    #[must_use]
+    pub fn with_update_checker(mut self, checker: crate::update_check::UpdateChecker) -> Self {
+        self.updates = Arc::new(checker);
+        self
     }
 
     #[must_use]
@@ -465,6 +473,9 @@ pub struct CreateSessionReq {
 pub struct PostMessageReq {
     pub content: String,
     pub model: String,
+    /// What "done" means for the run this message starts (spec 018).
+    #[serde(default)]
+    pub goal: Option<crate::loops::goal::GoalSpec>,
 }
 
 #[derive(Debug, Serialize, Deserialize)]
@@ -701,6 +712,18 @@ pub fn openapi_spec() -> serde_json::Value {
     ) {
         paths.extend(more);
     }
+    if let (Some(paths), serde_json::Value::Object(more)) = (
+        spec["paths"].as_object_mut(),
+        crate::loops::routes::openapi_paths(),
+    ) {
+        paths.extend(more);
+    }
+    if let (Some(paths), serde_json::Value::Object(more)) = (
+        spec["paths"].as_object_mut(),
+        crate::groups::openapi_paths(),
+    ) {
+        paths.extend(more);
+    }
     spec
 }
 
@@ -811,6 +834,11 @@ fn build_api_router_with_gov(state: ApiState, gov: Arc<GovernanceHandles>) -> Ro
                 .delete(crate::model_settings::delete_model_settings),
         )
         .route(
+            "/v1/settings/model/residency-waiver",
+            put(crate::model_settings::put_residency_waiver)
+                .delete(crate::model_settings::delete_residency_waiver),
+        )
+        .route(
             "/v1/bots/{id}/computer",
             get(crate::computer_api::computer_status).post(crate::computer_api::wake_computer),
         )
@@ -862,14 +890,29 @@ fn build_api_router_with_gov(state: ApiState, gov: Arc<GovernanceHandles>) -> Ro
         .route("/v1/models", get(list_models_handler))
         .route("/v1/bots/{id}/undo/{undo_id}", post(undo_write_handler))
         .route("/v1/policy/lock", get(get_policy_lock))
+        .route("/v1/updates", get(get_updates))
+        .route("/v1/approvals/{id}/preview", get(get_approval_preview))
         .route("/v1/ws", get(ws_upgrade))
         .merge(crate::automation::api::routes())
         .merge(tasks::routes())
         .merge(crate::pages::routes())
+        .merge(crate::artifacts::routes())
         .merge(crate::oauth_flow::routes())
         .merge(crate::extra_surfaces_api::routes())
+        .merge(crate::loops::routes::routes())
+        .merge(crate::groups::routes())
         .layer(Extension(gov))
         .with_state(state)
+}
+
+/// Whether a newer release exists. Informs only; see [`crate::update_check`].
+async fn get_updates(
+    State(state): State<ApiState>,
+    Extension(gov): Extension<Arc<GovernanceHandles>>,
+    headers: HeaderMap,
+) -> Result<Json<crate::update_check::UpdateStatus>, ApiError> {
+    authenticate(&state, &headers).await?;
+    Ok(Json(gov.updates.status().await))
 }
 
 pub(crate) struct FailClosedProvider;
@@ -1016,11 +1059,19 @@ fn runtime(
         match crate::runtime::provider_from_env()? {
             Some(configured) => configured,
             None => {
-                tracing::warn!("UGGLA_LLM_PROVIDER is not set: every run will fail");
+                if edition == Edition::Local {
+                    tracing::info!(
+                        "no model provider in the environment; choose one in the app under \
+                         Settings > Models"
+                    );
+                } else {
+                    tracing::warn!("UGGLA_LLM_PROVIDER is not set: every run will fail");
+                }
                 (Arc::new(FailClosedProvider), ProviderKind::OpenAiCompat)
             }
         };
     let mut gov = GovernanceHandles::new(true);
+    gov.updates = Arc::new(crate::update_check::UpdateChecker::from_env());
     // Local edition: the web app can set the provider and key, which win over the environment.
     let provider: Arc<dyn LlmProvider> = if edition == Edition::Local
         && let Some(file) = keys.model_file.clone()
@@ -1045,7 +1096,17 @@ fn runtime(
     if edition == Edition::Local
         && let Some(dir) = keys.sandbox_dir
     {
+        // Undo entries for the person's own files, kept beside the bot workspaces so an undo
+        // survives a restart.
+        gov.local_files = Arc::new(crate::local_files::LocalFiles::with_undo_dir(
+            dir.join(".undo-local"),
+        ));
         gov.sandboxes = SandboxManager::from_env(dir)?;
+        if let Some(manager) = gov.sandboxes.as_ref()
+            && let Some(root) = manager.workspace_dir_for(Uuid::nil()).parent()
+        {
+            gov.local_files.set_workspaces_root(root.to_path_buf());
+        }
     }
     let org_id = token_org_id(edition);
     gov.tombstone_store = match edition {
@@ -1334,13 +1395,17 @@ pub(crate) async fn authenticate(
     Ok((principal, scope))
 }
 
-fn metadata_hmac(org_id: OrgId, actor: ActorId, detail: &str) -> [u8; 32] {
-    let mut mac = <Hmac<Sha256> as Mac>::new_from_slice(b"uggla-api-audit-salt-v1")
-        .expect("static salt valid");
-    mac.update(org_id.as_uuid().as_bytes());
-    mac.update(actor.as_uuid().as_bytes());
-    mac.update(detail.as_bytes());
-    mac.finalize().into_bytes().into()
+async fn metadata_hmac(
+    audit: &dyn uggla_store::AuditRepo,
+    org_id: OrgId,
+    actor: ActorId,
+    detail: &str,
+) -> Result<[u8; 32], StoreError> {
+    uggla_store::audit::scoped_payload_hmac(
+        audit,
+        &("api", org_id.as_uuid(), actor.as_uuid(), detail),
+    )
+    .await
 }
 
 pub(crate) async fn append_audit(
@@ -1356,7 +1421,7 @@ pub(crate) async fn append_audit(
             id: None,
             actor_uuid: actor,
             action_class: action_class.to_string(),
-            payload_hmac: metadata_hmac(principal.org_id, actor, entity_ref),
+            payload_hmac: metadata_hmac(scope.audit(), principal.org_id, actor, entity_ref).await?,
             created_at: Some(Utc::now()),
         })
         .await?;
@@ -1364,14 +1429,15 @@ pub(crate) async fn append_audit(
 }
 
 async fn healthz(State(state): State<ApiState>) -> (StatusCode, Json<serde_json::Value>) {
+    let version = env!("CARGO_PKG_VERSION");
     match state.store.health().await {
         Ok(()) => (
             StatusCode::OK,
-            Json(json!({ "status": "ok", "edition": state.edition })),
+            Json(json!({ "status": "ok", "edition": state.edition, "version": version })),
         ),
         Err(err) => (
             StatusCode::SERVICE_UNAVAILABLE,
-            Json(json!({ "status": "unhealthy", "error": err.to_string() })),
+            Json(json!({ "status": "unhealthy", "error": err.to_string(), "version": version })),
         ),
     }
 }
@@ -1504,6 +1570,11 @@ async fn list_sessions(
     let task_sessions = scope.background_tasks().task_session_ids().await?;
     let mut sessions = scope.sessions().list_by_bot(bot_id, 200, 0).await?;
     sessions.retain(|s| {
+        !s.title
+            .as_deref()
+            .is_some_and(|t| t.starts_with(crate::loops::experiments::EVAL_TITLE_PREFIX))
+    });
+    sessions.retain(|s| {
         !task_sessions.contains(&s.id)
             || s.title.as_deref().is_some_and(|t| {
                 t.starts_with(tasks::THREAD_TITLE_PREFIX)
@@ -1598,6 +1669,19 @@ pub(crate) async fn spawn_run_execution(
     run_id: Uuid,
     model_owned: String,
 ) {
+    // Evaluation runs (spec 018) are executed only by their experiment, with no tools. One the
+    // recovery loop finds was interrupted: it fails instead of running with real tools.
+    if let Ok(scope) = state.store.scope(principal.org_id).await
+        && crate::loops::experiments::is_eval_session(scope.as_ref(), session_id)
+            .await
+            .unwrap_or(false)
+    {
+        let _ = scope
+            .runs()
+            .update_state(run_id, RunState::Failed, false, Some(Utc::now()))
+            .await;
+        return;
+    }
     let cancel = CancellationToken::new();
     state
         .run_cancels
@@ -1691,6 +1775,16 @@ pub(crate) async fn spawn_run_execution(
                     )
                     .await;
                 }
+                if let Some(dispatch) = gov.connector_dispatch.as_ref()
+                    && let Some(session) = &session
+                {
+                    tools = Arc::new(crate::background_calls::BackgroundTools {
+                        inner: tools,
+                        calls: Arc::clone(&dispatch.background),
+                        bot_id: session.bot_id,
+                    });
+                }
+                tools = Arc::new(crate::ask_user::AskUserTools { inner: tools });
                 tools = Arc::new(crate::plan::PlanTools { inner: tools });
                 tools = Arc::new(crate::session_memory::NotesTools {
                     inner: tools,
@@ -1757,7 +1851,11 @@ pub(crate) async fn spawn_run_execution(
                     worker_id: gov.worker_id.clone(),
                     provider_ctx: ProviderCallContext {
                         org_residency: principal.residency,
-                        waiver: None,
+                        waiver: crate::model_settings::stored_waiver(
+                            bg_scope.as_ref(),
+                            state.provider.kind(),
+                        )
+                        .await,
                         now: Utc::now(),
                     },
                     model: model_owned,
@@ -1779,6 +1877,27 @@ pub(crate) async fn spawn_run_execution(
                     gov_ctx = gov_ctx.with_connector_dispatch(cd);
                 }
                 gov_ctx.local_browser = local_browser;
+                gov_ctx.local_files = Some(Arc::clone(&gov.local_files));
+                // The bot's cheaper model for steps that only read tool output, if it has one.
+                if let Ok(Some(session)) = bg_scope.sessions().get(session_id).await
+                    && let Ok(Some(bot)) = bg_scope.bots().get(session.bot_id).await
+                {
+                    gov_ctx.tool_followup_model =
+                        crate::model_routing::bot_followup_model(&bot.config);
+                }
+                // Approved fallback models on this provider, for a model that keeps failing.
+                if let Some(chain) = gov.fallback_chains.lock().await.get(&principal.org_id) {
+                    gov_ctx.fallback_models = chain.models_after(
+                        state.provider.kind(),
+                        &cfg.model,
+                        &state.price_table,
+                        &uggla_llm::TokenUsage {
+                            input_tokens: 2_000,
+                            output_tokens: 500,
+                            cached_tokens: None,
+                        },
+                    );
+                }
                 if unattended {
                     gov_ctx.approval_ttl_secs = run_context::ROUTINE_APPROVAL_TTL_SECS;
                 }
@@ -1836,6 +1955,10 @@ pub(crate) async fn spawn_run_execution(
             tasks::report_quietly(scope.as_ref(), run_id).await;
         }
         tasks::start_queued(&state, &gov, &principal, run_id).await;
+        // Spec 018: send the finished run's trace to the configured OTLP endpoint, if any.
+        if let Ok(scope) = state.store.scope(principal.org_id).await {
+            crate::loops::trace::export_if_configured(scope.as_ref(), run_id).await;
+        }
         // Spec 017: fold older messages into the conversation's summary, off the reply path.
         if let Ok(scope) = state.store.scope(principal.org_id).await
             && let Ok(Some(run)) = scope.runs().get(run_id).await
@@ -1893,7 +2016,7 @@ pub(crate) fn spawn_run_boxed(
 
 /// Renews the lease until it is lost. A finished run no longer accepts a claim, so this
 /// only returns while the execution it races is still going if someone else took over.
-async fn keep_lease(scope: &dyn OrgScope, run_id: Uuid, worker_id: &str) {
+pub(crate) async fn keep_lease(scope: &dyn OrgScope, run_id: Uuid, worker_id: &str) {
     loop {
         tokio::time::sleep(std::time::Duration::from_secs(10)).await;
         match scope
@@ -1948,9 +2071,9 @@ pub(crate) const WORKING_METHOD: &str = "\
 Working method:
 1. For anything needing more than two or three tool calls, first write a short plan with update_plan (one line per step), then keep it current: one step in_progress, finished steps done.
 2. Batch independent lookups: pass several queries to web_search in `queries`, and several files to read_file in `paths`, instead of one call per item.
-3. A page may be longer than one snapshot. When a snapshot looks cut off, call browser_read and follow its `offset` until you have what you need.
+3. To change part of an existing file use edit_file rather than rewriting it, and look around with list_dir, find_files and search_files. A page may be longer than one snapshot. When a snapshot looks cut off, call browser_read and follow its `offset` until you have what you need.
 4. For programs with a window rather than a web page, use the desktop_* tools (desktop_run, desktop_windows, desktop_screenshot, desktop_click, desktop_type, desktop_key, desktop_focus). You cannot see the screen, so use desktop_windows to find where things are and check results from files or the shell.
-5. If you have list_bots and delegate_to_bot, split work that suits other bots: call list_bots, hand each independent piece to the bot whose role fits (delegate_to_bot, with complete instructions), and tell the user who has what. Their results are posted back here; summarise them when they arrive. For follow-ups and questions use message_bot: that bot remembers the conversation, its reply arrives here, and you get a turn to answer it. Use create_bot only when no existing bot fits.
+5. If you have list_bots and delegate_to_bot, split work that suits other bots: call list_bots, hand each independent piece to the bot whose role fits (delegate_to_bot, with complete instructions), and tell the user who has what. Their results are posted back here; summarise them when they arrive. For follow-ups and questions use message_bot: that bot remembers the conversation, its reply arrives here, and you get a turn to answer it. Use create_bot only when no existing bot fits. To make several bots, call create_bots once with the whole list (up to 100) so the person approves once, never create_bot repeatedly. To remove a bot the person asks you to remove, call delete_bot (they are asked to approve it); you cannot delete yourself.
 6. For a report people will come back to, write it with publish_page (Markdown, one slug per report) and update the same page next time instead of pasting it into chat.
 7. Before you answer, check the result against what was asked. If a step failed or returned nothing, say so plainly rather than guessing, and change approach rather than repeating the same call.";
 
@@ -1990,10 +2113,18 @@ mod working_method_tests {
 async fn bot_system_prompt(scope: &dyn OrgScope, session_id: Uuid) -> Option<String> {
     let session = scope.sessions().get(session_id).await.ok()??;
     let bot = scope.bots().get(session.bot_id).await.ok()??;
-    bot.config
+    let own = bot
+        .config
         .get("system_prompt")
         .and_then(|v| v.as_str())
-        .map(str::to_string)
+        .map(str::to_string);
+    match crate::groups::group_note(scope, session_id).await {
+        Some(note) => Some(match own {
+            Some(p) if !p.trim().is_empty() => format!("{p}\n\n{note}"),
+            _ => note,
+        }),
+        None => own,
+    }
 }
 
 async fn mark_run_failed(state: &ApiState, org_id: OrgId, run_id: Uuid) {
@@ -2010,6 +2141,7 @@ async fn mark_run_failed(state: &ApiState, org_id: OrgId, run_id: Uuid) {
     }
 }
 
+#[allow(clippy::too_many_arguments)]
 async fn start_session_run(
     state: &ApiState,
     gov: &Arc<GovernanceHandles>,
@@ -2018,6 +2150,7 @@ async fn start_session_run(
     session: &SessionRecord,
     content: &str,
     model: &str,
+    goal: Option<&crate::loops::goal::GoalSpec>,
 ) -> Result<PostMessageResp, ApiError> {
     if model.trim().is_empty() {
         return Err(ApiError::bad_request(
@@ -2078,6 +2211,11 @@ async fn start_session_run(
         finished_at: None,
     };
     scope.runs().create(run).await?;
+    if let Some(goal) = goal {
+        crate::loops::goal::save_run_goal(scope, run_id, goal)
+            .await
+            .map_err(|e| ApiError::bad_request(e.to_string()))?;
+    }
     append_audit(scope, principal, "run.queued", &run_id.to_string()).await?;
 
     spawn_run_execution(
@@ -2110,6 +2248,9 @@ async fn post_message(
         .get(session_id)
         .await?
         .ok_or_else(|| ApiError::not_found("session not found"))?;
+    if let Some(goal) = &req.goal {
+        goal.validate().map_err(ApiError::bad_request)?;
+    }
     let resp = start_session_run(
         &state,
         &gov,
@@ -2118,6 +2259,7 @@ async fn post_message(
         &session,
         &req.content,
         &req.model,
+        req.goal.as_ref(),
     )
     .await?;
     Ok(Json(resp))
@@ -2531,6 +2673,24 @@ async fn get_approval(
         .ok_or_else(|| ApiError::not_found("approval not found"))?;
     let mut views = ApprovalView::with_bots(&*scope, vec![row]).await?;
     Ok(Json(views.remove(0)))
+}
+
+/// What approving would do to one of the person's own files: the lines it would change. Kept in
+/// memory only, so it is gone after a restart (and the approval then shows no preview).
+async fn get_approval_preview(
+    State(state): State<ApiState>,
+    Extension(gov): Extension<Arc<GovernanceHandles>>,
+    headers: HeaderMap,
+    Path(approval_id): Path<Uuid>,
+) -> Result<Json<serde_json::Value>, ApiError> {
+    let (_principal, scope) = authenticate(&state, &headers).await?;
+    let row = scope
+        .approvals()
+        .get(approval_id)
+        .await?
+        .ok_or_else(|| ApiError::not_found("approval not found"))?;
+    let preview = gov.local_files.preview(&row.request_hash);
+    Ok(Json(serde_json::json!({ "preview": preview })))
 }
 
 async fn decide_approval(
@@ -2975,6 +3135,7 @@ async fn connect_connector_handler(
             refresh_token,
             expires_at: req.expires_at,
             scope: scopes,
+            app: None,
         };
         let key_scope = match req.scope.as_deref() {
             Some("subject") => DekScope::Subject(principal.subject_id),
@@ -3191,13 +3352,25 @@ async fn undo_write_handler(
     if scope.bots().get(bot_id).await?.is_none() {
         return Err(ApiError::not_found("bot not found"));
     }
-    let Some(manager) = gov.sandboxes.as_ref() else {
-        return Err(ApiError::not_found("this server has no bot computers"));
+    // One Undo for both kinds of write: a file in the bot's own workspace, or one in a folder the
+    // person shared. The id says which; the one that does not know it answers "nothing to undo".
+    let in_workspace = match gov.sandboxes.as_ref() {
+        Some(manager) => manager.undo_write(bot_id, undo_id).await.is_ok(),
+        None => false,
     };
-    manager
-        .undo_write(bot_id, undo_id)
-        .await
-        .map_err(|_| ApiError::not_found("nothing to undo"))?;
+    if !in_workspace {
+        let lock = *gov.policy_lock.lock().await;
+        gov.local_files
+            .restore(&*scope, bot_id, undo_id, lock)
+            .await
+            .map_err(|e| {
+                if e == "nothing to undo" {
+                    ApiError::not_found(e)
+                } else {
+                    ApiError::new(StatusCode::CONFLICT, e)
+                }
+            })?;
+    }
     append_audit(&*scope, &principal, "file.undo", &bot_id.to_string()).await?;
     Ok(StatusCode::NO_CONTENT)
 }
@@ -3830,7 +4003,7 @@ async fn handle_ws_socket(
                                 };
                                 match model_opt {
                                     Some(model) => {
-                                        if let Err(err) = start_session_run(&state, &gov, &*scope, &principal, &session, &content, &model).await
+                                        if let Err(err) = start_session_run(&state, &gov, &*scope, &principal, &session, &content, &model, None).await
                                             && !send_ws_error(&mut sender, session_id, Uuid::nil(), err.message).await
                                         {
                                             return;

@@ -1,9 +1,10 @@
 import * as React from "react";
-import { Eye, EyeOff, KeyRound } from "lucide-react";
+import { Eye, EyeOff, KeyRound, ShieldCheck } from "lucide-react";
 import { FormattedMessage, useIntl } from "react-intl";
 import { ApiError } from "../../api/client";
 import type { ModelSettingsView } from "../../api/types";
 import { Badge, Banner, Button, Card, Input, Select } from "../../components/ui";
+import { formatExplicitTimestamp } from "../../i18n";
 import { useUgglaApp } from "../../state/sessionStore";
 
 const LABELS: Record<string, string> = {
@@ -32,7 +33,7 @@ export interface ModelKeyCardProps {
  * this computer and is never shown again, only its last four characters. */
 export function ModelKeyCard({ onChanged }: ModelKeyCardProps): React.ReactElement | null {
   const intl = useIntl();
-  const { api } = useUgglaApp();
+  const { api, timeZone } = useUgglaApp();
   const [view, setView] = React.useState<ModelSettingsView | null>(null);
   const [hidden, setHidden] = React.useState(false);
   const [provider, setProvider] = React.useState("anthropic");
@@ -137,9 +138,40 @@ export function ModelKeyCard({ onChanged }: ModelKeyCardProps): React.ReactEleme
     }
   };
 
+  const decideResidency = async (accept: boolean): Promise<void> => {
+    setBusy(true);
+    setError(null);
+    setOutcome(null);
+    try {
+      adopt(accept ? await api.acceptResidencyWaiver() : await api.withdrawResidencyWaiver());
+    } catch (err) {
+      setError(
+        err instanceof ApiError
+          ? err.message
+          : intl.formatMessage({ id: "error.genericDescription" }),
+      );
+    } finally {
+      setBusy(false);
+    }
+  };
+
   const providers = view?.providers ?? Object.keys(LABELS);
   const link = KEY_LINKS[provider];
   const saved = view?.source === "saved";
+  // An EU server blocks any key you bring until an owner accepts its unverified retention.
+  const residencyBlocked =
+    view !== null &&
+    view.residency === "eu" &&
+    view.provider !== null &&
+    view.residency_waiver_at === null;
+  const residencyAccepted =
+    view !== null && view.residency === "eu" && view.provider !== null
+      ? view.residency_waiver_at
+      : null;
+  const currentLabel =
+    view?.provider === null || view?.provider === undefined
+      ? ""
+      : (LABELS[view.provider] ?? view.provider);
   return (
     <Card
       title={intl.formatMessage({
@@ -185,6 +217,65 @@ export function ModelKeyCard({ onChanged }: ModelKeyCardProps): React.ReactEleme
         {error !== null ? <Banner variant="danger" role="alert" title={error} /> : null}
         {outcome !== null ? (
           <Banner variant={outcome.ok ? "info" : "warning"} role="status" title={outcome.text} />
+        ) : null}
+        {residencyBlocked ? (
+          <Banner
+            variant="warning"
+            role="status"
+            data-testid="residency-blocked"
+            title={intl.formatMessage({
+              id: "settings.residencyBlockedTitle",
+              defaultMessage: "Your bots can't use this provider yet",
+            })}
+            actions={
+              <Button
+                type="button"
+                variant="secondary"
+                size="sm"
+                disabled={busy}
+                onClick={() => {
+                  void decideResidency(true);
+                }}
+              >
+                <ShieldCheck size={16} aria-hidden="true" />
+                <FormattedMessage
+                  id="settings.residencyAccept"
+                  defaultMessage="Accept and use it"
+                />
+              </Button>
+            }
+          >
+            <FormattedMessage
+              id="settings.residencyBlockedBody"
+              defaultMessage="This server keeps its data in the EU. Uggla can't verify where {provider} stores your conversations or how long it keeps them, so runs are blocked until an owner accepts that. You can withdraw it at any time."
+              values={{ provider: currentLabel }}
+            />
+          </Banner>
+        ) : null}
+        {residencyAccepted !== null ? (
+          <div className="cluster settings__residency" data-testid="residency-accepted">
+            <p className="settings__residency-text">
+              <FormattedMessage
+                id="settings.residencyAccepted"
+                defaultMessage="You accepted {provider}'s data handling for this EU server on {when}."
+                values={{
+                  provider: currentLabel,
+                  when: formatExplicitTimestamp(residencyAccepted, timeZone),
+                }}
+              />
+            </p>
+            <Button
+              type="button"
+              variant="ghost"
+              size="sm"
+              disabled={busy}
+              onClick={() => {
+                void decideResidency(false);
+              }}
+            >
+              <FormattedMessage id="settings.residencyWithdraw" defaultMessage="Withdraw" />
+            </Button>
+          </div>
         ) : null}
         <Select
           label={intl.formatMessage({ id: "settings.keyProvider", defaultMessage: "Provider" })}

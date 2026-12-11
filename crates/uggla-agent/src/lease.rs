@@ -1,20 +1,18 @@
 use chrono::{DateTime, Utc};
-use hmac::{Hmac, Mac};
-use sha2::Sha256;
 use uggla_core::{ActorId, SandboxId, SubjectId};
-use uggla_store::{ControlLeaseRecord, NewAudit, OrgScope};
+use uggla_store::{AuditRepo, ControlLeaseRecord, NewAudit, OrgScope, StoreError, audit};
 use uuid::Uuid;
 
 use crate::error::AgentError;
 
 pub const DEFAULT_LEASE_TTL_SECS: i64 = 30;
 
-fn lease_audit_hmac(sandbox_id: SandboxId, detail: &str) -> [u8; 32] {
-    let mut mac = <Hmac<Sha256> as Mac>::new_from_slice(b"uggla-lease-audit-salt-v1")
-        .expect("static salt valid");
-    mac.update(sandbox_id.as_uuid().as_bytes());
-    mac.update(detail.as_bytes());
-    mac.finalize().into_bytes().into()
+async fn lease_audit_hmac(
+    audit: &dyn AuditRepo,
+    sandbox_id: SandboxId,
+    detail: &str,
+) -> Result<[u8; 32], StoreError> {
+    audit::scoped_payload_hmac(audit, &("lease", sandbox_id.as_uuid(), detail)).await
 }
 
 pub struct ControlLeaseService;
@@ -40,7 +38,8 @@ impl ControlLeaseService {
                 id: None,
                 actor_uuid: actor,
                 action_class: "lease.acquired".into(),
-                payload_hmac: lease_audit_hmac(sandbox_id, &lease.id.to_string()),
+                payload_hmac: lease_audit_hmac(scope.audit(), sandbox_id, &lease.id.to_string())
+                    .await?,
                 created_at: Some(now),
             })
             .await?;
@@ -72,7 +71,12 @@ impl ControlLeaseService {
                 id: None,
                 actor_uuid: ActorId(holder_subject.0),
                 action_class: "lease.heartbeat".into(),
-                payload_hmac: lease_audit_hmac(lease.sandbox_id, &lease.id.to_string()),
+                payload_hmac: lease_audit_hmac(
+                    scope.audit(),
+                    lease.sandbox_id,
+                    &lease.id.to_string(),
+                )
+                .await?,
                 created_at: Some(now),
             })
             .await?;
@@ -106,7 +110,7 @@ impl ControlLeaseService {
                     id: None,
                     actor_uuid: actor,
                     action_class: "lease.released".into(),
-                    payload_hmac: lease_audit_hmac(sandbox_id, reason),
+                    payload_hmac: lease_audit_hmac(scope.audit(), sandbox_id, reason).await?,
                     created_at: Some(now),
                 })
                 .await?;
@@ -161,7 +165,12 @@ impl ControlLeaseService {
                     id: None,
                     actor_uuid: actor,
                     action_class: "lease.expired".into(),
-                    payload_hmac: lease_audit_hmac(sandbox_id, &unreleased.id.to_string()),
+                    payload_hmac: lease_audit_hmac(
+                        scope.audit(),
+                        sandbox_id,
+                        &unreleased.id.to_string(),
+                    )
+                    .await?,
                     created_at: Some(now),
                 })
                 .await?;

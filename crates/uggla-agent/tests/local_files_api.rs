@@ -25,6 +25,17 @@ use uggla_store_sqlite::{SqliteKeySource, SqliteStore, SqliteStoreConfig};
 use uuid::Uuid;
 use zeroize::Zeroizing;
 
+/// The bot's workspace on disk for the tests that copy files in and out. Set per test; the
+/// tests that never copy leave it unset.
+static WORKSPACE: std::sync::Mutex<Option<std::path::PathBuf>> = std::sync::Mutex::new(None);
+
+/// Where the bots' workspaces are in these tests: a private folder, as the server would set.
+fn workspaces_root() -> &'static std::path::Path {
+    static ROOT: std::sync::OnceLock<tempfile::TempDir> = std::sync::OnceLock::new();
+    ROOT.get_or_init(|| tempfile::tempdir().unwrap()).path()
+}
+
+/// A tool set with only the bot's own `read_file` and `write_file`, backed by a folder.
 struct NoTools;
 
 #[async_trait]
@@ -36,10 +47,29 @@ impl ToolExecutor for NoTools {
         false
     }
     async fn execute(&self, call: &ToolCall, _key: &str) -> Result<ToolOutput, AgentError> {
-        Err(AgentError::PolicyDenied(format!(
-            "unexpected tool {}",
-            call.name
-        )))
+        let workspace = WORKSPACE.lock().unwrap().clone();
+        let args: serde_json::Value = serde_json::from_str(&call.arguments_json).unwrap();
+        let file = workspace
+            .zip(args["path"].as_str())
+            .map(|(root, rel)| root.join(rel));
+        let reply = |summary: String| ToolOutput {
+            summary,
+            raw_json: serde_json::json!({}),
+            idempotent: false,
+            tainted: false,
+        };
+        match (call.name.as_str(), file) {
+            ("write_file", Some(file)) => {
+                std::fs::create_dir_all(file.parent().unwrap()).unwrap();
+                std::fs::write(&file, args["content"].as_str().unwrap()).unwrap();
+                Ok(reply("wrote it".into()))
+            }
+            ("read_file", Some(file)) => Ok(reply(std::fs::read_to_string(file).unwrap())),
+            _ => Err(AgentError::PolicyDenied(format!(
+                "unexpected tool {}",
+                call.name
+            ))),
+        }
     }
 }
 
@@ -130,7 +160,12 @@ async fn serve(
             ws_hub: Arc::new(WsHub::default()),
             run_cancels: Arc::new(Mutex::new(HashMap::new())),
         },
-        Arc::new(GovernanceHandles::new(true)),
+        {
+            let gov = GovernanceHandles::new(true);
+            gov.local_files
+                .set_workspaces_root(workspaces_root().to_path_buf());
+            Arc::new(gov)
+        },
     );
     let listener = TcpListener::bind("127.0.0.1:0").await.unwrap();
     let addr = listener.local_addr().unwrap();
@@ -325,6 +360,13 @@ async fn a_shared_folder_is_read_and_changed_only_with_approval() {
         "hello from the person",
         "nothing written before approval"
     );
+    // Before deciding, the person can read what the change would do to the file.
+    let preview = server
+        .get(&format!("/v1/approvals/{approval}/preview"))
+        .await;
+    let shown = preview["preview"].as_str().unwrap_or_default();
+    assert!(shown.contains("-hello from the person"), "{preview}");
+    assert!(shown.contains("+changed by the bot"), "{preview}");
     for scope in ["always", "run"] {
         let wide = server
             .post(
@@ -354,6 +396,24 @@ async fn a_shared_folder_is_read_and_changed_only_with_approval() {
         .to_string();
     assert!(runs.contains("hello from the person"), "{runs}");
 
+    // The change can be undone from the id the write reported: the file is put back, once.
+    let undo_id = runs
+        .split("undo_id: ")
+        .nth(1)
+        .and_then(|rest| rest.get(..36))
+        .unwrap_or_default()
+        .to_string();
+    assert!(Uuid::parse_str(&undo_id).is_ok(), "no undo id in {runs}");
+    let undo = format!("/v1/bots/{bot_id}/undo/{undo_id}");
+    let restored = server.post(&undo, serde_json::json!({})).await;
+    assert_eq!(restored.status(), StatusCode::NO_CONTENT);
+    assert_eq!(
+        std::fs::read_to_string(project.join("notes.txt")).unwrap(),
+        "hello from the person"
+    );
+    let twice = server.post(&undo, serde_json::json!({})).await;
+    assert_eq!(twice.status(), StatusCode::NOT_FOUND, "an undo works once");
+
     // The switch survives a restart: a fresh server on the same data still reports it on.
     let restarted = serve(Arc::clone(&store), provider, principal).await;
     let policy = restarted.get("/v1/policy/lock").await;
@@ -371,4 +431,194 @@ async fn a_shared_folder_is_read_and_changed_only_with_approval() {
     assert_eq!(revoked.status(), StatusCode::NO_CONTENT);
     let listed = restarted.get(&roots).await;
     assert!(listed[0]["revoked_at"].is_string(), "{listed}");
+}
+
+#[tokio::test]
+async fn files_move_between_a_shared_folder_and_the_bots_workspace_with_approval_preview_and_undo()
+{
+    let dir = tempdir().unwrap();
+    let store = Arc::new(
+        SqliteStore::open(SqliteStoreConfig {
+            db_path: dir.path().join("sync.db"),
+            key_source: SqliteKeySource::RawKey(Zeroizing::new([0x32u8; 32])),
+            audit_kek: Some([0x72u8; 32]),
+            max_connections: 4,
+        })
+        .await
+        .unwrap(),
+    );
+    store.migrate().await.unwrap();
+    let scope = store.local_scope().await.unwrap();
+    let org_id = scope.org_id();
+    let subject = SubjectId::new();
+    let bot_id = Uuid::new_v4();
+    let now = Utc::now();
+    scope
+        .bots()
+        .upsert(BotRecord {
+            id: bot_id,
+            org_id,
+            name: "sync-bot".into(),
+            owner_subject: subject,
+            config: serde_json::json!({"model": "fake-eu"}),
+            state: BotState::Active,
+            created_at: now,
+            updated_at: now,
+        })
+        .await
+        .unwrap();
+    let workspace = workspaces_root().join(bot_id.to_string());
+    *WORKSPACE.lock().unwrap() = Some(workspace.clone());
+
+    let project = dir.path().join("project");
+    std::fs::create_dir(&project).unwrap();
+    std::fs::write(project.join("report.txt"), "draft v1\nsecond line").unwrap();
+
+    let provider = Arc::new(FakeProvider::new(Some(ProviderZdrMetadata {
+        region: Region::parse("eu-central-1"),
+        zdr_status: ZdrStatus::PlatformManagedZdr,
+    })));
+    let principal = AuthPrincipal {
+        org_id,
+        subject_id: subject,
+        residency: OrgResidency::Eu,
+    };
+    let server = serve(Arc::clone(&store), Arc::clone(&provider), principal).await;
+    server
+        .post(
+            "/v1/surfaces/enable",
+            serde_json::json!({"surface": "local_pc", "enabled": true}),
+        )
+        .await;
+    let granted = server
+        .post(
+            &format!("/v1/bots/{bot_id}/local-pc/roots"),
+            serde_json::json!({"root_path": project, "mode": "read_write"}),
+        )
+        .await;
+    assert_eq!(granted.status(), StatusCode::CREATED);
+
+    // Copy in, edit the copy in the workspace, copy it back, then answer.
+    for response in [
+        tool_call(
+            "c1",
+            "local_files_import",
+            r#"{"path":"report.txt","workspace_path":"work/report.txt"}"#,
+        ),
+        tool_call(
+            "c2",
+            "write_file",
+            r#"{"path":"work/report.txt","content":"draft v2\nsecond line"}"#,
+        ),
+        tool_call(
+            "c3",
+            "local_files_export",
+            r#"{"path":"report.txt","workspace_path":"work/report.txt"}"#,
+        ),
+        text("done"),
+    ] {
+        provider.push_response(response).await;
+    }
+    let session: serde_json::Value = server
+        .post(
+            &format!("/v1/bots/{bot_id}/sessions"),
+            serde_json::json!({"title": "sync"}),
+        )
+        .await
+        .json()
+        .await
+        .unwrap();
+    let session_id = session["id"].as_str().unwrap();
+    let sent: serde_json::Value = server
+        .post(
+            &format!("/v1/sessions/{session_id}/messages"),
+            serde_json::json!({"content": "polish the report", "model": "fake-eu"}),
+        )
+        .await
+        .json()
+        .await
+        .unwrap();
+    let run_id = Uuid::parse_str(sent["run_id"].as_str().unwrap()).unwrap();
+
+    // Importing reads the person's file, so it asks; the person's copy is untouched.
+    wait_for(&store, run_id, RunState::SuspendedApproval).await;
+    let (approval, hash, risk) = pending_approval(&server).await;
+    assert_eq!(risk, "read");
+    assert!(
+        !workspace.join("work/report.txt").exists(),
+        "nothing copied before approval"
+    );
+    let ok = server
+        .post(
+            &format!("/v1/approvals/{approval}/decide"),
+            serde_json::json!({"approve": true, "scope": "once", "request_hash_hex": hash}),
+        )
+        .await;
+    assert_eq!(ok.status(), StatusCode::OK);
+
+    // Exporting over a file that exists is held to one approval at a time, and shows its diff.
+    wait_for(&store, run_id, RunState::SuspendedApproval).await;
+    let (approval, hash, risk) = pending_approval(&server).await;
+    assert_eq!(risk, "irreversible");
+    assert_eq!(
+        std::fs::read_to_string(workspace.join("work/report.txt")).unwrap(),
+        "draft v2\nsecond line",
+        "the copy was edited in the workspace"
+    );
+    assert_eq!(
+        std::fs::read_to_string(project.join("report.txt")).unwrap(),
+        "draft v1\nsecond line",
+        "the original is untouched until the export is approved"
+    );
+    let preview = server
+        .get(&format!("/v1/approvals/{approval}/preview"))
+        .await;
+    let shown = preview["preview"].as_str().unwrap_or_default();
+    assert!(
+        shown.contains("-draft v1") && shown.contains("+draft v2"),
+        "{preview}"
+    );
+    let wide = server
+        .post(
+            &format!("/v1/approvals/{approval}/decide"),
+            serde_json::json!({"approve": true, "scope": "always", "request_hash_hex": hash}),
+        )
+        .await;
+    assert_eq!(wide.status(), StatusCode::BAD_REQUEST);
+    let once = server
+        .post(
+            &format!("/v1/approvals/{approval}/decide"),
+            serde_json::json!({"approve": true, "scope": "once", "request_hash_hex": hash}),
+        )
+        .await;
+    assert_eq!(once.status(), StatusCode::OK);
+    wait_for(&store, run_id, RunState::Completed).await;
+    assert_eq!(
+        std::fs::read_to_string(project.join("report.txt")).unwrap(),
+        "draft v2\nsecond line"
+    );
+
+    // The export can be undone like any other change to the person's files.
+    let runs = server
+        .get(&format!("/v1/sessions/{session_id}/runs"))
+        .await
+        .to_string();
+    let undo_id = runs
+        .split("undo_id: ")
+        .nth(1)
+        .and_then(|rest| rest.get(..36))
+        .unwrap_or_default()
+        .to_string();
+    let restored = server
+        .post(
+            &format!("/v1/bots/{bot_id}/undo/{undo_id}"),
+            serde_json::json!({}),
+        )
+        .await;
+    assert_eq!(restored.status(), StatusCode::NO_CONTENT, "{runs}");
+    assert_eq!(
+        std::fs::read_to_string(project.join("report.txt")).unwrap(),
+        "draft v1\nsecond line"
+    );
+    std::fs::remove_dir_all(workspace).unwrap();
 }

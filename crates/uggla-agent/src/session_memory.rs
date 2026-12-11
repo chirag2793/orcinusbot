@@ -378,7 +378,7 @@ pub(crate) async fn maybe_summarise(
 /// What a summary call is expected to cost: the transcript at about four characters a token
 /// plus the full output allowance. Falls back to the fixed amount a run step reserves when the
 /// model has no price.
-fn summary_estimate(
+pub(crate) fn summary_estimate(
     price_table: &uggla_llm::PriceTable,
     provider: uggla_llm::ProviderKind,
     model: &str,
@@ -398,7 +398,7 @@ fn summary_estimate(
 
 /// Reserves `estimate` on every budget that covers this conversation: the organisation's, the
 /// bot's and the conversation's. Returns `None`, with nothing held, when any is at its cap.
-async fn reserve_for_summary(
+pub(crate) async fn reserve_for_summary(
     scope: &dyn OrgScope,
     run_id: Uuid,
     session_id: Uuid,
@@ -445,9 +445,19 @@ pub(crate) async fn summarise_quietly(
     };
     let ctx = ProviderCallContext {
         org_residency: principal.residency,
-        waiver: None,
+        waiver: crate::model_settings::stored_waiver(scope.as_ref(), state.provider.kind()).await,
         now: Utc::now(),
     };
+    let bot_fast = match scope.sessions().get(session_id).await {
+        Ok(Some(session)) => match scope.bots().get(session.bot_id).await {
+            Ok(Some(bot)) => crate::model_routing::bot_fast_model(&bot.config),
+            _ => None,
+        },
+        _ => None,
+    };
+    let server_fast = crate::model_routing::fast_model_from_env();
+    let model =
+        crate::model_routing::summary_model(model, bot_fast.as_deref(), server_fast.as_deref());
     if let Err(err) = maybe_summarise(
         scope.as_ref(),
         state.provider.as_ref(),

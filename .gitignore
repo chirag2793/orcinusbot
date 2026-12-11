@@ -141,6 +141,12 @@ tmp/
 .claude/settings.local.json
 .specify/feature.json
 
+# Archify working files and receipts. Keep only the checked-in architecture HTML.
+.archify/*
+!.archify/architecture-uggla-20261211-102743/
+.archify/architecture-uggla-20261211-102743/*
+!.archify/architecture-uggla-20261211-102743/uggla-architecture.html
+
 # Local owner sign-in (password hash)
 *.credentials.json
 *.model.json

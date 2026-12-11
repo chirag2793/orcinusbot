@@ -4,10 +4,8 @@ use std::sync::{Arc, LazyLock};
 use async_trait::async_trait;
 use chrono::{Duration as ChronoDuration, Utc};
 use futures_util::StreamExt;
-use hmac::{Hmac, Mac};
 use regex::Regex;
 use serde::{Deserialize, Serialize};
-use sha2::Sha256;
 use tokio::sync::mpsc;
 use tokio_util::sync::CancellationToken;
 use uggla_approvals::decision::{compute_request_hash, verify_decision_signature};
@@ -88,6 +86,15 @@ pub struct GovernanceContext {
     /// The visible browser on the person's own machine, when this server can drive one. Browser
     /// actions there act as the person, so they are held to stricter approval rules.
     pub local_browser: Option<Arc<crate::local_browser::LocalBrowserManager>>,
+    /// The person's shared folders, so an approval to change or delete one of their files can
+    /// show what the change would do.
+    pub local_files: Option<Arc<crate::local_files::LocalFiles>>,
+    /// Other models on the same provider to try, in order, when the run's model keeps failing
+    /// before it answers. Empty unless the person approved a fallback chain.
+    pub fallback_models: Vec<String>,
+    /// A cheaper model (same provider) for the steps that read what a tool returned, set on the
+    /// bot. The step that plans, and the one that starts an answer, keep the bot's own model.
+    pub tool_followup_model: Option<String>,
 }
 
 impl GovernanceContext {
@@ -106,6 +113,9 @@ impl GovernanceContext {
             local_llm_egress: false,
             connector_dispatch: None,
             local_browser: None,
+            local_files: None,
+            fallback_models: Vec::new(),
+            tool_followup_model: None,
         }
     }
 
@@ -204,6 +214,11 @@ async fn check_or_request_approval(
             } else {
                 900
             };
+            if let Some(files) = &gov.local_files {
+                files
+                    .remember_preview(scope, bot_id, &tc.name, &tc.arguments_json, req_hash)
+                    .await;
+            }
             ApprovalService::request_approval(
                 scope,
                 ApprovalRequestInput {
@@ -211,9 +226,10 @@ async fn check_or_request_approval(
                     step_no: step_no as i32,
                     request_hash: req_hash,
                     summary: format!(
-                        "Execute tool `{}` (risk={})",
+                        "Execute tool `{}` (risk={}){}",
                         tc.name,
-                        risk_class.as_db_str()
+                        risk_class.as_db_str(),
+                        approval_detail(tc)
                     ),
                     risk_class: risk_class.as_db_str().into(),
                     origin,
@@ -240,6 +256,56 @@ async fn check_or_request_approval(
             Ok(ApprovalCheckOutcome::Suspended)
         }
     }
+}
+
+/// What an approval for an upload is about, so the person sees which file goes where. Only for
+/// the upload tool: other approvals keep their short summary.
+/// What an approval for a batch of bots is about: how many, and the first few names.
+fn create_bots_detail(tc: &ToolCall) -> String {
+    let Ok(args) = serde_json::from_str::<serde_json::Value>(&tc.arguments_json) else {
+        return String::new();
+    };
+    let Some(list) = args.get("bots").and_then(serde_json::Value::as_array) else {
+        return String::new();
+    };
+    let names: Vec<String> = list
+        .iter()
+        .filter_map(|b| b.get("name").and_then(serde_json::Value::as_str))
+        .map(|n| n.chars().filter(|c| !c.is_control()).take(60).collect())
+        .collect();
+    let shown = names.iter().take(8).cloned().collect::<Vec<_>>().join(", ");
+    let more = names.len().saturating_sub(8);
+    if more > 0 {
+        format!(" — creates {} bots: {shown} and {more} more", names.len())
+    } else {
+        format!(" — creates {} bots: {shown}", names.len())
+    }
+}
+
+fn approval_detail(tc: &ToolCall) -> String {
+    if tc.name == crate::tasks::CREATE_BOTS_TOOL {
+        return create_bots_detail(tc);
+    }
+    if tc.name != crate::workspace_tools::UPLOAD_FILE {
+        return String::new();
+    }
+    let Ok(args) = serde_json::from_str::<serde_json::Value>(&tc.arguments_json) else {
+        return String::new();
+    };
+    let field = |key: &str| -> String {
+        args.get(key)
+            .and_then(serde_json::Value::as_str)
+            .unwrap_or("?")
+            .chars()
+            .filter(|c| !c.is_control())
+            .take(200)
+            .collect()
+    };
+    format!(
+        " — sends your workspace file `{}` to {}",
+        field("path"),
+        field("url")
+    )
 }
 
 fn extract_origin_hint(args_json: &str) -> Option<String> {
@@ -280,12 +346,12 @@ fn emit(tx: &Option<mpsc::UnboundedSender<AgentEvent>>, ev: AgentEvent) {
     }
 }
 
-fn run_audit_hmac(run_id: Uuid, label: &str) -> [u8; 32] {
-    let mut mac = <Hmac<Sha256> as Mac>::new_from_slice(b"uggla-run-audit-salt-v1")
-        .expect("static salt valid");
-    mac.update(run_id.as_bytes());
-    mac.update(label.as_bytes());
-    mac.finalize().into_bytes().into()
+/// Keyed hash for best-effort run audit rows: if the org salt cannot be loaded the row is still
+/// written (with a zero hash) so the event itself stays on the chain.
+async fn run_audit_hmac(audit: &dyn uggla_store::AuditRepo, run_id: Uuid, label: &str) -> [u8; 32] {
+    uggla_store::audit::scoped_payload_hmac(audit, &("run", run_id, label))
+        .await
+        .unwrap_or_default()
 }
 
 /// Adds one recorded step to the transcript sent to the model.
@@ -295,7 +361,7 @@ fn run_audit_hmac(run_id: Uuid, label: &str) -> [u8; 32] {
 /// `tool` messages to follow that assistant message directly, one per call, each naming its
 /// call. So a tool step adds only the `tool` message; adding another assistant message for it
 /// would leave the first one's calls unanswered.
-fn append_replay_result(replay: &mut Vec<ChatMessage>, res: &StepResult) {
+pub(crate) fn append_replay_result(replay: &mut Vec<ChatMessage>, res: &StepResult) {
     if let Some(out) = &res.tool_output {
         replay.push(ChatMessage {
             role: Role::Tool,
@@ -349,21 +415,40 @@ async fn open_model_stream(
     cancel: &CancellationToken,
     events: &Option<mpsc::UnboundedSender<AgentEvent>>,
     run_id: Uuid,
+    fallbacks: &[String],
 ) -> Result<DeltaStream, LlmError> {
     let mut attempt = 1;
     loop {
-        let err = match stream_with_guard(provider, ctx, req.clone(), cancel.clone()).await {
-            Ok(mut stream) => match stream.next().await {
-                Some(Ok(first)) => {
-                    let head = futures_util::stream::once(async move { Ok(first) });
-                    return Ok(Box::pin(head.chain(stream)));
-                }
-                Some(Err(err)) => err,
-                None => return Ok(Box::pin(futures_util::stream::empty())),
-            },
+        let err = match first_chunk(provider, ctx, req.clone(), cancel).await {
+            Ok(stream) => return Ok(stream),
             Err(err) => err,
         };
         let Some(wait) = retry_wait(attempt, &err) else {
+            // The model is still failing after every try. Before any output there is nothing to
+            // repeat or undo, so the approved fallback models get one try each, in order.
+            if err.is_retryable() {
+                for model in fallbacks {
+                    tracing::warn!(%run_id, %model, "model keeps failing; trying an approved fallback");
+                    emit(
+                        events,
+                        AgentEvent::RunState {
+                            run_id,
+                            state: RunState::Running,
+                            reason: Some(format!(
+                                "model_fallback: {} keeps failing, trying {model}",
+                                req.model
+                            )),
+                        },
+                    );
+                    let mut other = req.clone();
+                    other.model.clone_from(model);
+                    match first_chunk(provider, ctx, other, cancel).await {
+                        Ok(stream) => return Ok(stream),
+                        Err(LlmError::Cancelled) => return Err(LlmError::Cancelled),
+                        Err(_) => {}
+                    }
+                }
+            }
             return Err(err);
         };
         tracing::warn!(%run_id, attempt, %err, "temporary model error; trying again");
@@ -385,6 +470,25 @@ async fn open_model_stream(
             () = cancel.cancelled() => return Err(LlmError::Cancelled),
         }
         attempt += 1;
+    }
+}
+
+/// Opens the stream and waits for its first piece, so an error before any output can be told
+/// apart from one in the middle of an answer.
+async fn first_chunk(
+    provider: &dyn LlmProvider,
+    ctx: &ProviderCallContext,
+    req: CompletionRequest,
+    cancel: &CancellationToken,
+) -> Result<DeltaStream, LlmError> {
+    let mut stream = stream_with_guard(provider, ctx, req, cancel.clone()).await?;
+    match stream.next().await {
+        Some(Ok(first)) => {
+            let head = futures_util::stream::once(async move { Ok(first) });
+            Ok(Box::pin(head.chain(stream)))
+        }
+        Some(Err(err)) => Err(err),
+        None => Ok(Box::pin(futures_util::stream::empty())),
     }
 }
 
@@ -432,6 +536,131 @@ mod retry_tests {
         ] {
             assert_eq!(retry_wait(1, &err), None, "{err}");
         }
+    }
+
+    fn fake() -> uggla_llm::FakeProvider {
+        uggla_llm::FakeProvider::new(Some(uggla_core::ProviderZdrMetadata {
+            region: uggla_core::Region::parse("eu-central-1"),
+            zdr_status: uggla_core::ZdrStatus::PlatformManagedZdr,
+        }))
+    }
+
+    fn ctx() -> ProviderCallContext {
+        ProviderCallContext {
+            org_residency: uggla_core::OrgResidency::Eu,
+            waiver: None,
+            now: Utc::now(),
+        }
+    }
+
+    fn request(model: &str) -> CompletionRequest {
+        CompletionRequest {
+            model: model.into(),
+            system: None,
+            messages: Vec::new(),
+            tools: Vec::new(),
+            max_tokens: None,
+            temperature: None,
+            enable_vision: false,
+        }
+    }
+
+    fn overloaded() -> uggla_llm::FakeResponse {
+        uggla_llm::FakeResponse::FailBeforeStream(LlmError::RateLimited {
+            retry_after_secs: Some(1),
+        })
+    }
+
+    fn answer(text: &str) -> uggla_llm::FakeResponse {
+        uggla_llm::FakeResponse::Stream {
+            deltas: vec![
+                uggla_llm::Delta::Text(text.into()),
+                uggla_llm::Delta::Done(uggla_llm::FinishReason::Stop),
+            ],
+            per_delta_delay: std::time::Duration::ZERO,
+        }
+    }
+
+    async fn collected(stream: DeltaStream) -> String {
+        let mut stream = stream;
+        let mut out = String::new();
+        while let Some(Ok(delta)) = stream.next().await {
+            if let uggla_llm::Delta::Text(t) = delta {
+                out.push_str(&t);
+            }
+        }
+        out
+    }
+
+    #[tokio::test]
+    async fn a_model_that_keeps_failing_hands_over_to_the_approved_fallback_and_says_so() {
+        let provider = fake();
+        for _ in 0..MODEL_ATTEMPTS {
+            provider.push_response(overloaded()).await;
+        }
+        provider.push_response(answer("from the fallback")).await;
+        let (tx, mut rx) = mpsc::unbounded_channel();
+        let events = Some(tx);
+        let stream = open_model_stream(
+            &provider,
+            &ctx(),
+            request("big"),
+            &CancellationToken::new(),
+            &events,
+            Uuid::new_v4(),
+            &["small".to_string()],
+        )
+        .await
+        .unwrap();
+        assert_eq!(collected(stream).await, "from the fallback");
+        let models: Vec<String> = provider
+            .recorded_calls()
+            .await
+            .into_iter()
+            .map(|c| c.model)
+            .collect();
+        assert_eq!(models, ["big", "big", "big", "big", "small"]);
+        let mut said = false;
+        while let Ok(event) = rx.try_recv() {
+            if let AgentEvent::RunState {
+                reason: Some(r), ..
+            } = event
+            {
+                said |= r.starts_with("model_fallback:") && r.contains("small");
+            }
+        }
+        assert!(said, "the person is told which model took over");
+    }
+
+    #[tokio::test]
+    async fn with_no_approved_fallback_the_error_stands_and_a_permanent_error_never_falls_back() {
+        let provider = fake();
+        provider
+            .push_response(uggla_llm::FakeResponse::FailBeforeStream(
+                LlmError::HttpStatus {
+                    status: 401,
+                    body: String::new(),
+                },
+            ))
+            .await;
+        let err = open_model_stream(
+            &provider,
+            &ctx(),
+            request("big"),
+            &CancellationToken::new(),
+            &None,
+            Uuid::new_v4(),
+            &["small".to_string()],
+        )
+        .await
+        .err()
+        .unwrap();
+        assert!(matches!(err, LlmError::HttpStatus { status: 401, .. }));
+        assert_eq!(
+            provider.recorded_calls().await.len(),
+            1,
+            "no second model tried"
+        );
     }
 }
 
@@ -564,10 +793,24 @@ pub async fn execute_or_resume_run_governed(
     let mut pending_calls: Vec<ToolCall> = Vec::new();
     let mut pending_idem: Option<(RunStepRecord, StepIntent)> = None;
     let mut next_step_no: u32 = 1;
+    // Goal checks already made by this run (spec 018), and the steps they gave back.
+    let mut gate_history = crate::loops::gate::History::default();
+    let mut bonus_steps: u32 = 0;
 
     for step in existing {
         next_step_no = next_step_no.max(step.step_no + 1);
         match classify_step_on_resume(&step, scope)? {
+            RecoveryAction::SkipCompleted(res)
+                if step.kind == crate::loops::gate::VERIFY_STEP_KIND =>
+            {
+                if let Some(v) = crate::loops::gate::verdict_of(&res) {
+                    if v.decision == crate::loops::gate::Decision::Rework {
+                        replay_msgs.push(crate::loops::gate::feedback_message(&v));
+                        bonus_steps += crate::loops::gate::REWORK_STEPS;
+                    }
+                    gate_history.absorb(&v);
+                }
+            }
             RecoveryAction::SkipCompleted(res) => {
                 run_tainted |= res.tainted;
                 append_replay_result(&mut replay_msgs, &res);
@@ -595,7 +838,7 @@ pub async fn execute_or_resume_run_governed(
                         id: None,
                         actor_uuid: ActorId::from_uuid(run.bot_id),
                         action_class: "run.needs_attention".into(),
-                        payload_hmac: run_audit_hmac(run_id, &reason),
+                        payload_hmac: run_audit_hmac(scope.audit(), run_id, &reason).await,
                         created_at: None,
                     })
                     .await;
@@ -663,8 +906,10 @@ pub async fn execute_or_resume_run_governed(
             }
         }
     }
-    let max_steps = cfg.max_steps.max(1);
-    while next_step_no <= max_steps {
+    let max_steps = cfg.max_steps.max(1) + bonus_steps;
+    let goal = crate::loops::goal::load_run_goal(scope, run_id).await?;
+    let mut step_cap = max_steps;
+    while next_step_no <= step_cap {
         if let Some(stopped) =
             check_cancel_or_lease(scope, run_id, run_tainted, cfg.sandbox_id, &cancel, &events)
                 .await?
@@ -715,7 +960,8 @@ pub async fn execute_or_resume_run_governed(
                         id: None,
                         actor_uuid: ActorId::from_uuid(run.bot_id),
                         action_class: "help.requested".into(),
-                        payload_hmac: run_audit_hmac(run_id, reason.as_db_str()),
+                        payload_hmac: run_audit_hmac(scope.audit(), run_id, reason.as_db_str())
+                            .await,
                         created_at: None,
                     })
                     .await;
@@ -904,6 +1150,8 @@ pub async fn execute_or_resume_run_governed(
                                     now,
                                 },
                             );
+                            crate::loops::policy::record_rule_hits(scope, &dec.matched_rule_ids)
+                                .await;
                             match dec.effect {
                                 PolicyEffect::Deny => {
                                     scope
@@ -961,6 +1209,8 @@ pub async fn execute_or_resume_run_governed(
                     || tc.name == crate::plan::UPDATE_PLAN_TOOL
                     || tc.name == crate::session_memory::UPDATE_NOTES_TOOL
                     || tc.name == crate::pages::PUBLISH_PAGE_TOOL
+                    || tc.name == crate::background_calls::TASK_RESULT_TOOL
+                    || tc.name == crate::ask_user::ASK_USER_TOOL
                 {
                     Some(RiskClass::Read)
                 } else if let Some(risk) = crate::tasks::tool_risk_for(&tc.name, &args) {
@@ -1006,6 +1256,7 @@ pub async fn execute_or_resume_run_governed(
                         },
                     ),
                 );
+                crate::loops::policy::record_rule_hits(scope, &dec.matched_rule_ids).await;
                 match dec.effect {
                     PolicyEffect::Deny => {
                         let _ = scope
@@ -1014,7 +1265,7 @@ pub async fn execute_or_resume_run_governed(
                                 id: None,
                                 actor_uuid: ActorId::from_uuid(run.bot_id),
                                 action_class: "policy.denied".into(),
-                                payload_hmac: run_audit_hmac(run_id, &tc.name),
+                                payload_hmac: run_audit_hmac(scope.audit(), run_id, &tc.name).await,
                                 created_at: None,
                             })
                             .await;
@@ -1169,9 +1420,16 @@ pub async fn execute_or_resume_run_governed(
         let step_no = next_step_no;
         next_step_no += 1;
         let idem_key = format!("{run_id}:{step_no}");
+        // A step that only digests tool output can use the bot's cheaper model, if it has one.
+        let step_model = crate::model_routing::step_model(
+            &cfg.model,
+            gov.tool_followup_model.as_deref(),
+            replay_msgs.last().is_some_and(|m| m.role == Role::Tool),
+        )
+        .to_string();
         let intent = StepIntent {
             kind: StepKind::LlmCall,
-            model: cfg.model.clone(),
+            model: step_model.clone(),
             tool_call: None,
         };
         let intent_enc = scope.seal_interim(&serde_json::to_vec(&intent).unwrap())?;
@@ -1195,7 +1453,7 @@ pub async fn execute_or_resume_run_governed(
             scope,
             run.session_id,
             Some(steer_after),
-            cfg.model.clone(),
+            step_model.clone(),
             cfg.system_prompt.clone(),
             tool_defs.clone(),
             &replay_msgs,
@@ -1204,7 +1462,7 @@ pub async fn execute_or_resume_run_governed(
 
         // The last steps of a run offer no tools, so a run that is still working when it runs
         // low on steps ends with an answer about what it found instead of a bare failure.
-        if step_no + 1 >= max_steps {
+        if step_no + 1 >= step_cap {
             req.tools.clear();
             req.messages.push(ChatMessage {
                 role: Role::User,
@@ -1284,10 +1542,7 @@ pub async fn execute_or_resume_run_governed(
         }
 
         if gov.enforce_policy && cfg.provider_ctx.waiver.is_none() {
-            let pid = serde_json::to_string(&provider.kind())
-                .unwrap_or_default()
-                .trim_matches('"')
-                .to_string();
+            let pid = crate::model_settings::policy_id(provider.kind());
             decide_and_audit_provider_from_store(
                 scope,
                 cfg.provider_ctx.org_residency,
@@ -1399,28 +1654,35 @@ pub async fn execute_or_resume_run_governed(
             }
         }
 
-        let mut delta_stream =
-            match open_model_stream(provider, &cfg.provider_ctx, req, &cancel, &events, run_id)
-                .await
-            {
-                Ok(s) => s,
-                Err(LlmError::Cancelled) => {
-                    for rid in &held_reservations {
-                        let _ = BudgetService::release(scope, *rid).await;
-                    }
-                    scope
-                        .runs()
-                        .update_state(run_id, RunState::Cancelled, run_tainted, Some(Utc::now()))
-                        .await?;
-                    return Ok(RunState::Cancelled);
+        let mut delta_stream = match open_model_stream(
+            provider,
+            &cfg.provider_ctx,
+            req,
+            &cancel,
+            &events,
+            run_id,
+            &gov.fallback_models,
+        )
+        .await
+        {
+            Ok(s) => s,
+            Err(LlmError::Cancelled) => {
+                for rid in &held_reservations {
+                    let _ = BudgetService::release(scope, *rid).await;
                 }
-                Err(e) => {
-                    for rid in &held_reservations {
-                        let _ = BudgetService::release(scope, *rid).await;
-                    }
-                    return Err(AgentError::Llm(e));
+                scope
+                    .runs()
+                    .update_state(run_id, RunState::Cancelled, run_tainted, Some(Utc::now()))
+                    .await?;
+                return Ok(RunState::Cancelled);
+            }
+            Err(e) => {
+                for rid in &held_reservations {
+                    let _ = BudgetService::release(scope, *rid).await;
                 }
-            };
+                return Err(AgentError::Llm(e));
+            }
+        };
 
         let mut assistant_text = String::new();
         let mut tool_builders: BTreeMap<usize, (String, String, String)> = BTreeMap::new();
@@ -1491,8 +1753,13 @@ pub async fn execute_or_resume_run_governed(
         }
 
         // Persist labelled usage figures cleanly (`computed` + `estimated`)
-        let summary =
-            usage_from_response(provider.kind(), &cfg.model, None, usage_tokens, price_table);
+        let summary = usage_from_response(
+            provider.kind(),
+            &step_model,
+            None,
+            usage_tokens,
+            price_table,
+        );
         let actual_cost = summary.cost_micro_eur.unwrap_or(0);
         for rid in &held_reservations {
             let _ = BudgetService::settle(scope, *rid, actual_cost).await;
@@ -1507,7 +1774,7 @@ pub async fn execute_or_resume_run_governed(
                     .unwrap_or_default()
                     .trim_matches('"')
                     .to_string(),
-                model: cfg.model.clone(),
+                model: step_model.clone(),
                 input_tokens: Some(usage_tokens.input_tokens as i64),
                 output_tokens: Some(usage_tokens.output_tokens as i64),
                 figure_kind: if summary.cost_micro_eur.is_some() {
@@ -1545,8 +1812,108 @@ pub async fn execute_or_resume_run_governed(
         append_replay_result(&mut replay_msgs, &step_res);
 
         if calls.is_empty() && finish_reason != FinishReason::ToolUse {
-            if !assistant_text.is_empty() {
-                let enc = scope.seal_interim(assistant_text.as_bytes())?;
+            let mut final_text = assistant_text.clone();
+            let mut finish_reason_note: Option<String> = None;
+            if let Some(goal) = goal.as_ref() {
+                let skill_checks = if goal.skill_checks {
+                    crate::automation::run_context::skill_checks(scope, run_id, run.bot_id)
+                        .await
+                        .unwrap_or_default()
+                } else {
+                    Vec::new()
+                };
+                let subject = scope
+                    .sessions()
+                    .get(run.session_id)
+                    .await?
+                    .map_or_else(|| SubjectId::from_uuid(run.bot_id), |s| s.subject_id);
+                let outcome = crate::loops::gate::check(&crate::loops::gate::GateInput {
+                    call: crate::loops::model::OneShot {
+                        scope,
+                        provider,
+                        ctx: &cfg.provider_ctx,
+                        price_table,
+                        vault: gov.vault.as_deref().filter(|_| !gov.local_llm_egress),
+                        enforce_budgets: gov.enforce_policy,
+                        run_id,
+                        session_id: run.session_id,
+                        bot_id: Some(run.bot_id),
+                        subject,
+                    },
+                    goal,
+                    skill_checks: &skill_checks,
+                    answer: &assistant_text,
+                    transcript: &replay_msgs,
+                    history: &gate_history,
+                    run_model: &cfg.model,
+                })
+                .await;
+                let verify_step = next_step_no;
+                next_step_no += 1;
+                crate::loops::gate::record(
+                    scope,
+                    run_id,
+                    verify_step,
+                    &cfg.model,
+                    &outcome.verdict,
+                    run_tainted,
+                )
+                .await?;
+                gate_history.absorb(&outcome.verdict);
+                emit(
+                    &events,
+                    AgentEvent::Verification {
+                        run_id,
+                        round: outcome.verdict.round,
+                        max_attempts: outcome.verdict.max_attempts,
+                        decision: format!("{:?}", outcome.verdict.decision).to_lowercase(),
+                        score: outcome.verdict.score.map(|s| s.to_string()),
+                        feedback: outcome.verdict.feedback.clone(),
+                    },
+                );
+                let label = match outcome.verdict.decision {
+                    crate::loops::gate::Decision::Pass => "goal.met",
+                    crate::loops::gate::Decision::Rework => "goal.rework",
+                    crate::loops::gate::Decision::GiveUp => "goal.unmet",
+                    crate::loops::gate::Decision::Unverified => "goal.unverified",
+                };
+                let _ = scope
+                    .audit()
+                    .append(NewAudit {
+                        id: None,
+                        actor_uuid: ActorId::from_uuid(run.bot_id),
+                        action_class: label.into(),
+                        payload_hmac: run_audit_hmac(
+                            scope.audit(),
+                            run_id,
+                            &format!("{label}:{}", outcome.verdict.round),
+                        )
+                        .await,
+                        created_at: None,
+                    })
+                    .await;
+                if outcome.verdict.decision == crate::loops::gate::Decision::Rework {
+                    replay_msgs.push(crate::loops::gate::feedback_message(&outcome.verdict));
+                    step_cap += crate::loops::gate::REWORK_STEPS;
+                    pending_calls = Vec::new();
+                    continue;
+                }
+                final_text = outcome.deliver;
+                finish_reason_note = match outcome.verdict.decision {
+                    crate::loops::gate::Decision::GiveUp => Some(format!(
+                        "goal not met after {} attempts",
+                        outcome.verdict.round
+                    )),
+                    crate::loops::gate::Decision::Unverified => outcome
+                        .verdict
+                        .note
+                        .clone()
+                        .map(|n| format!("goal not checked: {n}")),
+                    _ => None,
+                };
+            }
+            if !final_text.is_empty() {
+                let enc = scope.seal_interim(final_text.as_bytes())?;
                 let sess = scope.sessions().get(run.session_id).await?;
                 let subj = sess
                     .map(|s| s.subject_id)
@@ -1572,7 +1939,7 @@ pub async fn execute_or_resume_run_governed(
                 AgentEvent::RunState {
                     run_id,
                     state: RunState::Completed,
-                    reason: None,
+                    reason: finish_reason_note,
                 },
             );
             return Ok(RunState::Completed);
@@ -1592,7 +1959,7 @@ pub async fn execute_or_resume_run_governed(
             run_id,
             state: RunState::Failed,
             reason: Some(format!(
-                "step limit reached ({max_steps} steps) without a final answer"
+                "step limit reached ({step_cap} steps) without a final answer"
             )),
         },
     );

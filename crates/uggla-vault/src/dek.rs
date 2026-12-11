@@ -1,7 +1,6 @@
 use std::fmt;
 
 use chrono::{DateTime, Utc};
-use rand::RngCore;
 use serde::{Deserialize, Serialize};
 use uggla_core::{OrgId, SubjectId};
 use uuid::Uuid;
@@ -70,8 +69,7 @@ impl fmt::Debug for DekEnvelope {
 /// Generates a fresh 256-bit DEK from the OS CSPRNG.
 #[must_use]
 pub fn generate_dek() -> PlaintextDek {
-    let mut bytes = [0u8; 32];
-    rand::thread_rng().fill_bytes(&mut bytes);
+    let mut bytes: [u8; 32] = rand::random();
     let dek = PlaintextDek::from_bytes(bytes);
     zeroize::Zeroize::zeroize(&mut bytes);
     dek

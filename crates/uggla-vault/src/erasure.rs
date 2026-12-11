@@ -8,8 +8,6 @@ use crate::backend::SecretsBackend;
 use crate::error::VaultError;
 use crate::tombstone::TombstoneStore;
 
-const ERASURE_AUDIT_SALT: [u8; 32] = *b"uggla-erasure-audit-salt-v1-!!!!";
-
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum ErasureFailurePoint {
     AfterTombstone,
@@ -34,16 +32,22 @@ struct ErasureAuditPayload {
     key_count: usize,
 }
 
-fn erasure_audit_hmac(subject_id: SubjectId, request_id: Uuid, key_count: usize) -> [u8; 32] {
-    audit::compute_payload_hmac(
-        &ERASURE_AUDIT_SALT,
+async fn erasure_audit_hmac(
+    scope: &dyn OrgScope,
+    subject_id: SubjectId,
+    request_id: Uuid,
+    key_count: usize,
+) -> Result<[u8; 32], VaultError> {
+    audit::scoped_payload_hmac(
+        scope.audit(),
         &ErasureAuditPayload {
             subject_id,
             request_id,
             key_count,
         },
     )
-    .unwrap_or([0u8; 32])
+    .await
+    .map_err(VaultError::Store)
 }
 
 pub struct ErasureService;
@@ -214,13 +218,15 @@ impl ErasureService {
             .update_state(request_id, "compacting", Some(tombstone_key), None)
             .await?;
 
+        let phmac =
+            erasure_audit_hmac(scope, subject_id, request_id, shredded_key_ids.len()).await?;
         scope
             .audit()
             .append(NewAudit {
                 id: None,
                 actor_uuid: actor,
                 action_class: "gdpr.erasure.sync".into(),
-                payload_hmac: erasure_audit_hmac(subject_id, request_id, shredded_key_ids.len()),
+                payload_hmac: phmac,
                 created_at: Some(norm_now),
             })
             .await?;

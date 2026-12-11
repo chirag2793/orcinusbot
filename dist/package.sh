@@ -18,7 +18,7 @@ for arg in "$@"; do
     *) OUT_DIR="$arg" ;;
   esac
 done
-VERSION="${UGGLA_VERSION:-0.1.0}"
+VERSION="${UGGLA_VERSION:-$(bash "$ROOT_DIR/scripts/check-version.sh")}"
 BIN_SOURCE="${UGGLA_BIN_SOURCE:-$ROOT_DIR/target/release}"
 WEB_SOURCE="${UGGLA_WEB_DIST:-}"
 SIGN_KEY="${UGGLA_SIGN_KEY:-}"

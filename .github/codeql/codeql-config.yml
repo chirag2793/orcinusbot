@@ -1,0 +1,8 @@
+name: "uggla CodeQL config"
+
+# Integration and security test trees hold deliberate fixtures (fixed nonces, keys, salts and
+# throwaway passwords) so results are reproducible; scanning them only produces false positives.
+# Inline `#[cfg(test)]` modules under src/ are still scanned; triage those alerts as "used in tests".
+paths-ignore:
+  - tests/**
+  - crates/*/tests/**

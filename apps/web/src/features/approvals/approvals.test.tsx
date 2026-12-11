@@ -200,6 +200,37 @@ describe("ApprovalsView (T013)", () => {
     expect(screen.getAllByText("Research Owl").length).toBeGreaterThanOrEqual(1);
   });
 
+  it("shows what a change to the person's own file would do, as plain text", async () => {
+    const getApprovalPreview = vi.fn().mockResolvedValue({
+      preview: "Changes notes.txt:\n-hello <b>old</b>\n+changed by the bot\n",
+    });
+    const api = createMockApi({
+      listApprovals: vi.fn().mockResolvedValue([
+        makeApproval({
+          id: "apr-file",
+          summary: "Execute tool `local_files_write` (risk=irreversible)",
+          risk_class: "irreversible",
+        }),
+      ]),
+      getApprovalPreview,
+    });
+    renderApprovalsView(api);
+    const preview = await screen.findByTestId("change-preview");
+    expect(preview.textContent).toContain("-hello <b>old</b>");
+    expect(preview.textContent).toContain("+changed by the bot");
+    expect(preview.querySelector("b")).toBeNull();
+    expect(getApprovalPreview).toHaveBeenCalledWith("apr-file");
+  });
+
+  it("asks for no preview of an approval that is not about the person's files", async () => {
+    const getApprovalPreview = vi.fn();
+    const api = createMockApi({ getApprovalPreview });
+    renderApprovalsView(api);
+    await screen.findAllByText(/curl/);
+    expect(getApprovalPreview).not.toHaveBeenCalled();
+    expect(screen.queryByTestId("change-preview")).toBeNull();
+  });
+
   it("supports Approve Once, Approve This Run, and Deny actions and pushes notifications", async () => {
     const user = userEvent.setup();
     const pending = makeApproval({ id: "apr-1", request_hash_hex: "hash-abc-123" });

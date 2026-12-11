@@ -1,6 +1,5 @@
 use std::path::PathBuf;
 
-use rand::RngCore;
 use tokio::io::{AsyncBufReadExt, AsyncWriteExt, BufReader};
 use tokio::net::{TcpListener, TcpStream, UnixStream};
 use uggla_core::SandboxId;
@@ -81,8 +80,7 @@ async fn handle_browser_proxy_conn(
     };
 
     let mut chan = UnixStream::connect(channel_socket).await?;
-    let mut nonce = [0u8; 16];
-    rand::thread_rng().fill_bytes(&mut nonce);
+    let nonce: [u8; 16] = rand::random();
     let mac = compute_hello_mac(&start_token, sandbox_id, &nonce);
 
     write_frame(

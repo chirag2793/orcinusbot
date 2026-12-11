@@ -46,6 +46,7 @@ serde.workspace = true
 serde_json.workspace = true
 sha2.workspace = true
 subtle.workspace = true
+tempfile.workspace = true
 thiserror.workspace = true
 tokio.workspace = true
 tokio-util.workspace = true
@@ -63,7 +64,6 @@ uggla-stt.workspace = true
 proptest.workspace = true
 rustls.workspace = true
 sha2.workspace = true
-tempfile.workspace = true
 tokio-tungstenite.workspace = true
 zeroize.workspace = true
 

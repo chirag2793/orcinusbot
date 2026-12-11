@@ -28,8 +28,6 @@ pub use pkce::{
     verify_oauth_callback,
 };
 
-const OAUTH_AUDIT_SALT: [u8; 32] = *b"uggla-mcp-oauth-audit-salt-v1!!!";
-
 #[derive(Serialize)]
 struct OAuthAuditPayload<'a> {
     action: &'a str,
@@ -59,6 +57,29 @@ pub struct OAuthTokenBundle {
     #[zeroize(skip)]
     pub expires_at: Option<DateTime<Utc>>,
     pub scope: Vec<String>,
+    /// The OAuth app the tokens were issued to, kept so they can be refreshed later without
+    /// asking the person again. Absent for tokens pasted in by hand.
+    #[serde(default)]
+    #[zeroize(skip)]
+    pub app: Option<OAuthAppRef>,
+}
+
+/// The OAuth app behind a token bundle. The client secret stays in the vault, by id.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub struct OAuthAppRef {
+    pub client_id: String,
+    pub client_secret_id: Option<Uuid>,
+    /// Whether the tokens belong to the whole organisation rather than one person.
+    pub org_wide: bool,
+}
+
+impl OAuthTokenBundle {
+    /// Whether the access token has expired, or will within `margin`. Tokens with no expiry
+    /// never need refreshing.
+    #[must_use]
+    pub fn expires_within(&self, now: DateTime<Utc>, margin: Duration) -> bool {
+        self.expires_at.is_some_and(|at| at <= now + margin)
+    }
 }
 
 impl fmt::Debug for OAuthTokenBundle {
@@ -130,15 +151,16 @@ pub async fn store_oauth_tokens(
     }
 
     let norm_now = audit::normalize_timestamp(now);
-    let hmac = audit::compute_payload_hmac(
-        &OAUTH_AUDIT_SALT,
+    let hmac = audit::scoped_payload_hmac(
+        scope.audit(),
         &OAuthAuditPayload {
             action: "connector.oauth.connect",
             install_id,
             connector_id,
             secret_id: Some(meta.id),
         },
-    )?;
+    )
+    .await?;
     scope
         .audit()
         .append(NewAudit {
@@ -283,15 +305,18 @@ pub async fn refresh_oauth_token(
         client_secret_opt = Some(Zeroizing::new(sec_bytes.expose_utf8()?.to_string()));
     }
 
-    let mut form_ser = url::form_urlencoded::Serializer::new(String::new());
-    form_ser
-        .append_pair("grant_type", "refresh_token")
-        .append_pair("refresh_token", refresh_tok.as_str())
-        .append_pair("client_id", client_id);
-    if let Some(ref sec) = client_secret_opt {
-        form_ser.append_pair("client_secret", sec.as_str());
-    }
-    let body = Zeroizing::new(form_ser.finish());
+    // Built in its own scope: the serializer is not `Send` and must not live across an await.
+    let body = {
+        let mut form_ser = url::form_urlencoded::Serializer::new(String::new());
+        form_ser
+            .append_pair("grant_type", "refresh_token")
+            .append_pair("refresh_token", refresh_tok.as_str())
+            .append_pair("client_id", client_id);
+        if let Some(ref sec) = client_secret_opt {
+            form_ser.append_pair("client_secret", sec.as_str());
+        }
+        Zeroizing::new(form_ser.finish())
+    };
 
     let resp = match client
         .post(validated_url)
@@ -334,6 +359,7 @@ pub async fn refresh_oauth_token(
     if updated.refresh_token.is_none() {
         updated.refresh_token = existing.refresh_token.clone();
     }
+    updated.app = existing.app.clone();
 
     store_oauth_tokens(
         vault,
@@ -363,15 +389,16 @@ async fn mark_needs_reauth(
         .update_install_state(install_id, ConnectorInstallState::NeedsReauth, None)
         .await?;
     let norm_now = audit::normalize_timestamp(now);
-    let hmac = audit::compute_payload_hmac(
-        &OAUTH_AUDIT_SALT,
+    let hmac = audit::scoped_payload_hmac(
+        scope.audit(),
         &OAuthAuditPayload {
             action: "connector.oauth.needs_reauth",
             install_id,
             connector_id,
             secret_id: None,
         },
-    )?;
+    )
+    .await?;
     scope
         .audit()
         .append(NewAudit {
@@ -402,5 +429,6 @@ fn parse_token_response(
         refresh_token: raw.refresh_token.clone(),
         expires_at,
         scope: scopes,
+        app: None,
     }
 }

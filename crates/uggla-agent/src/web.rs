@@ -447,6 +447,30 @@ async fn unknown_api_is_404(req: Request, next: Next) -> Response {
     next.run(req).await
 }
 
+/// Vite names built assets by their content, so they can be kept for good. Everything else, above
+/// all `index.html`, is checked again on each load, so an upgrade shows the new app at once.
+async fn cache_policy(req: Request, next: Next) -> Response {
+    let hashed_asset = req.uri().path().starts_with("/assets/");
+    let mut res = next.run(req).await;
+    if !(res.status().is_success() || res.status() == StatusCode::NOT_MODIFIED) {
+        return res;
+    }
+    // A missing asset falls back to index.html, which must never be cached as immutable.
+    let is_html = res
+        .headers()
+        .get(header::CONTENT_TYPE)
+        .and_then(|v| v.to_str().ok())
+        .is_some_and(|v| v.starts_with("text/html"));
+    let value = if hashed_asset && !is_html {
+        "public, max-age=31536000, immutable"
+    } else {
+        "no-cache"
+    };
+    res.headers_mut()
+        .insert(header::CACHE_CONTROL, HeaderValue::from_static(value));
+    res
+}
+
 /// The web profile and headers from `apps/web/csp.json`, so the server and tests agree.
 fn security_headers() -> Vec<(HeaderName, HeaderValue)> {
     let policy: serde_json::Value =
@@ -527,6 +551,7 @@ pub fn with_web(
         let index = ServeFile::new(dir.join("index.html"));
         let files = Router::new()
             .fallback_service(ServeDir::new(dir).fallback(index))
+            .layer(middleware::from_fn(cache_policy))
             .layer(middleware::from_fn(unknown_api_is_404));
         app = app.fallback_service(files);
     }
@@ -768,5 +793,48 @@ mod tests {
         attempts.failed(b);
         attempts.succeeded(b);
         assert!(!attempts.blocked(b));
+    }
+
+    #[tokio::test]
+    async fn hashed_assets_are_kept_and_the_app_page_is_checked_again() {
+        crate::runtime::install_crypto_provider();
+        let dir = tempfile::tempdir().unwrap();
+        std::fs::write(dir.path().join("index.html"), "<html>app</html>").unwrap();
+        std::fs::create_dir_all(dir.path().join("assets")).unwrap();
+        std::fs::write(dir.path().join("assets/app-3f2a.js"), "console.log(1)").unwrap();
+        let app = with_web(
+            Router::new(),
+            Arc::new(StaticTokenVerifier::new()),
+            Edition::Hosted,
+            Some(dir.path().to_path_buf()),
+            None,
+        );
+        let listener = tokio::net::TcpListener::bind("127.0.0.1:0").await.unwrap();
+        let base = format!("http://{}", listener.local_addr().unwrap());
+        tokio::spawn(async move {
+            axum::serve(listener, app).await.unwrap();
+        });
+        let cache = |path: &'static str| {
+            let url = format!("{base}{path}");
+            async move {
+                let res = reqwest::get(url).await.unwrap();
+                assert_eq!(res.status(), 200, "{path}");
+                res.headers()
+                    .get(header::CACHE_CONTROL)
+                    .map(|v| v.to_str().unwrap().to_string())
+            }
+        };
+        assert_eq!(
+            cache("/assets/app-3f2a.js").await.as_deref(),
+            Some("public, max-age=31536000, immutable")
+        );
+        assert_eq!(cache("/").await.as_deref(), Some("no-cache"));
+        // A route of the app, served as index.html.
+        assert_eq!(cache("/settings").await.as_deref(), Some("no-cache"));
+        // A missing asset falls back to index.html, which must not be kept for good.
+        assert_eq!(
+            cache("/assets/gone-1.js").await.as_deref(),
+            Some("no-cache")
+        );
     }
 }

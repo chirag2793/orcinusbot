@@ -69,7 +69,7 @@ fn canonicalize_value(val: ciborium::Value) -> Result<ciborium::Value, StoreErro
 }
 
 /// Encodes `value` into deterministic canonical CBOR bytes.
-pub fn canonical_cbor<T: Serialize>(value: &T) -> Result<Vec<u8>, StoreError> {
+pub fn canonical_cbor<T: Serialize + ?Sized>(value: &T) -> Result<Vec<u8>, StoreError> {
     let raw = ciborium::Value::serialized(value)
         .map_err(|e| StoreError::Backend(format!("cbor serialize: {e}")))?;
     let canon = canonicalize_value(raw)?;
@@ -80,7 +80,7 @@ pub fn canonical_cbor<T: Serialize>(value: &T) -> Result<Vec<u8>, StoreError> {
 }
 
 /// Computes `HMAC-SHA256(salt, canonical_cbor(payload))`.
-pub fn compute_payload_hmac<T: Serialize>(
+pub fn compute_payload_hmac<T: Serialize + ?Sized>(
     salt: &[u8; 32],
     payload: &T,
 ) -> Result<[u8; 32], StoreError> {
@@ -89,6 +89,32 @@ pub fn compute_payload_hmac<T: Serialize>(
         .map_err(|e| StoreError::Backend(format!("hmac init: {e}")))?;
     mac.update(&bytes);
     Ok(mac.finalize().into_bytes().into())
+}
+
+/// Domain label for deriving an org's `payload_hmac` salt from its audit chain key.
+const PAYLOAD_SALT_LABEL: &[u8] = b"uggla-audit-payload-salt-v1";
+
+/// Derives the per-org `payload_hmac` salt from the org's version-1 audit chain key (`R1`).
+///
+/// The salt is secret (it is keyed by the KEK-wrapped chain key) and differs per org and per
+/// install, so payload hashes cannot be recomputed by anyone holding only the audit table.
+#[must_use]
+pub fn derive_payload_salt(chain_key: &[u8; 32]) -> Zeroizing<[u8; 32]> {
+    let mut mac =
+        <HmacSha256 as Mac>::new_from_slice(chain_key).expect("32-byte key is valid for HMAC");
+    mac.update(PAYLOAD_SALT_LABEL);
+    Zeroizing::new(mac.finalize().into_bytes().into())
+}
+
+/// Computes `payload_hmac` for `payload` keyed with the org's secret audit salt.
+///
+/// Use this, not [`compute_payload_hmac`] with a constant, for every audit row an org writes.
+pub async fn scoped_payload_hmac<T: Serialize + ?Sized>(
+    audit: &dyn crate::AuditRepo,
+    payload: &T,
+) -> Result<[u8; 32], StoreError> {
+    let salt = audit.payload_salt().await?;
+    compute_payload_hmac(&salt, payload)
 }
 
 /// Computes the per-row keyed hash linking `seq` to `prev_hash`.
@@ -285,8 +311,7 @@ impl AuditKeyWrapper {
     pub fn encrypt_blob(&self, plaintext: &[u8]) -> Result<Vec<u8>, StoreError> {
         let cipher = XChaCha20Poly1305::new_from_slice(&*self.kek)
             .map_err(|e| StoreError::Backend(format!("kek init: {e}")))?;
-        let mut nonce_bytes = [0u8; 24];
-        rand::thread_rng().fill_bytes(&mut nonce_bytes);
+        let nonce_bytes: [u8; 24] = rand::random();
         let nonce = XNonce::from_slice(&nonce_bytes);
         let ciphertext = cipher
             .encrypt(nonce, plaintext)

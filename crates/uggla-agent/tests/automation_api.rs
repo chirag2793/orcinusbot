@@ -159,6 +159,10 @@ fn tool_reply(name: &str, args: &str) -> FakeResponse {
 
 impl App {
     async fn start() -> Self {
+        Self::start_with(None).await
+    }
+
+    async fn start_with(updates: Option<uggla_agent::update_check::UpdateChecker>) -> Self {
         let dir = tempfile::tempdir().unwrap();
         let store = Arc::new(
             SqliteStore::open(SqliteStoreConfig {
@@ -200,6 +204,9 @@ impl App {
         };
         let issues = Arc::new(Mutex::new(Vec::new()));
         let mut gov = GovernanceHandles::new(true);
+        if let Some(updates) = updates {
+            gov = gov.with_update_checker(updates);
+        }
         gov.connector_dispatch = Some(Arc::new(
             ConnectorDispatchContext::new(
                 Edition::Local,
@@ -758,6 +765,7 @@ async fn install_github(app: &App, bot: Uuid) {
             refresh_token: None,
             expires_at: None,
             scope: vec!["repo:status".into()],
+            app: None,
         },
         uggla_vault::DekScope::Org,
         actor,
@@ -870,6 +878,346 @@ async fn an_outward_write_in_a_tainted_routine_waits_and_can_be_stopped() {
     app.wait_runs(&routine, 1, "stopped").await;
     let view = app.get(&format!("/v1/routines/runs/{id}/receipt")).await;
     assert_eq!(view["verified"], true);
+}
+
+#[tokio::test]
+async fn a_routine_can_be_scheduled_in_plain_words() {
+    let app = App::start().await;
+    let bot = app.bot().await;
+
+    // The sentence is previewed first: what was understood and the next three runs.
+    let preview = app
+        .post(
+            "/v1/routines/schedule-preview",
+            json!({"when": "every Monday and Friday at 5pm", "tz": "Europe/Berlin"}),
+            StatusCode::OK,
+        )
+        .await;
+    assert_eq!(preview["cron"], "0 17 * * 1,5");
+    assert_eq!(preview["description"], "every Monday and Friday at 17:00");
+    assert_eq!(preview["next_runs"].as_array().unwrap().len(), 3);
+    app.post(
+        "/v1/routines/schedule-preview",
+        json!({"when": "sometimes"}),
+        StatusCode::BAD_REQUEST,
+    )
+    .await;
+
+    // Saving with the same sentence stores the cron it was turned into.
+    let id = app
+        .routine(bot, json!({"kind": "cron", "when": "every weekday at 9am"}))
+        .await;
+    let listed = app.get("/v1/routines").await;
+    let routine = listed
+        .as_array()
+        .unwrap()
+        .iter()
+        .find(|r| r["id"] == id)
+        .unwrap();
+    assert_eq!(routine["trigger"]["cron"], "0 9 * * 1-5");
+
+    // A sentence that is not understood is refused, not guessed.
+    app.post(
+        "/v1/routines",
+        json!({"bot_id": bot, "name": "r", "prompt": "p", "trigger": {"kind": "cron", "when": "every day"}}),
+        StatusCode::BAD_REQUEST,
+    )
+    .await;
+}
+
+/// A stand-in release site that counts how often it is asked.
+async fn release_site(
+    status: StatusCode,
+    manifest: Value,
+) -> (String, Arc<std::sync::atomic::AtomicUsize>) {
+    let hits = Arc::new(std::sync::atomic::AtomicUsize::new(0));
+    let counted = Arc::clone(&hits);
+    let app = axum::Router::new().route(
+        "/latest.json",
+        axum::routing::get(move || {
+            let counted = Arc::clone(&counted);
+            let manifest = manifest.clone();
+            async move {
+                counted.fetch_add(1, std::sync::atomic::Ordering::SeqCst);
+                (status, axum::Json(manifest))
+            }
+        }),
+    );
+    let listener = TcpListener::bind("127.0.0.1:0").await.unwrap();
+    let addr = listener.local_addr().unwrap();
+    tokio::spawn(async move {
+        axum::serve(listener, app).await.unwrap();
+    });
+    (format!("http://{addr}/latest.json"), hits)
+}
+
+#[tokio::test]
+async fn a_newer_release_is_announced_once_and_never_installed() {
+    use std::sync::atomic::Ordering;
+    use uggla_agent::update_check::UpdateChecker;
+
+    // Off by default: nothing is requested and the person is told it is off.
+    let off = App::start().await;
+    let status = off.get("/v1/updates").await;
+    assert_eq!(status["enabled"], false);
+    assert_eq!(status["available"], false);
+
+    // A newer release is reported with its notes and link; repeat page loads reuse the answer.
+    let (url, hits) = release_site(
+        StatusCode::OK,
+        json!({"version": "v0.1.0-beta.2", "url": "https://example.com/r/beta.2", "notes": "Faster starts"}),
+    )
+    .await;
+    let app = App::start_with(Some(UpdateChecker::new(url, "0.1.0-beta.1"))).await;
+    let status = app.get("/v1/updates").await;
+    assert_eq!(status["enabled"], true);
+    assert_eq!(status["available"], true);
+    assert_eq!(status["latest"], "0.1.0-beta.2");
+    assert_eq!(status["notes"], "Faster starts");
+    assert_eq!(status["url"], "https://example.com/r/beta.2");
+    app.get("/v1/updates").await;
+    assert_eq!(hits.load(Ordering::SeqCst), 1, "answers are cached");
+
+    // Already up to date: nothing to announce.
+    let (url, _) = release_site(
+        StatusCode::OK,
+        json!({"version": "0.1.0-beta.1", "url": "https://example.com/r", "notes": ""}),
+    )
+    .await;
+    let current = App::start_with(Some(UpdateChecker::new(url, "0.1.0-beta.1"))).await;
+    assert_eq!(current.get("/v1/updates").await["available"], false);
+
+    // An unreachable release site is reported as a failed check, not as "no update".
+    let (url, _) = release_site(StatusCode::INTERNAL_SERVER_ERROR, json!({})).await;
+    let broken = App::start_with(Some(UpdateChecker::new(url, "0.1.0-beta.1"))).await;
+    let status = broken.get("/v1/updates").await;
+    assert_eq!(status["check_failed"], true);
+    assert_eq!(status["available"], false);
+}
+
+#[tokio::test]
+async fn what_a_bot_produced_is_listed_previewed_and_downloaded_safely() {
+    let app = App::start().await;
+    let bot = app.bot().await;
+    let workspace = std::env::temp_dir()
+        .join("uggla-workspaces")
+        .join(bot.to_string());
+    std::fs::create_dir_all(workspace.join("reports")).unwrap();
+    std::fs::create_dir_all(workspace.join(".chrome-profile")).unwrap();
+    std::fs::write(workspace.join("reports/q3.docx"), b"PK-not-really-a-docx").unwrap();
+    std::fs::write(workspace.join("summary.md"), "# Q3\n\nRevenue grew.").unwrap();
+    std::fs::write(workspace.join("page.html"), "<script>alert(1)</script>").unwrap();
+    std::fs::write(workspace.join(".chrome-profile/Cookies"), "secret").unwrap();
+
+    let listed = app.get(&format!("/v1/bots/{bot}/artifacts")).await;
+    let mut paths: Vec<&str> = listed
+        .as_array()
+        .unwrap()
+        .iter()
+        .map(|a| a["path"].as_str().unwrap())
+        .collect();
+    paths.sort_unstable();
+    assert_eq!(paths, ["page.html", "reports/q3.docx", "summary.md"]);
+    let docx = listed
+        .as_array()
+        .unwrap()
+        .iter()
+        .find(|a| a["path"] == "reports/q3.docx")
+        .unwrap();
+    assert_eq!(docx["kind"], "document");
+    assert_eq!(docx["previewable"], false);
+
+    let preview = app
+        .get(&format!("/v1/bots/{bot}/artifacts/preview?path=summary.md"))
+        .await;
+    assert_eq!(preview["text"], "# Q3\n\nRevenue grew.");
+    assert_eq!(preview["truncated"], false);
+    let (status, _) = app
+        .send(
+            reqwest::Method::GET,
+            &format!("/v1/bots/{bot}/artifacts/preview?path=reports/q3.docx"),
+            None,
+        )
+        .await;
+    assert_eq!(
+        status,
+        StatusCode::BAD_REQUEST,
+        "binary files have no text preview"
+    );
+
+    // A download is always an attachment and never a type a browser would run.
+    let download = |path: &str| {
+        app.http
+            .get(format!(
+                "{}/v1/bots/{bot}/artifacts/file?path={path}",
+                app.base
+            ))
+            .bearer_auth(TOKEN)
+            .send()
+    };
+    let docx = download("reports/q3.docx").await.unwrap();
+    assert_eq!(docx.status(), StatusCode::OK);
+    assert_eq!(docx.headers()["content-type"], "application/octet-stream");
+    assert_eq!(docx.headers()["x-content-type-options"], "nosniff");
+    assert!(
+        docx.headers()["content-disposition"]
+            .to_str()
+            .unwrap()
+            .starts_with("attachment;")
+    );
+    assert_eq!(
+        docx.bytes().await.unwrap().as_ref(),
+        b"PK-not-really-a-docx"
+    );
+    let html = download("page.html").await.unwrap();
+    assert_eq!(html.headers()["content-type"], "application/octet-stream");
+
+    // Nothing outside the visible workspace can be read, whatever the path.
+    for path in [
+        "..%2F..%2Fetc%2Fpasswd",
+        "%2Fetc%2Fpasswd",
+        ".chrome-profile%2FCookies",
+        "missing.txt",
+    ] {
+        let denied = download(path).await.unwrap();
+        assert!(
+            denied.status() == StatusCode::NOT_FOUND || denied.status() == StatusCode::BAD_REQUEST,
+            "{path}: {}",
+            denied.status()
+        );
+    }
+    let unknown_bot = Uuid::new_v4();
+    let (status, _) = app
+        .send(
+            reqwest::Method::GET,
+            &format!("/v1/bots/{unknown_bot}/artifacts"),
+            None,
+        )
+        .await;
+    assert_eq!(status, StatusCode::NOT_FOUND);
+
+    // No bot computers on this server: no earlier versions, but a clean answer.
+    let history = app
+        .get(&format!("/v1/bots/{bot}/artifacts/history?path=summary.md"))
+        .await;
+    assert_eq!(history, json!([]));
+    std::fs::remove_dir_all(workspace).unwrap();
+}
+
+#[tokio::test]
+async fn asking_for_a_background_result_is_a_plain_read_that_needs_no_approval() {
+    let app = App::start().await;
+    let bot = app.bot().await;
+    // A task that does not exist: the bot is told so and the run carries on to its answer.
+    app.model
+        .push_response(tool_reply(
+            "connector_task_result",
+            &format!(r#"{{"task_id":"{}"}}"#, Uuid::new_v4()),
+        ))
+        .await;
+    app.model.push_response(text_reply("noted")).await;
+    let run = app.chat(bot, "How did the report go?").await;
+    app.wait_run(run, RunState::Completed).await;
+    let record = app.scope().await.runs().get(run).await.unwrap().unwrap();
+    let runs = app
+        .get(&format!("/v1/sessions/{}/runs", record.session_id))
+        .await
+        .to_string();
+    assert!(runs.contains("no background task"), "{runs}");
+    assert_eq!(app.get("/v1/approvals").await, json!([]));
+}
+
+#[tokio::test]
+async fn a_question_to_the_person_ends_the_turn_and_an_upload_always_asks_first() {
+    let app = App::start().await;
+    let bot = app.bot().await;
+
+    // A question is a plain read: it shows the question and the run carries on to its answer.
+    app.model
+        .push_response(tool_reply(
+            "ask_user",
+            r#"{"question":"Which file?","options":["a.csv","b.csv"]}"#,
+        ))
+        .await;
+    app.model
+        .push_response(text_reply("Waiting for your answer."))
+        .await;
+    let run = app.chat(bot, "Tidy my data.").await;
+    app.wait_run(run, RunState::Completed).await;
+    let record = app.scope().await.runs().get(run).await.unwrap().unwrap();
+    let runs = app
+        .get(&format!("/v1/sessions/{}/runs", record.session_id))
+        .await
+        .to_string();
+    assert!(runs.contains("Question shown to the person"), "{runs}");
+    assert!(runs.contains("a.csv"), "the options reach the app: {runs}");
+    assert_eq!(app.get("/v1/approvals").await, json!([]));
+
+    // Sending a file out of the computer is an outward write: it waits for the person, who is
+    // shown which file goes where.
+    app.model
+        .push_response(tool_reply(
+            "upload_file",
+            r#"{"url":"https://files.example.com/in","path":"reports/q3.docx"}"#,
+        ))
+        .await;
+    app.model.push_response(text_reply("sent")).await;
+    let upload = app.chat(bot, "Send the report.").await;
+    app.wait_run(upload, RunState::SuspendedApproval).await;
+    let approvals = app.get("/v1/approvals").await;
+    let pending = &approvals.as_array().unwrap()[0];
+    assert_eq!(pending["risk_class"], "external_write", "{approvals}");
+    let summary = pending["summary"].as_str().unwrap();
+    assert!(summary.contains("reports/q3.docx"), "{summary}");
+    assert!(
+        summary.contains("https://files.example.com/in"),
+        "{summary}"
+    );
+}
+
+#[tokio::test]
+async fn a_bots_cheaper_model_reads_tool_output_while_its_own_model_plans() {
+    let app = App::start().await;
+    let scope = app.scope().await;
+    let bot = Uuid::new_v4();
+    scope
+        .bots()
+        .upsert(BotRecord {
+            id: bot,
+            org_id: scope.org_id(),
+            name: "router".into(),
+            owner_subject: app.subject,
+            config: json!({"model": "fake-eu", "tool_followup_model": "small-eu"}),
+            state: BotState::Active,
+            created_at: Utc::now(),
+            updated_at: Utc::now(),
+        })
+        .await
+        .unwrap();
+    drop(scope);
+
+    app.model
+        .push_response(tool_reply(
+            "connector_task_result",
+            &format!(r#"{{"task_id":"{}"}}"#, Uuid::new_v4()),
+        ))
+        .await;
+    app.model.push_response(text_reply("noted")).await;
+    let run = app.chat(bot, "Check on the report.").await;
+    app.wait_run(run, RunState::Completed).await;
+
+    let models: Vec<String> = app
+        .model
+        .recorded_calls()
+        .await
+        .into_iter()
+        .map(|c| c.model)
+        .collect();
+    assert_eq!(
+        models,
+        ["fake-eu", "small-eu"],
+        "the first step plans on the bot's model; the step after the tool result uses the cheaper one"
+    );
 }
 
 #[tokio::test]

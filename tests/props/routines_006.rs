@@ -80,6 +80,7 @@ proptest! {
                 version_label: "1.0.0".into(),
                 description: "d".into(),
                 declared_permissions: serde_json::json!({"tools": [tool], "secrets": [secret]}),
+                checks: Vec::new(),
             },
             "step 1",
         );

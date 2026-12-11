@@ -35,8 +35,8 @@ pub use marketplace::{
     propose_update, publish_listing, revoke_bot_grant,
 };
 pub use oauth::{
-    AuthorizationServerMetadata, ByoOAuthConfig, ClientIdMetadataDocument, OAuthCallback,
-    OAuthPendingAuth, OAuthTokenBundle, PkceChallenge, ProtectedResourceMetadata,
+    AuthorizationServerMetadata, ByoOAuthConfig, ClientIdMetadataDocument, OAuthAppRef,
+    OAuthCallback, OAuthPendingAuth, OAuthTokenBundle, PkceChallenge, ProtectedResourceMetadata,
     build_authorization_url, discover_authorization_server, discover_protected_resource,
     exchange_authorization_code, load_oauth_tokens, refresh_oauth_token, store_oauth_tokens,
     verify_oauth_callback,

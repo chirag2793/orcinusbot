@@ -1,4 +1,7 @@
 import * as React from "react";
+import { ArtifactsView } from "../artifacts/ArtifactsView";
+import { MemoryView } from "../memory/MemoryView";
+import { SkillsView } from "../skills/SkillsView";
 import * as Dialog from "@radix-ui/react-dialog";
 import { useQuery } from "@tanstack/react-query";
 import { X } from "lucide-react";
@@ -20,6 +23,7 @@ import { useUgglaApp } from "../../state/sessionStore";
 import { AvatarPicker } from "./AvatarPicker";
 import { BotAvatar } from "./BotAvatar";
 import { FoldersTab } from "./FoldersTab";
+import { botTemplates } from "./botTemplates";
 import { getBotModel, useWorkspace } from "./workspace";
 
 const NAME_LIMIT = 32;
@@ -27,9 +31,10 @@ const OTHER_MODEL = "__other__";
 
 function BotForm({ mode }: { readonly mode: "create" | "configure" }): React.ReactElement {
   const intl = useIntl();
-  const { selectedBot, createBot, updateBot, setDialog, errorMessage, models } = useWorkspace();
+  const { selectedBot, createBot, updateBot, setDialog, errorMessage, models, template } =
+    useWorkspace();
   const editing = mode === "configure" ? selectedBot : null;
-  const [name, setName] = React.useState(editing?.name ?? "");
+  const [name, setName] = React.useState(editing?.name ?? template?.name ?? "");
   // New bots start on the provider's default; an existing bot keeps its own model.
   const [model, setModel] = React.useState(
     editing ? getBotModel(editing, models.default_model ?? "") : (models.default_model ?? ""),
@@ -56,10 +61,14 @@ function BotForm({ mode }: { readonly mode: "create" | "configure" }): React.Rea
     return options;
   }, [intl, model, models.models]);
   const rawPrompt = editing?.config["system_prompt"];
-  const [prompt, setPrompt] = React.useState(typeof rawPrompt === "string" ? rawPrompt : "");
+  const [prompt, setPrompt] = React.useState(
+    typeof rawPrompt === "string" ? rawPrompt : editing ? "" : (template?.prompt ?? ""),
+  );
   const [busy, setBusy] = React.useState(false);
   const [look, setLook] = React.useState<BotLook>(() =>
-    editing ? lookOf(editing.name, editing.config) : { shape: "snowy", color: "tide" },
+    editing
+      ? lookOf(editing.name, editing.config)
+      : { shape: "snowy", color: template?.color ?? "tide" },
   );
 
   const submit = async (event: React.SyntheticEvent): Promise<void> => {
@@ -82,6 +91,32 @@ function BotForm({ mode }: { readonly mode: "create" | "configure" }): React.Rea
         </svg>
       </div>
       {errorMessage ? <p role="alert">{errorMessage}</p> : null}
+      {editing ? null : (
+        <div className="stack">
+          <span className="ui-field__label">
+            <FormattedMessage id="bots.templatesLabel" defaultMessage="Start from a template" />
+          </span>
+          <ul className="chip-row">
+            {botTemplates(intl).map((t) => (
+              <li key={t.id}>
+                <button
+                  type="button"
+                  className="chip"
+                  aria-pressed={name === t.name && prompt === t.prompt}
+                  title={t.about}
+                  onClick={() => {
+                    setName(t.name);
+                    setPrompt(t.prompt);
+                    setLook((prev) => ({ ...prev, color: t.color }));
+                  }}
+                >
+                  {t.name}
+                </button>
+              </li>
+            ))}
+          </ul>
+        </div>
+      )}
       <Input
         label={intl.formatMessage(
           editing
@@ -321,6 +356,15 @@ export function BotDialogs(): React.ReactElement {
                   <TabsTrigger value="folders">
                     <FormattedMessage id="bots.tabFolders" defaultMessage="Folders" />
                   </TabsTrigger>
+                  <TabsTrigger value="memory">
+                    <FormattedMessage id="bots.tabMemory" defaultMessage="Memory" />
+                  </TabsTrigger>
+                  <TabsTrigger value="skills">
+                    <FormattedMessage id="bots.tabSkills" defaultMessage="Skills" />
+                  </TabsTrigger>
+                  <TabsTrigger value="files">
+                    <FormattedMessage id="bots.tabFiles" defaultMessage="Files" />
+                  </TabsTrigger>
                 </TabsList>
                 <TabsContent value="settings">
                   <BotForm mode="configure" />
@@ -337,6 +381,15 @@ export function BotDialogs(): React.ReactElement {
                 </TabsContent>
                 <TabsContent value="folders">
                   {selectedBot ? <FoldersTab botId={selectedBot.id} /> : null}
+                </TabsContent>
+                <TabsContent value="memory">
+                  {selectedBot ? <MemoryView bot={selectedBot} /> : null}
+                </TabsContent>
+                <TabsContent value="skills">
+                  {selectedBot ? <SkillsView bot={selectedBot} /> : null}
+                </TabsContent>
+                <TabsContent value="files">
+                  {selectedBot ? <ArtifactsView bot={selectedBot} /> : null}
                 </TabsContent>
               </Tabs>
             ) : formMode ? (

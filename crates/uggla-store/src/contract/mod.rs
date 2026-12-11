@@ -865,6 +865,17 @@ where
         .await
         .expect("ensure org D");
     let scope_d = store.scope(org_d).await.expect("scope D");
+    // Payload salt (R1): secret per org, stable across reads and across chain-key rotation.
+    let salt_d_before = scope_d.audit().payload_salt().await.unwrap();
+    assert_eq!(
+        *salt_d_before,
+        *scope_d.audit().payload_salt().await.unwrap()
+    );
+    let scope_a_salt = store.scope(org_a).await.expect("scope A");
+    assert_ne!(
+        *salt_d_before,
+        *scope_a_salt.audit().payload_salt().await.unwrap()
+    );
     for i in 0..3u32 {
         let r = scope_d
             .audit()
@@ -912,6 +923,10 @@ where
     assert_eq!(
         scope_d.audit().chain_key_versions().await.unwrap(),
         vec![1, 2, 3]
+    );
+    assert_eq!(
+        *salt_d_before,
+        *scope_d.audit().payload_salt().await.unwrap()
     );
     let multi_rep = scope_d.audit().verify(1).await.unwrap();
     assert!(
@@ -3101,6 +3116,158 @@ pub async fn run_all_011(store: &dyn Store) {
     assert!(
         b.extra_surfaces()
             .list_surface_enablements(None)
+            .await
+            .unwrap()
+            .is_empty()
+    );
+}
+
+/// Spec 018 loops: sealed loop documents (put, get, list newest first, delete, tenant
+/// isolation) and approvals listed by decision time for policy suggestions.
+pub async fn run_all_018_loops(store: &dyn Store) {
+    use crate::{ApprovalRecord, LoopDocRecord, RunRecord, RunState, SessionRecord};
+
+    let org_a = OrgId::new();
+    let org_b = OrgId::new();
+    store.ensure_org(org_a, OrgResidency::Eu).await.unwrap();
+    store.ensure_org(org_b, OrgResidency::Eu).await.unwrap();
+    let a = store.scope(org_a).await.unwrap();
+    let b = store.scope(org_b).await.unwrap();
+    let t0 = Utc.with_ymd_and_hms(2026, 6, 1, 12, 0, 0).unwrap();
+    let doc = |id: Uuid, body: u8, at| LoopDocRecord {
+        org_id: org_a,
+        kind: "run_goal".into(),
+        id,
+        body_enc: vec![body],
+        updated_at: at,
+    };
+    let (d1, d2) = (Uuid::new_v4(), Uuid::new_v4());
+    assert!(a.loop_docs().get("run_goal", d1).await.unwrap().is_none());
+    a.loop_docs().put(doc(d1, 1, t0)).await.unwrap();
+    a.loop_docs()
+        .put(doc(d2, 2, t0 + chrono::Duration::minutes(5)))
+        .await
+        .unwrap();
+    a.loop_docs()
+        .put(doc(d1, 3, t0 + chrono::Duration::minutes(1)))
+        .await
+        .unwrap();
+    let got = a.loop_docs().get("run_goal", d1).await.unwrap().unwrap();
+    assert_eq!(got.body_enc, vec![3], "put replaces");
+    assert_eq!(got.updated_at, t0 + chrono::Duration::minutes(1));
+    let listed = a.loop_docs().list("run_goal", 10).await.unwrap();
+    assert_eq!(
+        listed.iter().map(|d| d.id).collect::<Vec<_>>(),
+        vec![d2, d1],
+        "newest first"
+    );
+    assert_eq!(a.loop_docs().list("run_goal", 1).await.unwrap().len(), 1);
+    assert!(
+        a.loop_docs()
+            .list("experiment", 10)
+            .await
+            .unwrap()
+            .is_empty()
+    );
+    assert!(b.loop_docs().get("run_goal", d1).await.unwrap().is_none());
+    assert!(b.loop_docs().list("run_goal", 10).await.unwrap().is_empty());
+    assert!(!b.loop_docs().delete("run_goal", d1).await.unwrap());
+    assert!(a.loop_docs().delete("run_goal", d1).await.unwrap());
+    assert!(!a.loop_docs().delete("run_goal", d1).await.unwrap());
+
+    // Approvals decided since a time, newest first, pending ones left out.
+    let bot = Uuid::new_v4();
+    a.bots()
+        .upsert(BotRecord {
+            id: bot,
+            org_id: org_a,
+            name: "loops-bot".into(),
+            owner_subject: SubjectId::new(),
+            config: serde_json::json!({}),
+            state: BotState::Active,
+            created_at: t0,
+            updated_at: t0,
+        })
+        .await
+        .unwrap();
+    let session = Uuid::new_v4();
+    a.sessions()
+        .create(SessionRecord {
+            id: session,
+            org_id: org_a,
+            bot_id: bot,
+            subject_id: SubjectId::new(),
+            title: None,
+            created_at: t0,
+        })
+        .await
+        .unwrap();
+    let run = Uuid::new_v4();
+    a.runs()
+        .create(RunRecord {
+            id: run,
+            org_id: org_a,
+            session_id: session,
+            bot_id: bot,
+            state: RunState::Running,
+            claimed_by: None,
+            claim_expires_at: None,
+            tainted: false,
+            created_at: t0,
+            finished_at: None,
+        })
+        .await
+        .unwrap();
+    let approval = |step: i32, decided: Option<chrono::DateTime<Utc>>| ApprovalRecord {
+        id: Uuid::new_v4(),
+        org_id: org_a,
+        run_id: run,
+        step_no: step,
+        request_hash: [step as u8; 32],
+        summary: format!("step {step}"),
+        risk_class: "send".into(),
+        origin: None,
+        tainted: false,
+        state: if decided.is_some() {
+            "approved"
+        } else {
+            "pending"
+        }
+        .into(),
+        expires_at: t0 + chrono::Duration::days(1),
+        decided_by: decided.map(|_| SubjectId::new()),
+        decided_at: decided,
+        decision_scope: decided.map(|_| "once".to_string()),
+        decision_sig: decided.map(|_| vec![1, 2, 3]),
+        created_at: t0,
+    };
+    let old = approval(1, Some(t0 - chrono::Duration::days(40)));
+    let recent = approval(2, Some(t0 + chrono::Duration::hours(1)));
+    let newest = approval(3, Some(t0 + chrono::Duration::hours(2)));
+    let pending = approval(4, None);
+    for rec in [&old, &recent, &newest, &pending] {
+        a.approvals().create(rec.clone()).await.unwrap();
+    }
+    let since = a
+        .approvals()
+        .list_decided_since(t0 - chrono::Duration::days(30), 10)
+        .await
+        .unwrap();
+    assert_eq!(
+        since.iter().map(|r| r.id).collect::<Vec<_>>(),
+        vec![newest.id, recent.id]
+    );
+    assert_eq!(
+        a.approvals()
+            .list_decided_since(t0 - chrono::Duration::days(30), 1)
+            .await
+            .unwrap()
+            .len(),
+        1
+    );
+    assert!(
+        b.approvals()
+            .list_decided_since(t0 - chrono::Duration::days(90), 10)
             .await
             .unwrap()
             .is_empty()

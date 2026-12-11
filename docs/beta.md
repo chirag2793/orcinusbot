@@ -1,0 +1,171 @@
+# Uggla on Linux — beta guide
+
+Uggla `0.1.0-beta.1` is the first public beta. It runs on your own Linux machine as a service and
+you use it in a browser. This page covers installing, upgrading, removing, backing up, and what to
+do when something goes wrong. For every setting, see [running-the-server.md](running-the-server.md).
+
+## Requirements
+
+- x86-64 Linux with systemd: Debian 12+, Ubuntu 22.04+ (the `.deb`), or any glibc distribution
+  (the tarball).
+- An API key from a model provider (Anthropic, OpenAI, Google Gemini, DeepSeek, NVIDIA), or a
+  local OpenAI-compatible server such as Ollama or LM Studio.
+- Optional, for bot computers: Docker or Podman, about 2.6 GB of disk for the image (it includes Chromium and the Word, Excel, PowerPoint and PDF tools), and
+  unprivileged user namespaces (see [Troubleshooting](#troubleshooting)).
+
+## Install
+
+Download the files for the release from GitHub Releases, then check them before installing:
+
+```bash
+sha256sum -c uggla_0.1.0~beta.1_amd64.deb.sha256
+openssl dgst -sha256 -verify uggla-release.pub \
+  -signature uggla_0.1.0~beta.1_amd64.deb.sig uggla_0.1.0~beta.1_amd64.deb
+```
+
+**Debian / Ubuntu**
+
+```bash
+sudo apt install ./uggla_0.1.0~beta.1_amd64.deb
+```
+
+**Other distributions (tarball)**
+
+```bash
+tar -xzf uggla-local-0.1.0-beta.1-linux-x86_64.tar.gz
+cd uggla-0.1.0-beta.1
+sudo ./install.sh install --pubkey ../uggla-release.pub
+```
+
+Both start the `uggla` service. It listens on `127.0.0.1:8081` only.
+
+## First run
+
+1. Open <http://127.0.0.1:8081> on the same machine. There is no default account: the page shows
+   **Create your admin account**.
+2. Choose a username and a password (at least 10 characters), and paste the **install token**
+   when asked. It proves you run this server, so nobody else who can reach the port can claim the
+   account first:
+
+   ```bash
+   sudo cat /etc/uggla/credentials/api-token
+   ```
+3. Go to **Settings → Models**, choose your provider, paste your key, and press **Save and check**.
+4. Your data residency is **EU** by default. Uggla cannot verify how a provider reached with your
+   own key stores data, so the card says your bots can't use it yet. Press **Accept and use it**
+   if that is acceptable for your data (you can withdraw it there later), or set
+   `UGGLA_ORG_RESIDENCY=other` in `/etc/uggla/uggla.env`.
+5. Create a bot and start chatting.
+
+### Bot computers (optional)
+
+Give each bot its own sandboxed computer with a shell, a desktop and a browser:
+
+```bash
+sudo usermod -aG docker uggla              # Docker: let the service use it
+echo 'UGGLA_SANDBOX=docker' | sudo tee -a /etc/uggla/uggla.env
+sudo systemctl restart uggla
+```
+
+The first time a bot uses its computer, Uggla downloads the release's guest image (pinned by
+digest, signed). For the system service, use Docker. Podman (`UGGLA_SANDBOX=podman`) works when you
+run `uggla-server` as your own user with `systemctl --user enable --now podman.socket`.
+
+## Where things are
+
+| What | `.deb` | Tarball |
+| --- | --- | --- |
+| Program | `/usr/bin/uggla-server` | `/usr/local/bin/uggla-server` |
+| Web app | `/usr/share/uggla/web` | `/usr/local/share/uggla/web` |
+| Settings | `/etc/uggla/uggla.env` | same |
+| Secrets (root only) | `/etc/uggla/credentials/` | same |
+| Data | `/var/lib/uggla/` | same |
+| Logs | `journalctl -u uggla` | same |
+
+The database is encrypted. Its key comes from `/etc/uggla/credentials/db-passphrase`, created at
+install and never replaced. **Without that file the data cannot be read.**
+
+## Upgrade
+
+```bash
+sudo apt install ./uggla_<new-version>_amd64.deb                      # .deb
+sudo ./install.sh upgrade --pubkey uggla-release.pub                  # tarball, from the new bundle
+```
+
+Data, settings and secrets are kept. Running jobs stop for the restart and continue from their
+last step afterwards. The tarball keeps the previous version: `sudo ./install.sh rollback`.
+
+## Back up and restore
+
+Back up the data **and** its key together, with the service stopped so the database is consistent:
+
+```bash
+sudo systemctl stop uggla
+sudo tar -czf uggla-backup-$(date +%F).tar.gz /var/lib/uggla /etc/uggla
+sudo systemctl start uggla
+```
+
+Restore on the same or a new machine (install Uggla first):
+
+```bash
+sudo systemctl stop uggla
+sudo tar -xzf uggla-backup-<date>.tar.gz -C /
+sudo chown -R uggla:uggla /var/lib/uggla
+sudo systemctl start uggla
+```
+
+Keep backups somewhere safe: they contain the key to everything in them.
+
+## Uninstall
+
+```bash
+sudo apt remove uggla            # keeps data, settings and secrets
+sudo apt purge uggla             # deletes them too — there is no undo
+sudo ./install.sh uninstall      # tarball; add --purge to delete data
+```
+
+## Logs and reporting a problem
+
+```bash
+journalctl -u uggla -f                          # follow the log
+journalctl -u uggla --since "10 min ago"        # recent history
+```
+
+For more detail, add `RUST_LOG=debug` to `/etc/uggla/uggla.env` and restart. Your API key is never
+logged, but read logs before sharing them: they can name sites and files your bots used.
+
+To report a problem, open **Settings → General → About**, press **Copy details for a bug report**,
+and include it with what you did, what you expected, and the relevant log lines. If a screen
+breaks, its **Copy error details** button gives the technical part. Security issues go to the
+address in [SECURITY.md](../SECURITY.md), not a public issue.
+
+## Troubleshooting
+
+| Symptom | What to do |
+| --- | --- |
+| The page says it can't reach the server | `systemctl status uggla`; then `journalctl -u uggla -n 50`. |
+| `127.0.0.1:8081 is already in use` | Another Uggla or program has the port. Stop it, or set `UGGLA_BIND_ADDR` in `uggla.env`. |
+| `could not unlock …: Its key is kept in the OS keychain` | Running `uggla-server` by hand without a desktop keyring. Set `UGGLA_DB_PASSPHRASE` (the service already does this for you). |
+| `UGGLA_DB_PASSPHRASE is not the passphrase this database was created with` | `/etc/uggla/credentials/db-passphrase` was replaced. Restore it from your backup. |
+| Bots reply "Blocked by data residency" | Settings → Models → **Accept and use it**, or `UGGLA_ORG_RESIDENCY=other`. |
+| Every run fails right away | No model key: Settings → Models. A rejected key says so there when saved. |
+| A bot's computer does not start | `UGGLA_SANDBOX` set? The `uggla` user in the `docker` group? See the log line that follows "computer". |
+| The browser in a bot's computer fails to start | Ubuntu 24.04+: `sudo sysctl -w kernel.apparmor_restrict_unprivileged_userns=0`, and persist it in `/etc/sysctl.d/`. |
+| `Podman's API socket was not found` | `sudo systemctl enable --now podman.socket`, or set `DOCKER_HOST`. |
+| Forgot the password | On the sign-in page choose **Locked out? Use the install token** and paste `sudo cat /etc/uggla/credentials/api-token`. To choose a new password without the old one: `sudo systemctl stop uggla && sudo rm /var/lib/uggla/uggla.credentials.json && sudo systemctl start uggla`; the create-account screen returns, still gated by the install token. |
+
+## Known limitations in this beta
+
+- **Linux x86-64 only.** No desktop app, Windows/macOS installers, ARM builds or auto-update yet;
+  upgrade by installing the next release.
+- **One owner account.** There are no other users or roles in the local edition.
+- **Bot computers use containers**, which suit your own use, not untrusted users. The system
+  service supports Docker; Podman only when you run the server as your own user.
+- **Taught skills** are recorded from Live View through the API (`/v1/bots/{id}/teach`); the
+  **Skills** screen then shows them for approval. Memory, Skills and Files each have a screen.
+- **OAuth tokens for connectors** are refreshed automatically when the provider issued a refresh
+  token. Press Connect again if the provider revokes it, or for tokens you pasted in by hand.
+- **English only.**
+- **Web search** without a search-provider key uses DuckDuckGo's instant answers, which return
+  little for general questions. Set e.g. `UGGLA_TAVILY_API_KEY`.
+- **The Chromium version** in bot computers is fixed per Uggla release, not updated in between.

@@ -9,6 +9,7 @@ mod repo_007;
 mod repo_011;
 mod repo_013;
 mod repo_017;
+mod repo_018;
 mod repo_pages;
 mod repo_tasks;
 
@@ -540,6 +541,10 @@ impl OrgScope for SqliteOrgScope {
         self
     }
 
+    fn loop_docs(&self) -> &dyn uggla_store::LoopDocRepo {
+        self
+    }
+
     fn extra_surfaces(&self) -> &dyn uggla_store::ExtraSurfacesRepo {
         self
     }
@@ -985,6 +990,20 @@ impl AuditRepo for SqliteOrgScope {
         .await
         .map_err(map_sqlx_error)?;
         Ok(next_ver as u32)
+    }
+
+    async fn payload_salt(&self) -> Result<Zeroizing<[u8; 32]>, StoreError> {
+        // Ensures version 1 exists, then derives from it so the salt survives key rotation.
+        self.get_or_create_active_chain_key().await?;
+        let wrapped: Vec<u8> = sqlx::query_scalar(
+            "SELECT chain_key_enc FROM org_audit_keys WHERE org_id = ?1 ORDER BY version ASC LIMIT 1",
+        )
+        .bind(self.org_id.as_uuid().as_bytes().as_slice())
+        .fetch_one(&self.pool)
+        .await
+        .map_err(map_sqlx_error)?;
+        let chain_key = self.key_wrapper.unwrap(&wrapped)?;
+        Ok(audit::derive_payload_salt(&chain_key))
     }
 
     async fn chain_key_versions(&self) -> Result<Vec<u32>, StoreError> {

@@ -73,7 +73,7 @@ fn fallback_workspace_dir(bot_id: Uuid) -> PathBuf {
         .join(bot_id.to_string())
 }
 
-fn host_workspace_dir(gov: &GovernanceHandles, bot_id: Uuid) -> PathBuf {
+pub(crate) fn host_workspace_dir(gov: &GovernanceHandles, bot_id: Uuid) -> PathBuf {
     gov.sandboxes.as_ref().map_or_else(
         || fallback_workspace_dir(bot_id),
         |m| m.workspace_dir_for(bot_id),

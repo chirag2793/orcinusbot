@@ -18,7 +18,14 @@ import { Badge, Button } from "../../components/ui";
 import { useUgglaApp } from "../../state/sessionStore";
 import { useAdvancedMode } from "../../state/interfaceMode";
 
+/** Lets a question card send the person's answer as their next message. Provided by the chat. */
+export const AnswerContext = React.createContext<((answer: string) => void) | null>(null);
+
 const STEP_MESSAGES = defineMessages({
+  askUser: { id: "activity.askUser", defaultMessage: "Asking you a question" },
+  askUserDone: { id: "activity.askUserDone", defaultMessage: "Asked you a question" },
+  upload: { id: "activity.upload", defaultMessage: "Sending a file out" },
+  uploadDone: { id: "activity.uploadDone", defaultMessage: "Sent a file out" },
   command: { id: "activity.command", defaultMessage: "Running a command" },
   commandDone: { id: "activity.commandDone", defaultMessage: "Ran a command" },
   read: { id: "activity.read", defaultMessage: "Reviewing files" },
@@ -31,6 +38,14 @@ const STEP_MESSAGES = defineMessages({
   localReadDone: { id: "activity.localReadDone", defaultMessage: "Read your files" },
   localWrite: { id: "activity.localWrite", defaultMessage: "Changing your files" },
   localWriteDone: { id: "activity.localWriteDone", defaultMessage: "Changed your files" },
+  localImport: {
+    id: "activity.localImport",
+    defaultMessage: "Copying a file of yours into its workspace",
+  },
+  localImportDone: {
+    id: "activity.localImportDone",
+    defaultMessage: "Copied a file of yours into its workspace",
+  },
   localDelete: { id: "activity.localDelete", defaultMessage: "Deleting a file of yours" },
   localDeleteDone: { id: "activity.localDeleteDone", defaultMessage: "Deleted a file of yours" },
   search: { id: "activity.search", defaultMessage: "Searching the web" },
@@ -47,6 +62,8 @@ const STEP_MESSAGES = defineMessages({
   messageBotDone: { id: "activity.messageBotDone", defaultMessage: "Messaged another bot" },
   createBot: { id: "activity.createBot", defaultMessage: "Creating a bot" },
   createBotDone: { id: "activity.createBotDone", defaultMessage: "Created a bot" },
+  deleteBot: { id: "activity.deleteBot", defaultMessage: "Deleting a bot" },
+  deleteBotDone: { id: "activity.deleteBotDone", defaultMessage: "Deleted a bot" },
   startTask: { id: "activity.startTask", defaultMessage: "Starting a background task" },
   startTaskDone: { id: "activity.startTaskDone", defaultMessage: "Started a background task" },
   connector: { id: "activity.connector", defaultMessage: "Using {app}" },
@@ -65,6 +82,10 @@ const STEP_KEYS: Readonly<Record<string, StepMessage>> = {
   local_files_read: "localRead",
   local_files_write: "localWrite",
   local_files_delete: "localDelete",
+  local_files_import: "localImport",
+  ask_user: "askUser",
+  upload_file: "upload",
+  local_files_export: "localWrite",
   web_search: "search",
   memory_remember: "remember",
   update_plan: "plan",
@@ -72,6 +93,8 @@ const STEP_KEYS: Readonly<Record<string, StepMessage>> = {
   delegate_to_bot: "delegate",
   message_bot: "messageBot",
   create_bot: "createBot",
+  create_bots: "createBot",
+  delete_bot: "deleteBot",
   start_background_task: "startTask",
 };
 
@@ -130,6 +153,61 @@ interface PlanRow {
 }
 
 /** The items of an `update_plan` call, or null when the arguments are not a plan. */
+interface Question {
+  readonly question: string;
+  readonly options: readonly string[];
+}
+
+/** The question an `ask_user` step carries, read from its arguments. */
+function readQuestion(argsRedacted: string | undefined): Question | null {
+  if (!argsRedacted) {
+    return null;
+  }
+  try {
+    const parsed = JSON.parse(argsRedacted) as { question?: unknown; options?: unknown };
+    if (typeof parsed.question !== "string" || parsed.question.trim() === "") {
+      return null;
+    }
+    const options = Array.isArray(parsed.options)
+      ? (parsed.options as unknown[]).filter((o): o is string => typeof o === "string").slice(0, 6)
+      : [];
+    return { question: parsed.question.trim(), options };
+  } catch {
+    return null;
+  }
+}
+
+/** A question from the bot, with its choices as buttons. A choice is sent as a normal message,
+ *  and the person can always type a different answer in the box below. Shown as text, never as
+ *  markup. */
+function QuestionCard({ question }: { readonly question: Question }): React.ReactElement {
+  const answer = React.useContext(AnswerContext);
+  const [chosen, setChosen] = React.useState<string | null>(null);
+  return (
+    <div className="question-card" role="group" aria-label={question.question}>
+      <p className="question-card__text">{question.question}</p>
+      {question.options.length > 0 ? (
+        <div className="question-card__options">
+          {question.options.map((option) => (
+            <Button
+              key={option}
+              size="sm"
+              variant={chosen === option ? "primary" : "secondary"}
+              disabled={chosen !== null || answer === null}
+              onClick={() => {
+                setChosen(option);
+                answer?.(option);
+              }}
+            >
+              {option}
+            </Button>
+          ))}
+        </div>
+      ) : null}
+    </div>
+  );
+}
+
 function readPlan(argsRedacted: string | undefined): readonly PlanRow[] | null {
   if (!argsRedacted) {
     return null;
@@ -176,6 +254,14 @@ function PlanChecklist({ rows }: { readonly rows: readonly PlanRow[] }): React.R
 }
 
 const UNDO_ID = /undo_id: ([0-9a-f-]{36})/;
+/** Tools whose result carries an `undo_id`: writes in the bot's workspace and in shared folders. */
+const UNDOABLE: ReadonlySet<string> = new Set([
+  "write_file",
+  "edit_file",
+  "local_files_write",
+  "local_files_delete",
+  "local_files_export",
+]);
 
 /** Puts a file back as it was before the bot's write, instead of asking before every write. */
 function UndoButton({
@@ -293,7 +379,8 @@ function groupSteps(steps: readonly ActivityStep[]): readonly StepPart[] {
   };
   for (const step of steps) {
     const isPlan = step.tool === "update_plan" && readPlan(step.args_redacted) !== null;
-    if (step.kind === "note" || isPlan) {
+    const isQuestion = step.tool === "ask_user" && readQuestion(step.args_redacted) !== null;
+    if (step.kind === "note" || isPlan || isQuestion) {
       flush();
       parts.push({ kind: "single", step });
     } else {
@@ -371,7 +458,9 @@ export function ActivityTimeline({
 }): React.ReactElement {
   const advanced = useAdvancedMode();
   const undoOf = (step: ActivityStep, bot: string | undefined): React.ReactNode => {
-    const id = step.tool === "write_file" ? UNDO_ID.exec(step.summary_redacted ?? "")?.[1] : null;
+    const id = UNDOABLE.has(step.tool ?? "")
+      ? UNDO_ID.exec(step.summary_redacted ?? "")?.[1]
+      : null;
     return bot && id ? <UndoButton botId={bot} undoId={id} /> : null;
   };
   if (!advanced) {
@@ -401,6 +490,10 @@ export function ActivityTimeline({
           const plan = step.tool === "update_plan" ? readPlan(step.args_redacted) : null;
           if (plan) {
             return <PlanChecklist key={step.call_id ?? String(index)} rows={plan} />;
+          }
+          const question = step.tool === "ask_user" ? readQuestion(step.args_redacted) : null;
+          if (question) {
+            return <QuestionCard key={step.call_id ?? String(index)} question={question} />;
           }
           return (
             <div key={`note-${String(index)}`} className="turn__body">

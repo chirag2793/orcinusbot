@@ -1834,3 +1834,25 @@ pub struct SurfaceEnablementRecord {
     pub enabled_at: Option<DateTime<Utc>>,
     pub locked_by_policy: bool,
 }
+
+/// One loop's small state document (spec 018): a goal, a routine goal, a policy suggestion
+/// dismissal, a rule's usage or an experiment. `body_enc` is sealed with the org interim key.
+#[derive(Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub struct LoopDocRecord {
+    pub org_id: OrgId,
+    pub kind: String,
+    pub id: Uuid,
+    pub body_enc: Vec<u8>,
+    pub updated_at: DateTime<Utc>,
+}
+
+impl fmt::Debug for LoopDocRecord {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        f.debug_struct("LoopDocRecord")
+            .field("kind", &self.kind)
+            .field("id", &self.id)
+            .field("body_enc", &"[REDACTED]")
+            .field("updated_at", &self.updated_at)
+            .finish_non_exhaustive()
+    }
+}

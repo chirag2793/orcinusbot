@@ -8,6 +8,7 @@ mod repo_007;
 mod repo_011;
 mod repo_013;
 mod repo_017;
+mod repo_018;
 mod repo_pages;
 mod repo_tasks;
 mod tls;
@@ -467,6 +468,10 @@ impl OrgScope for PgOrgScope {
     }
 
     fn run_pauses(&self) -> &dyn uggla_store::RunPauseRepo {
+        self
+    }
+
+    fn loop_docs(&self) -> &dyn uggla_store::LoopDocRepo {
         self
     }
 
@@ -962,6 +967,22 @@ impl AuditRepo for PgOrgScope {
             }
         }
         Err(StoreError::Conflict("chain key rotation contention".into()))
+    }
+
+    async fn payload_salt(&self) -> Result<zeroize::Zeroizing<[u8; 32]>, StoreError> {
+        // Ensures version 1 exists, then derives from it so the salt survives key rotation.
+        let mut tx = begin_scoped_tx(&self.app_pool, self.org_id).await?;
+        self.get_or_create_active_chain_key_tx(&mut tx).await?;
+        let wrapped: Vec<u8> = sqlx::query_scalar(
+            "SELECT chain_key_enc FROM org_audit_keys WHERE org_id = $1 ORDER BY version ASC LIMIT 1",
+        )
+        .bind(self.org_id.as_uuid())
+        .fetch_one(&mut *tx)
+        .await
+        .map_err(map_sqlx_error)?;
+        tx.commit().await.map_err(map_sqlx_error)?;
+        let chain_key = self.key_wrapper.unwrap(&wrapped)?;
+        Ok(audit::derive_payload_salt(&chain_key))
     }
 
     async fn chain_key_versions(&self) -> Result<Vec<u32>, StoreError> {

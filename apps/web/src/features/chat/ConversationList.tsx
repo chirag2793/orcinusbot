@@ -1,8 +1,9 @@
 import * as React from "react";
-import { Plus, SquarePen, Trash2 } from "lucide-react";
+import { ChevronDown, ChevronRight, Plus, Settings, SquarePen, Trash2, Users } from "lucide-react";
 import { FormattedMessage, useIntl } from "react-intl";
 import { useBusyBotIds } from "../../state/busyBots";
 import { BotAvatar } from "./BotAvatar";
+import { NewGroupDialog } from "./NewGroupDialog";
 import { useWorkspace } from "./workspace";
 
 /** Sidebar: one row per bot. The selected bot lists its other conversations underneath. */
@@ -18,9 +19,14 @@ export function ConversationList({ onOpen }: { readonly onOpen?: () => void }): 
     selectSession,
     startNewChat,
     setDialog,
+    groups,
+    removeGroup,
   } = useWorkspace();
+  const [groupOpen, setGroupOpen] = React.useState(false);
   const busyBotIds = useBusyBotIds();
   const [query, setQuery] = React.useState("");
+  // Bots whose chat list is folded away; clicking the open bot again folds or unfolds it.
+  const [folded, setFolded] = React.useState<ReadonlySet<string>>(new Set());
   const untitled = intl.formatMessage({ id: "chat.untitled", defaultMessage: "Untitled chat" });
   const needle = query.trim().toLowerCase();
   const matches = (text: string): boolean => text.toLowerCase().includes(needle);
@@ -101,7 +107,9 @@ export function ConversationList({ onOpen }: { readonly onOpen?: () => void }): 
       >
         {rows.map(({ bot, own, found }) => {
           const selected = bot.id === selectedBot?.id;
-          const nested = needle ? found : selected && own.length > 1 ? own : [];
+          const foldable = !needle && selected && own.length > 1;
+          const isFolded = foldable && folded.has(bot.id);
+          const nested = needle ? found : foldable && !isFolded ? own : [];
           const latest = own[0];
           return (
             <li key={bot.id}>
@@ -110,7 +118,18 @@ export function ConversationList({ onOpen }: { readonly onOpen?: () => void }): 
                   type="button"
                   className="side-chat"
                   aria-current={selected ? "true" : undefined}
+                  aria-expanded={foldable ? !isFolded : undefined}
                   onClick={() => {
+                    if (foldable) {
+                      setFolded((prev) => {
+                        const next = new Set(prev);
+                        if (!next.delete(bot.id)) {
+                          next.add(bot.id);
+                        }
+                        return next;
+                      });
+                      return;
+                    }
                     selectBot(bot.id);
                     onOpen?.();
                   }}
@@ -143,6 +162,27 @@ export function ConversationList({ onOpen }: { readonly onOpen?: () => void }): 
                       )}
                     </span>
                   </span>
+                  {foldable ? (
+                    isFolded ? (
+                      <ChevronRight size={14} aria-hidden="true" className="side-chat__fold" />
+                    ) : (
+                      <ChevronDown size={14} aria-hidden="true" className="side-chat__fold" />
+                    )
+                  ) : null}
+                </button>
+                <button
+                  type="button"
+                  className="icon-button side-bot__delete side-bot__settings"
+                  aria-label={intl.formatMessage(
+                    { id: "bots.settingsNamed", defaultMessage: "Settings for {botName}" },
+                    { botName: bot.name },
+                  )}
+                  onClick={() => {
+                    selectBot(bot.id);
+                    setDialog("configure");
+                  }}
+                >
+                  <Settings size={16} aria-hidden="true" />
                 </button>
                 <button
                   type="button"
@@ -182,6 +222,85 @@ export function ConversationList({ onOpen }: { readonly onOpen?: () => void }): 
           );
         })}
       </ul>
+
+      <div className="side-section">
+        <span aria-hidden="true">
+          <FormattedMessage id="groups.title" defaultMessage="Groups" />
+        </span>
+        <button
+          type="button"
+          className="icon-button"
+          aria-label={intl.formatMessage({ id: "groups.new", defaultMessage: "New group" })}
+          title={intl.formatMessage({ id: "groups.new", defaultMessage: "New group" })}
+          disabled={bots.length < 2}
+          onClick={() => {
+            setGroupOpen(true);
+          }}
+        >
+          <Plus size={18} aria-hidden="true" />
+        </button>
+      </div>
+      {groups.length > 0 ? (
+        <ul
+          className="side-list side-groups"
+          aria-label={intl.formatMessage({ id: "groups.list", defaultMessage: "Groups" })}
+        >
+          {groups.map((group) => {
+            const chat = sessions.find((s) => s.id === group.session_id);
+            return (
+              <li key={group.id} className="side-bot">
+                <button
+                  type="button"
+                  className="side-chat"
+                  aria-current={selectedSession?.id === group.session_id ? "true" : undefined}
+                  onClick={() => {
+                    if (chat) {
+                      selectSession(chat);
+                    } else {
+                      selectBot(group.lead);
+                    }
+                    onOpen?.();
+                  }}
+                >
+                  <span className="side-group__icon" aria-hidden="true">
+                    <Users size={18} />
+                  </span>
+                  <span className="side-chat__text">
+                    <span className="side-chat__bot">{group.name}</span>
+                    <span className="side-chat__title">
+                      <FormattedMessage
+                        id="groups.memberCount"
+                        defaultMessage="{count, plural, one {# bot} other {# bots}}"
+                        values={{ count: group.members.length }}
+                      />
+                    </span>
+                  </span>
+                </button>
+                <button
+                  type="button"
+                  className="icon-button side-bot__delete"
+                  aria-label={intl.formatMessage(
+                    { id: "groups.deleteNamed", defaultMessage: "Delete group {name}" },
+                    { name: group.name },
+                  )}
+                  onClick={() => {
+                    void removeGroup(group);
+                  }}
+                >
+                  <Trash2 size={16} aria-hidden="true" />
+                </button>
+              </li>
+            );
+          })}
+        </ul>
+      ) : null}
+      <NewGroupDialog
+        open={groupOpen}
+        onOpenChange={setGroupOpen}
+        onCreated={() => {
+          onOpen?.();
+        }}
+      />
     </div>
   );
 }

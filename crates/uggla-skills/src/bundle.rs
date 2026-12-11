@@ -21,6 +21,10 @@ pub struct SkillManifest {
     /// Advisory UI display metadata ONLY — skills never grant tools or secrets (`R7`).
     #[serde(default)]
     pub declared_permissions: serde_json::Value,
+    /// Checks a run using this skill must pass before it finishes (spec 018). Skipped when
+    /// empty so bundles published before checks existed keep their digest.
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub checks: Vec<crate::verify::CheckSpec>,
 }
 
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
@@ -46,6 +50,8 @@ struct RawTomlBundle {
     grant_secrets: Option<serde_json::Value>,
     #[serde(default)]
     scripts: BTreeMap<String, String>,
+    #[serde(default)]
+    checks: Vec<crate::verify::CheckSpec>,
 }
 
 impl SkillBundle {
@@ -82,6 +88,7 @@ impl SkillBundle {
                 version_label: parsed.version_label,
                 description: parsed.description,
                 declared_permissions: parsed.declared_permissions,
+                checks: parsed.checks,
             },
             instructions: parsed.instructions,
             scripts: parsed
@@ -103,6 +110,7 @@ impl SkillBundle {
                 "instructions exceed 256 KiB".into(),
             ));
         }
+        crate::verify::validate_checks(&self.manifest.checks)?;
         for (path, bytes) in &self.scripts {
             if path.contains("..") || path.starts_with('/') || bytes.len() > MAX_SCRIPT_BYTES {
                 return Err(SkillError::InvalidBundle(format!(

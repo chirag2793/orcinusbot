@@ -67,6 +67,7 @@ async fn leak_canaries_005_oauth_tokens_and_client_secrets_absent_from_debug_db_
         refresh_token: Some(refresh_canary.to_string()),
         expires_at: Some(now),
         scope: vec!["repo:status".into()],
+        app: None,
     };
     observed_surfaces.push(format!("{bundle:?}"));
 

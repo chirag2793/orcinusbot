@@ -1,6 +1,7 @@
 # Running the server
 
-Uggla is under development. This is the current setup for trying it, not a production guide.
+Uggla is in beta. To install a release on Linux, start with the [beta guide](beta.md); this page
+lists every setting and how to run Uggla from a checkout.
 
 ## Local edition
 
@@ -77,15 +78,15 @@ and calls to the connectors and websites your bots use, subject to the approvals
 | `UGGLA_BIND_ADDR` | `127.0.0.1:8081` (hosted `:8080`) | Listen address. Keep it on `127.0.0.1` unless you have put TLS in front; the sign-in page warns otherwise. |
 | `UGGLA_ALLOWED_ORIGINS` | the listen address | Browser origins allowed to open a WebSocket. |
 | `UGGLA_WEB_DIR` | none | Built web app to serve. |
-| `UGGLA_DB_PATH` | see `server-local` | Local database file. |
+| `UGGLA_DB_PATH` | your data folder | Local database file. Default `$XDG_DATA_HOME/uggla/uggla.db`, else `~/.local/share/uggla/uggla.db` (`~/Library/Application Support/Uggla` on macOS, `%LOCALAPPDATA%\Uggla` on Windows). An existing `./uggla-local.db` in the working directory is still used. |
 | `UGGLA_DB_PASSPHRASE` | none | Derives the local keys from a passphrase. Without it they live in the OS keychain. |
 | `UGGLA_LLM_PROVIDER` | none | `anthropic`, `openai`, `gemini`, `deepseek`, `nvidia` or `openai-compat`. Unset: every run fails. |
 | `UGGLA_LLM_API_KEY` | none | Provider key. |
 | `UGGLA_LLM_BASE_URL` | vendor address | Required for `openai-compat`. `nvidia` defaults to `https://integrate.api.nvidia.com/v1`; set it to use a self-hosted NIM instead. Plain `http` is accepted on localhost only. |
 | `UGGLA_LLM_REGION` | unknown | Region of the provider endpoint. |
 | `UGGLA_ORG_RESIDENCY` | `eu` | `eu` or `other`. |
-| `UGGLA_SANDBOX` | off | `docker` gives each bot its own computer (local edition only). |
-| `UGGLA_SANDBOX_IMAGE` | `uggla/guest:013` (`s1` when browser mode is off) | Guest image. |
+| `UGGLA_SANDBOX` | off | `docker` or `podman` gives each bot its own computer (local edition only). Podman is reached through its Docker-compatible socket: `DOCKER_HOST`, else `$XDG_RUNTIME_DIR/podman/podman.sock`, else `/run/podman/podman.sock`. |
+| `UGGLA_SANDBOX_IMAGE` | release builds: the published image, pinned by digest; development builds: `uggla/guest:013` (`s1` when browser mode is off) | Guest image. Only an image named by digest (`name@sha256:…`) is downloaded automatically; a missing tag must be built with `scripts/build-guest-image.sh`. |
 | `UGGLA_SANDBOX_BROWSER` | on | `0` runs terminal-only computers: the `s1` image and the plain container profile, with no browser. |
 | `UGGLA_TAVILY_API_KEY`, `UGGLA_BRAVE_API_KEY`, `UGGLA_EXA_API_KEY`, `UGGLA_YOUCOM_API_KEY`, `UGGLA_FIRECRAWL_API_KEY` | unset | Enables that provider for the `web_search` tool and makes it the default. Without any key, search uses DuckDuckGo's free instant-answer endpoint, which returns nothing for general queries. |
 | `UGGLA_SEARCH_PROVIDER` | first keyed provider | Picks the default provider (`tavily`, `brave`, `exa`, `youcom`, `firecrawl`, `duckduckgo`). Ignored if not configured. |
@@ -95,6 +96,11 @@ and calls to the connectors and websites your bots use, subject to the approvals
 | `UGGLA_SANDBOX_MAX` | `4` | Most computers running at once. |
 | `UGGLA_SANDBOX_IDLE_SECS` | `900` | A computer unused this long is removed. Its files are kept. |
 | `UGGLA_EVENT_POLL_SECS` | `60` | How often connected apps are checked for new events. |
+| `UGGLA_LOG_FORMAT` | `text` on a terminal, else `json` | Log format. `RUST_LOG` sets the level (default `info`). |
+
+`uggla-server --help` lists the main settings; `--version` prints the version, which `/healthz` and
+**Settings → General → About** also show. Stopping the server (Ctrl-C or SIGTERM) lets open requests
+finish for up to 10 seconds; jobs that were running continue from their last step on the next start.
 
 `UGGLA_API_TOKEN`, `UGGLA_LLM_API_KEY` and `UGGLA_DB_PASSPHRASE` can instead be read from a
 file named by `<NAME>_FILE`.
@@ -102,19 +108,23 @@ file named by `<NAME>_FILE`.
 ## Residency
 
 The default is `eu`, which is fail-closed: a provider reached with your own key has unverified data
-retention, so every run is blocked. Choose `other` only if that is acceptable for your data. There
-is no setting yet for a recorded waiver.
+retention, so every run is blocked until an owner accepts that. **Settings → Models** shows the
+block and an **Accept and use it** button. The acceptance is recorded per provider type, audited as
+a ZDR waiver (`zdr.waiver_granted`), kept across restarts, and can be withdrawn there at any time.
+Changing to a provider of another type asks again. Choose `UGGLA_ORG_RESIDENCY=other` instead only
+if your organisation has no EU residency requirement.
 
 ## Bot computers
 
-Needs Linux and Docker. Build the guest image once:
+Needs Linux and Docker or Podman. Release builds download their guest image on first use. For a
+development build, build it once:
 
 ```sh
 rustup target add x86_64-unknown-linux-musl
 ./scripts/build-guest-image.sh
 ```
 
-Then start the server with `UGGLA_SANDBOX=docker`. Bots get `shell_exec`, `read_file` and
+Then start the server with `UGGLA_SANDBOX=docker` (or `podman`). Bots get `shell_exec`, `read_file` and
 `write_file`, and the Computer panel gets a terminal. Commands that write ask for your approval.
 The container has no network interface of its own; the internet is reachable only through the filtered
 proxy (see below). Each computer also has a real browser and a graphical desktop. Files are in the
@@ -173,19 +183,24 @@ The body may be at most 256 KiB.
 
 ## Headless Linux
 
+Installing a release (`.deb` or signed tarball), upgrading, backing up and removing it are in the
+[beta guide](beta.md). To build the packages yourself:
+
 ```sh
 openssl genpkey -algorithm RSA -pkeyopt rsa_keygen_bits:3072 -out sign.key   # keep private
 openssl pkey -in sign.key -pubout -out sign.pub
 
 cargo build --release --locked -p server-local -p uggla-receipts
-UGGLA_SIGN_KEY=sign.key dist/package.sh                                     # writes to target/dist
+UGGLA_SIGN_KEY=sign.key dist/package.sh                                     # tarball, to target/dist
+UGGLA_SIGN_KEY=sign.key scripts/package-linux-deb.sh                        # .deb, to target/dist
 ```
 
-The web app is included only if pnpm is installed and `apps/web` dependencies are in place.
+The web app is built with sign-in on if pnpm is installed and `apps/web` dependencies are in
+place, or taken from `UGGLA_WEB_DIST`; the `.deb` requires it.
 
 On the target machine, unpack the tarball and run `sudo ./install.sh install --pubkey sign.pub`
-(later, `upgrade` or `rollback`). Settings go in `/etc/uggla/uggla.env`; secrets are separate
-root-only files that the installer creates.
+(later `upgrade`, `rollback`, or `uninstall [--purge]`). Settings go in `/etc/uggla/uggla.env`;
+secrets are separate root-only files that the installer creates.
 
 ## Bot Computer (Browser, Live Screen & Take Control)
 
@@ -243,7 +258,7 @@ stored sealed like messages, are not public links, and can be deleted from the P
 
 ## Several bots working together
 
-A bot in a normal conversation can use `list_bots`, `delegate_to_bot`, `message_bot` and `create_bot`.
+A bot in a normal conversation can use `list_bots`, `delegate_to_bot`, `message_bot`, `create_bot`, `create_bots` (up to 100 bots under one approval) and `delete_bot`. Creating or deleting bots asks the person first.
 Delegating starts the other bot on a job in the background, with its own computer and permissions.
 `message_bot` keeps a conversation with that bot: each message carries the recent exchange, the reply
 is posted in your conversation, and the asking bot gets a turn to answer it. After three such turns in
@@ -316,6 +331,78 @@ file back as it was, or removes it if the write created it. The last 20 writes p
 disk under `workspaces/.undo/`, readable only by the server's own user, so undo still works after a
 server restart. Files over 1 MiB are written without an undo.
 
+## Working with files and documents
+
+Bots have `list_dir`, `find_files`, `search_files` and `edit_file` next to `read_file` and
+`write_file`. `fetch_url` reads a web page as text and `download_file` saves a file (up to 50 MB) into the
+workspace; both go through the computer's network rules and their content is untrusted.
+`spreadsheet_read` shows the first rows of an .xlsx/.csv, and `docx_tracked_edit` changes Word text
+as a tracked change you accept or reject in Word. `edit_file` replaces text that must match exactly once (or every match with
+`replace_all`), and can be undone like a write. The guest image carries Word, Excel, PowerPoint and
+PDF tooling (`python-docx`, `openpyxl`, `python-pptx`, `pypdf`, LibreOffice and poppler), so a bot
+can make and edit those files in place. `scripts/check-guest-office.sh IMAGE` proves a built image
+can. The image is about 1 GB larger than without Office tooling.
+
+Open **Files** to see what each bot has made, grouped by kind. Text can be read in place;
+everything can be downloaded (always as an attachment, never as a page). Earlier versions of a file
+a bot changed with `write_file` or `edit_file` can be put back (the last 20 writes per bot are kept).
+
+### Your own folders
+
+When a bot asks to change or delete a file in a folder you shared, the approval shows what it would
+do, as a diff of the lines it would change, before you decide. The preview is kept in memory only,
+because it contains your file's text, and is gone after a restart. The change can be undone from the
+same **Undo** button as any other write (the last 20 per bot are kept next to the bot workspaces).
+
+Bots can also copy between a shared folder and their own workspace. `local_files_import` copies a
+text file in, so the bot can work on its own copy without touching yours. `local_files_export`
+copies a file back; it is approved one file at a time, shows the diff first, and can be undone. Your
+original changes only when you approve an export. Only plain-text files up to 4 MiB are copied.
+
+## Scheduling in words
+
+A cron routine accepts `{"kind": "cron", "when": "every Monday and Friday at 5pm"}` instead of
+`expr`. Supported: `every day at 8am`, `every weekday at 9`, `every weekend at 10am`, named days,
+`on the 1st of every month at 9am`, `last day of every month at noon`, `every 15 minutes` (at least
+5) and `every 6 hours`. Anything else is refused, never guessed. `POST /v1/routines/schedule-preview`
+with `{"when", "tz"}` returns the cron, the sentence as understood, and the next three runs.
+
+## Updates
+
+`UGGLA_UPDATE_CHECK=on` makes the server look for a newer release (every 6 hours at most) and shows
+a banner with the release notes, **Remind me later** and **Skip this version**. It only informs; it
+never downloads or installs anything. It is off by default, so a self-hosted server makes no request
+to the release site unless you ask. `UGGLA_UPDATE_URL` points it at another manifest
+(`{"version", "url", "notes"}`, default the `latest.json` of the project's latest GitHub release; each release publishes one. GitHub's "latest" skips pre-releases, so during the beta point it at a tag's `latest.json`).
+Upgrade a `.deb` with `sudo apt install ./uggla_….deb`.
+
+## Slow connector calls
+
+A connector call still running after `UGGLA_CONNECTOR_DETACH_SECS` (default 30; 0 turns it off)
+moves to the background and the bot gets a task id. It carries on with other work and collects the
+result with `connector_task_result`. Policy, approvals and rate limits were applied before the call
+started; the result is still marked untrusted. Calls in flight are lost if the server restarts, and
+the bot is told so.
+
+## Models
+
+A cheaper model on the same provider can write conversation summaries: a bot's own `fast_model`
+setting wins, then `UGGLA_FAST_MODEL`. With neither set, summaries use the bot's model.
+
+A bot can also have a `tool_followup_model` in its settings (`PATCH /v1/bots/{id}` with it in
+`config`). Steps that only read what a tool returned then use that cheaper model, while the step
+that plans and the first step of every run keep the bot's own model. Usage is recorded against the
+model that ran each step. The model must be on the same provider as the bot's own.
+
+## When a model keeps failing
+
+If you approve a fallback chain in **Usage & Limits**, a run whose model keeps failing with a
+temporary error (after its normal retries) tries the other approved models on the same provider,
+one each, before any output has started, and the run says which model took over. Switch on **Try
+the cheapest model first** to go from cheapest to dearest instead of down the list. A model with no
+known price goes last. Usage is still counted against the run's own model, so the figure can be a
+little high when a cheaper fallback answered.
+
 ## Long jobs and long conversations
 
 - **Pause and resume.** Each running task in the task panel has **Pause**. A job stops at its next
@@ -359,3 +446,7 @@ computer. Tools a connector declares as writes ask too. Your own rules for a bot
   and keep its tokens in the vault. Not started.
 - **Automatic OAuth token refresh** for connectors connected with one-click OAuth.
 - **`@mention` autocomplete** in the chat composer.
+
+## Bot groups
+
+A group is two to twelve bots working together. Make one with the Groups "+" in the sidebar, or `POST /v1/groups` with `{"name": "...", "members": [bot ids]}`; the first bot leads. The group's conversation is a chat with the lead. In it the lead is told who the other members are, and `list_bots`, `delegate_to_bot`, `message_bot` and `@Name` reach only them. Each member keeps its own permissions and approvals, a member's reply reaches the lead as outside content, and the existing limit on bot-to-bot turns per message stops loops. Deleting a group leaves its conversation in place.

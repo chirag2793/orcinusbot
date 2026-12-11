@@ -55,7 +55,9 @@ impl VaultService {
             .release_for_fill_ciphertext(handle, bot_id)
             .await?
         else {
-            let phmac = vault_audit_hmac("vault.fill.denied_grant", Uuid::nil(), Some(bot_id))?;
+            let phmac =
+                vault_audit_hmac(scope, "vault.fill.denied_grant", Uuid::nil(), Some(bot_id))
+                    .await?;
             let _ = scope
                 .audit()
                 .append(NewAudit {
@@ -72,7 +74,8 @@ impl VaultService {
         };
 
         if !origin_matches(&meta.origin_pattern, norm_actual.as_str()) {
-            let phmac = vault_audit_hmac("vault.fill.denied_origin", meta.id, Some(bot_id))?;
+            let phmac =
+                vault_audit_hmac(scope, "vault.fill.denied_origin", meta.id, Some(bot_id)).await?;
             let _ = scope
                 .audit()
                 .append(NewAudit {
@@ -116,7 +119,7 @@ impl VaultService {
         let aad = secret_aad(scope.org_id(), &meta.handle, &meta.origin_pattern);
         let secret = open_with_dek(&plain_dek, &aad, &env)?;
 
-        let phmac = vault_audit_hmac("vault.fill.release", meta.id, Some(bot_id))?;
+        let phmac = vault_audit_hmac(scope, "vault.fill.release", meta.id, Some(bot_id)).await?;
         scope
             .audit()
             .append(NewAudit {
