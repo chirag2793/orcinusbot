@@ -1,0 +1,17 @@
+{
+  "schemaVersion": 1,
+  "receiptId": "a1700f7c-7d44-4151-8308-48e9e24b707e",
+  "status": "current",
+  "command": "deliver",
+  "type": "architecture",
+  "input": "C:\\Development\\own-exploration\\uggla\\.archify\\architecture-uggla-20261211-102743\\candidate.json",
+  "output": "C:\\Development\\own-exploration\\uggla\\.archify\\architecture-uggla-20261211-102743\\uggla-architecture.html",
+  "specification": {
+    "sha256": "5a4ac60f9f01ffc412c58e85c3efbed26a1a6cb6f5c42b00d71647be6247b0ca",
+    "bytes": 9160
+  },
+  "artifact": {
+    "sha256": "88918865b9a2113f02023e02d6e5e90069bbb408351da62108f5f5cf274a9661",
+    "bytes": 844380
+  }
+}
