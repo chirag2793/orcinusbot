@@ -93,6 +93,7 @@ const STEP_KEYS: Readonly<Record<string, StepMessage>> = {
   delegate_to_bot: "delegate",
   message_bot: "messageBot",
   create_bot: "createBot",
+  create_bots: "createBot",
   delete_bot: "deleteBot",
   start_background_task: "startTask",
 };

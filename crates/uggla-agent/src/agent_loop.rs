@@ -260,7 +260,32 @@ async fn check_or_request_approval(
 
 /// What an approval for an upload is about, so the person sees which file goes where. Only for
 /// the upload tool: other approvals keep their short summary.
+/// What an approval for a batch of bots is about: how many, and the first few names.
+fn create_bots_detail(tc: &ToolCall) -> String {
+    let Ok(args) = serde_json::from_str::<serde_json::Value>(&tc.arguments_json) else {
+        return String::new();
+    };
+    let Some(list) = args.get("bots").and_then(serde_json::Value::as_array) else {
+        return String::new();
+    };
+    let names: Vec<String> = list
+        .iter()
+        .filter_map(|b| b.get("name").and_then(serde_json::Value::as_str))
+        .map(|n| n.chars().filter(|c| !c.is_control()).take(60).collect())
+        .collect();
+    let shown = names.iter().take(8).cloned().collect::<Vec<_>>().join(", ");
+    let more = names.len().saturating_sub(8);
+    if more > 0 {
+        format!(" — creates {} bots: {shown} and {more} more", names.len())
+    } else {
+        format!(" — creates {} bots: {shown}", names.len())
+    }
+}
+
 fn approval_detail(tc: &ToolCall) -> String {
+    if tc.name == crate::tasks::CREATE_BOTS_TOOL {
+        return create_bots_detail(tc);
+    }
     if tc.name != crate::workspace_tools::UPLOAD_FILE {
         return String::new();
     }

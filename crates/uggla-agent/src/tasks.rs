@@ -43,6 +43,7 @@ pub(crate) const BAD_REQUEST: &str = "Not started: give a short `title` and `ins
 pub(crate) const LIST_BOTS_TOOL: &str = "list_bots";
 pub(crate) const CREATE_BOT_TOOL: &str = "create_bot";
 pub(crate) const DELETE_BOT_TOOL: &str = "delete_bot";
+pub(crate) const CREATE_BOTS_TOOL: &str = "create_bots";
 pub(crate) const DELEGATE_TOOL: &str = "delegate_to_bot";
 pub(crate) const MESSAGE_TOOL: &str = "message_bot";
 /// Replies from other bots that may start a turn here in a row, before a person has to step in.
@@ -50,7 +51,9 @@ const MAX_AUTO_TURNS: usize = 3;
 /// Opens a message that was not typed by a person but is a bot's reply arriving.
 pub(crate) const AUTO_TURN_MARKER: &str = "[Automatic: reply from ";
 /// Most bots one organisation may hold before a bot is refused more.
-const MAX_BOTS: usize = 30;
+const MAX_BOTS: usize = 200;
+/// Most bots one `create_bots` call may make, so one approval cannot flood the workspace.
+pub(crate) const MAX_BOTS_PER_CALL: usize = 100;
 const MAX_BOT_NAME_CHARS: usize = 80;
 const MAX_BOT_PROMPT_CHARS: usize = 8_000;
 /// How much of a bot's prompt `list_bots` shows, so the manager can tell what each one is for.
@@ -62,9 +65,10 @@ pub(crate) fn tool_risk(name: &str) -> Option<RiskClass> {
     match name {
         START_TASK_TOOL | LIST_BOTS_TOOL | DELEGATE_TOOL | MESSAGE_TOOL => Some(RiskClass::Read),
         // Sends the person's data out of their computer.
-        CREATE_BOT_TOOL | DELETE_BOT_TOOL | crate::workspace_tools::UPLOAD_FILE => {
-            Some(RiskClass::ExternalWrite)
-        }
+        CREATE_BOT_TOOL
+        | CREATE_BOTS_TOOL
+        | DELETE_BOT_TOOL
+        | crate::workspace_tools::UPLOAD_FILE => Some(RiskClass::ExternalWrite),
         _ => None,
     }
 }
@@ -690,6 +694,138 @@ impl TaskTools {
         Ok(fixed(&text, json!({ "bots": rows })))
     }
 
+    /// Makes every bot in the list, or none: the whole batch is checked first, so one bad entry
+    /// or a full workspace never leaves a half-made army behind.
+    async fn create_bots(&self, call: &ToolCall, key: &str) -> Result<ToolOutput, AgentError> {
+        let args = serde_json::from_str::<Value>(&call.arguments_json).unwrap_or(Value::Null);
+        let entries = args
+            .get("bots")
+            .and_then(Value::as_array)
+            .cloned()
+            .unwrap_or_default();
+        if entries.is_empty() || entries.len() > MAX_BOTS_PER_CALL {
+            return Ok(fixed(
+                &format!(
+                    "Not created: give between 1 and {MAX_BOTS_PER_CALL} bots in `bots`, each with a `name` and a `system_prompt`."
+                ),
+                json!({}),
+            ));
+        }
+        let mut wanted: Vec<(String, String, Option<String>)> = Vec::new();
+        for entry in &entries {
+            let name = one_line(
+                entry.get("name").and_then(Value::as_str).unwrap_or(""),
+                MAX_BOT_NAME_CHARS,
+            );
+            let prompt = entry
+                .get("system_prompt")
+                .and_then(Value::as_str)
+                .unwrap_or("")
+                .trim()
+                .to_string();
+            if name.is_empty() || prompt.is_empty() || prompt.chars().count() > MAX_BOT_PROMPT_CHARS
+            {
+                return Ok(fixed(
+                    "Not created: every bot needs a short `name` and a `system_prompt` of at most 8000 characters. None were made.",
+                    json!({}),
+                ));
+            }
+            let model = entry
+                .get("model")
+                .and_then(Value::as_str)
+                .map(str::trim)
+                .filter(|m| !m.is_empty())
+                .map(str::to_string);
+            wanted.push((name, prompt, model));
+        }
+        for (i, (name, ..)) in wanted.iter().enumerate() {
+            if wanted[..i]
+                .iter()
+                .any(|(n, ..)| n.eq_ignore_ascii_case(name))
+            {
+                return Ok(fixed(
+                    &format!("Not created: \"{name}\" appears twice in the list. None were made."),
+                    json!({}),
+                ));
+            }
+        }
+        let scope = self.state.store.scope(self.principal.org_id).await?;
+        let existing = self.active_bots().await?;
+        // Ids come from the step and the position, so repeating an interrupted step is harmless.
+        let ids: Vec<Uuid> = (0..wanted.len())
+            .map(|i| {
+                derived_id(
+                    b"uggla-fleet-bots",
+                    &[key.as_bytes(), i.to_string().as_bytes()],
+                )
+            })
+            .collect();
+        let mut made: Vec<Value> = Vec::new();
+        let mut fresh = 0usize;
+        for ((name, ..), id) in wanted.iter().zip(&ids) {
+            if scope.bots().get(*id).await?.is_some() {
+                made.push(json!({ "name": name, "bot_id": id }));
+            } else {
+                if existing.iter().any(|b| b.name.eq_ignore_ascii_case(name)) {
+                    return Ok(fixed(
+                        &format!(
+                            "Not created: a bot called \"{name}\" already exists. None were made."
+                        ),
+                        json!({}),
+                    ));
+                }
+                fresh += 1;
+            }
+        }
+        if existing.len() + fresh > MAX_BOTS {
+            return Ok(fixed(
+                "Not created: that would go over the most bots this workspace allows. None were made.",
+                json!({}),
+            ));
+        }
+        let now = Utc::now();
+        for ((name, prompt, model), id) in wanted.iter().zip(&ids) {
+            if made.iter().any(|m| m["bot_id"] == json!(id)) {
+                continue;
+            }
+            let config = json!({
+                "system_prompt": prompt,
+                "model": model.clone().unwrap_or_else(|| self.model.clone()),
+            });
+            scope
+                .bots()
+                .upsert(BotRecord {
+                    id: *id,
+                    org_id: self.principal.org_id,
+                    name: name.clone(),
+                    owner_subject: self.principal.subject_id,
+                    config,
+                    state: BotState::Active,
+                    created_at: now,
+                    updated_at: now,
+                })
+                .await?;
+            append_audit(
+                scope.as_ref(),
+                &self.principal,
+                "bot.create",
+                &id.to_string(),
+            )
+            .await
+            .map_err(|_| AgentError::ToolFailed("could not record the new bot".into()))?;
+            made.push(json!({ "name": name, "bot_id": id }));
+        }
+        let names: Vec<String> = wanted.iter().map(|(n, ..)| n.clone()).collect();
+        Ok(fixed(
+            &format!(
+                "Created {} bots: {}. Use delegate_to_bot to give them work.",
+                names.len(),
+                names.join(", ")
+            ),
+            json!({ "bots": made }),
+        ))
+    }
+
     async fn delete_bot(&self, call: &ToolCall) -> Result<ToolOutput, AgentError> {
         let args = serde_json::from_str::<Value>(&call.arguments_json).unwrap_or(Value::Null);
         let which = args.get("bot").and_then(Value::as_str).unwrap_or("");
@@ -1019,6 +1155,31 @@ impl ToolExecutor for TaskTools {
             }),
         });
         defs.push(ToolDefinition {
+            name: CREATE_BOTS_TOOL.into(),
+            description: "Create several bots at once, up to 100 in one call. Prefer this to \
+                          calling create_bot repeatedly: the user approves the whole batch \
+                          once. Give each a clear name and a system prompt for its role."
+                .into(),
+            input_schema: json!({
+                "type": "object",
+                "properties": {
+                    "bots": {
+                        "type": "array",
+                        "items": {
+                            "type": "object",
+                            "properties": {
+                                "name": { "type": "string" },
+                                "system_prompt": { "type": "string" },
+                                "model": { "type": "string", "description": "Optional; defaults to your model." }
+                            },
+                            "required": ["name", "system_prompt"]
+                        }
+                    }
+                },
+                "required": ["bots"]
+            }),
+        });
+        defs.push(ToolDefinition {
             name: DELETE_BOT_TOOL.into(),
             description: "Delete a bot, with its computer and files. Use list_bots to find it. \
                           You cannot delete yourself. The user is asked to approve this first."
@@ -1042,6 +1203,7 @@ impl ToolExecutor for TaskTools {
                 | DELEGATE_TOOL
                 | MESSAGE_TOOL
                 | CREATE_BOT_TOOL
+                | CREATE_BOTS_TOOL
                 | DELETE_BOT_TOOL
         ) || self.inner.is_idempotent(tool_name)
     }
@@ -1055,6 +1217,7 @@ impl ToolExecutor for TaskTools {
             START_TASK_TOOL => self.start(call, idempotency_key).await,
             LIST_BOTS_TOOL => self.list_bots().await,
             CREATE_BOT_TOOL => self.create_bot(call, idempotency_key).await,
+            CREATE_BOTS_TOOL => self.create_bots(call, idempotency_key).await,
             DELETE_BOT_TOOL => self.delete_bot(call).await,
             DELEGATE_TOOL => self.delegate(call, idempotency_key).await,
             MESSAGE_TOOL => self.message(call, idempotency_key).await,
@@ -1831,6 +1994,7 @@ mod fleet_tests {
         assert_eq!(tool_risk(START_TASK_TOOL), Some(RiskClass::Read));
         assert_eq!(tool_risk(CREATE_BOT_TOOL), Some(RiskClass::ExternalWrite));
         assert_eq!(tool_risk(DELETE_BOT_TOOL), Some(RiskClass::ExternalWrite));
+        assert_eq!(tool_risk(CREATE_BOTS_TOOL), Some(RiskClass::ExternalWrite));
         assert_eq!(tool_risk("shell_exec"), None);
     }
 

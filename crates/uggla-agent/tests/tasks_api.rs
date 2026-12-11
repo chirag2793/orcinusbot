@@ -719,6 +719,61 @@ async fn deleting_a_bot_waits_for_approval_then_the_bot_is_gone() {
     assert_eq!(gone.state, uggla_store::BotState::Deleting);
 }
 
+#[tokio::test]
+async fn a_whole_batch_of_bots_is_made_after_one_approval() {
+    let app = App::start().await;
+    let (_manager, session) = app.conversation().await;
+    let bots: Vec<_> = (1..=12)
+        .map(|n| json!({"name": format!("Worker {n}"), "system_prompt": "You help."}))
+        .collect();
+    app.model
+        .chat
+        .push_response(call(
+            "Making them. ",
+            "create_bots",
+            &json!({ "bots": bots }),
+        ))
+        .await;
+    app.model.chat.push_response(say("Made them.")).await;
+    let sent = app.say(&session, "make twelve workers").await;
+    let run_id = sent["run_id"].as_str().unwrap().to_string();
+
+    app.until(&format!("/v1/runs/{run_id}/activity"), |a| {
+        a["state"] == "suspended_approval"
+    })
+    .await;
+    let approvals = app.get("/v1/approvals").await;
+    assert_eq!(
+        approvals.as_array().unwrap().len(),
+        1,
+        "one approval for all twelve"
+    );
+    assert!(
+        approvals[0].to_string().contains("12 bots"),
+        "the approval says how many: {}",
+        approvals[0]
+    );
+    let scope = app.scope().await;
+    let named = |bots: &[uggla_store::BotRecord]| {
+        bots.iter()
+            .filter(|b| b.name.starts_with("Worker "))
+            .count()
+    };
+    assert_eq!(named(&scope.bots().list(false).await.unwrap()), 0);
+
+    let id = approvals[0]["id"].as_str().unwrap().to_string();
+    app.post(
+        &format!("/v1/approvals/{id}/decide"),
+        json!({"approve": true}),
+    )
+    .await;
+    app.until(&format!("/v1/runs/{run_id}/activity"), |a| {
+        a["state"] == "completed"
+    })
+    .await;
+    assert_eq!(named(&scope.bots().list(false).await.unwrap()), 12);
+}
+
 fn message_to(bot: &str, text: &str) -> FakeResponse {
     call(
         "Asking. ",
