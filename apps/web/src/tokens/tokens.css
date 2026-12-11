@@ -946,16 +946,18 @@ body {
   flex: none;
 }
 
-/* Shown on hover or keyboard focus; always visible where there is no hover. */
-@media (hover: hover) {
-  .side-bot__delete {
-    opacity: 0;
-  }
+/* Always shown, quietly, so a bot can be edited or deleted without hunting for the controls. */
+.side-bot__delete {
+  opacity: 0.6;
+}
 
-  .side-bot:hover .side-bot__delete,
-  .side-bot:focus-within .side-bot__delete {
-    opacity: 1;
-  }
+.side-bot:hover .side-bot__delete,
+.side-bot:focus-within .side-bot__delete {
+  opacity: 1;
+}
+
+.side-bot__delete:hover {
+  color: var(--danger-solid);
 }
 
 .side-sessions {
