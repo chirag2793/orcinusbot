@@ -157,7 +157,9 @@ export function isHighRiskClass(riskClass: string): boolean {
 export function isOneAtATime(approval: Pick<ApprovalView, "risk_class" | "summary">): boolean {
   return (
     approval.risk_class.trim().toLowerCase() === "irreversible" &&
-    ["`local_files_write`", "`local_files_delete`"].some((tool) => approval.summary.includes(tool))
+    ["`local_files_write`", "`local_files_delete`", "`local_files_export`"].some((tool) =>
+      approval.summary.includes(tool),
+    )
   );
 }
 

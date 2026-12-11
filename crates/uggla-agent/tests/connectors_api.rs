@@ -727,6 +727,7 @@ async fn governed_connector_dispatch_enforces_taint_grants_approvals_and_search(
             refresh_token: None,
             expires_at: None,
             scope: vec!["repo:status".into()],
+            app: None,
         },
         uggla_vault::DekScope::Org,
         actor,

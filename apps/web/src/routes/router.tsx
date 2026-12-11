@@ -14,6 +14,9 @@ import {
 } from "@tanstack/react-router";
 import {
   Bell,
+  Brain,
+  Files,
+  Sparkles,
   CalendarClock,
   Ellipsis,
   Gauge,
@@ -41,6 +44,7 @@ import { AuthView } from "../features/auth/AuthView";
 import { CommandPalette } from "../features/chat/CommandPalette";
 import { ConversationList } from "../features/chat/ConversationList";
 import { useWorkspace, WorkspaceProvider } from "../features/chat/workspace";
+import { UpdateBanner } from "../features/settings/UpdateBanner";
 import { SettingsView } from "../features/settings/SettingsView";
 import { formatExplicitTimestamp } from "../i18n";
 import { useUgglaApp } from "../state/sessionStore";
@@ -76,6 +80,24 @@ const LazyPagesView = React.lazy(() =>
   })),
 );
 
+const LazyArtifactsView = React.lazy(() =>
+  import("../features/artifacts/ArtifactsView").then((m) => ({
+    default: m.ArtifactsView,
+  })),
+);
+
+const LazyMemoryView = React.lazy(() =>
+  import("../features/memory/MemoryView").then((m) => ({
+    default: m.MemoryView,
+  })),
+);
+
+const LazySkillsView = React.lazy(() =>
+  import("../features/skills/SkillsView").then((m) => ({
+    default: m.SkillsView,
+  })),
+);
+
 const LazyUsageView = React.lazy(() =>
   import("../features/usage/UsageView").then((m) => ({
     default: m.UsageView,
@@ -103,6 +125,9 @@ export type AppRoutePath =
   | "/approvals"
   | "/routines"
   | "/pages"
+  | "/files"
+  | "/memory"
+  | "/skills"
   | "/usage"
   | "/vault"
   | "/connectors"
@@ -137,6 +162,9 @@ const WORK_ITEMS: readonly NavItemConfig[] = [
   },
   { to: "/routines", testId: "nav-routines", messageId: "nav.routines", icon: CalendarClock },
   { to: "/pages", testId: "nav-pages", messageId: "nav.pages", icon: FileText },
+  { to: "/files", testId: "nav-files", messageId: "nav.files", icon: Files },
+  { to: "/memory", testId: "nav-memory", messageId: "nav.memory", icon: Brain },
+  { to: "/skills", testId: "nav-skills", messageId: "nav.skills", icon: Sparkles },
 ];
 
 const MANAGE_ITEMS: readonly NavItemConfig[] = [
@@ -622,6 +650,8 @@ export function AppShell({ children }: AppShellProps = {}): React.ReactElement {
               />
             ) : null}
 
+            {signedIn && !isAuthRoute ? <UpdateBanner /> : null}
+
             <main
               id="main-content"
               tabIndex={-1}
@@ -730,6 +760,36 @@ const pagesRoute = createRoute({
   ),
 });
 
+const filesRoute = createRoute({
+  getParentRoute: () => rootRoute,
+  path: "/files",
+  component: () => (
+    <ProtectedRoute>
+      <LazyArtifactsView />
+    </ProtectedRoute>
+  ),
+});
+
+const memoryRoute = createRoute({
+  getParentRoute: () => rootRoute,
+  path: "/memory",
+  component: () => (
+    <ProtectedRoute>
+      <LazyMemoryView />
+    </ProtectedRoute>
+  ),
+});
+
+const skillsRoute = createRoute({
+  getParentRoute: () => rootRoute,
+  path: "/skills",
+  component: () => (
+    <ProtectedRoute>
+      <LazySkillsView />
+    </ProtectedRoute>
+  ),
+});
+
 const usageRoute = createRoute({
   getParentRoute: () => rootRoute,
   path: "/usage",
@@ -779,6 +839,9 @@ const routeTree = rootRoute.addChildren([
   approvalsRoute,
   routinesRoute,
   pagesRoute,
+  filesRoute,
+  memoryRoute,
+  skillsRoute,
   usageRoute,
   vaultRoute,
   connectorsRoute,

@@ -331,6 +331,65 @@ file back as it was, or removes it if the write created it. The last 20 writes p
 disk under `workspaces/.undo/`, readable only by the server's own user, so undo still works after a
 server restart. Files over 1 MiB are written without an undo.
 
+## Working with files and documents
+
+Bots have `list_dir`, `find_files`, `search_files` and `edit_file` next to `read_file` and
+`write_file`. `fetch_url` reads a web page as text and `download_file` saves a file (up to 50 MB) into the
+workspace; both go through the computer's network rules and their content is untrusted.
+`spreadsheet_read` shows the first rows of an .xlsx/.csv, and `docx_tracked_edit` changes Word text
+as a tracked change you accept or reject in Word. `edit_file` replaces text that must match exactly once (or every match with
+`replace_all`), and can be undone like a write. The guest image carries Word, Excel, PowerPoint and
+PDF tooling (`python-docx`, `openpyxl`, `python-pptx`, `pypdf`, LibreOffice and poppler), so a bot
+can make and edit those files in place. `scripts/check-guest-office.sh IMAGE` proves a built image
+can. The image is about 1 GB larger than without Office tooling.
+
+Open **Files** to see what each bot has made, grouped by kind. Text can be read in place;
+everything can be downloaded (always as an attachment, never as a page). Earlier versions of a file
+a bot changed with `write_file` or `edit_file` can be put back (the last 20 writes per bot are kept).
+
+### Your own folders
+
+When a bot asks to change or delete a file in a folder you shared, the approval shows what it would
+do, as a diff of the lines it would change, before you decide. The preview is kept in memory only,
+because it contains your file's text, and is gone after a restart. The change can be undone from the
+same **Undo** button as any other write (the last 20 per bot are kept next to the bot workspaces).
+
+Bots can also copy between a shared folder and their own workspace. `local_files_import` copies a
+text file in, so the bot can work on its own copy without touching yours. `local_files_export`
+copies a file back; it is approved one file at a time, shows the diff first, and can be undone. Your
+original changes only when you approve an export. Only plain-text files up to 4 MiB are copied.
+
+## Scheduling in words
+
+A cron routine accepts `{"kind": "cron", "when": "every Monday and Friday at 5pm"}` instead of
+`expr`. Supported: `every day at 8am`, `every weekday at 9`, `every weekend at 10am`, named days,
+`on the 1st of every month at 9am`, `last day of every month at noon`, `every 15 minutes` (at least
+5) and `every 6 hours`. Anything else is refused, never guessed. `POST /v1/routines/schedule-preview`
+with `{"when", "tz"}` returns the cron, the sentence as understood, and the next three runs.
+
+## Updates
+
+`UGGLA_UPDATE_CHECK=on` makes the server look for a newer release (every 6 hours at most) and shows
+a banner with the release notes, **Remind me later** and **Skip this version**. It only informs; it
+never downloads or installs anything. It is off by default, so a self-hosted server makes no request
+to the release site unless you ask. `UGGLA_UPDATE_URL` points it at another manifest
+(`{"version", "url", "notes"}`, default the `latest.json` of the project's latest GitHub release; each release publishes one. GitHub's "latest" skips pre-releases, so during the beta point it at a tag's `latest.json`).
+Upgrade a `.deb` with `sudo apt install ./uggla_….deb`.
+
+## Slow connector calls
+
+A connector call still running after `UGGLA_CONNECTOR_DETACH_SECS` (default 30; 0 turns it off)
+moves to the background and the bot gets a task id. It carries on with other work and collects the
+result with `connector_task_result`. Policy, approvals and rate limits were applied before the call
+started; the result is still marked untrusted. Calls in flight are lost if the server restarts, and
+the bot is told so.
+
+## Models
+
+A cheaper model on the same provider can write conversation summaries: a bot's own `fast_model`
+setting wins, then `UGGLA_FAST_MODEL`. Tasks always use the bot's own model. With neither set,
+summaries use the bot's model.
+
 ## Long jobs and long conversations
 
 - **Pause and resume.** Each running task in the task panel has **Pause**. A job stops at its next

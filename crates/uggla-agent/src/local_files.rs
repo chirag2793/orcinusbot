@@ -30,6 +30,11 @@ pub(crate) const LIST_TOOL: &str = "local_files_list";
 pub(crate) const READ_TOOL: &str = "local_files_read";
 pub(crate) const WRITE_TOOL: &str = "local_files_write";
 pub(crate) const DELETE_TOOL: &str = "local_files_delete";
+/// Copies a file from a shared folder into the bot's own workspace.
+pub(crate) const IMPORT_TOOL: &str = "local_files_import";
+/// Copies a file from the bot's workspace into a shared folder, with the same approval, preview
+/// and undo as writing it there.
+pub(crate) const EXPORT_TOOL: &str = "local_files_export";
 
 /// The most of one file the bot reads at a time.
 const MAX_READ_BYTES: usize = 256 * 1024;
@@ -40,7 +45,10 @@ const MAX_LIST_ENTRIES: usize = 500;
 
 #[must_use]
 pub fn is_local_files_tool(name: &str) -> bool {
-    matches!(name, LIST_TOOL | READ_TOOL | WRITE_TOOL | DELETE_TOOL)
+    matches!(
+        name,
+        LIST_TOOL | READ_TOOL | WRITE_TOOL | DELETE_TOOL | IMPORT_TOOL | EXPORT_TOOL
+    )
 }
 
 /// The run's approval check already asked the person, or found their standing rule, before the
@@ -58,7 +66,20 @@ impl ConsentVerifier for ApprovedByRunPolicy {
 pub struct LocalFiles {
     engine: LocalPcEngine,
     audit_key: [u8; 32],
+    /// What a write or delete would do, by approval request hash, for the person to read before
+    /// they approve. Memory only: it holds the text of their files, which is never stored.
+    previews: std::sync::Mutex<std::collections::VecDeque<([u8; 32], String)>>,
+    /// What each overwrite or delete replaced, so it can be put back.
+    undo: crate::undo_journal::UndoJournal,
+    /// Where the bots' workspaces are on this machine, to read a file a bot wants to export.
+    workspaces: std::sync::Mutex<std::path::PathBuf>,
 }
+
+/// Previews kept at once, and the largest file whose old content is kept for undoing.
+const MAX_PREVIEWS: usize = 64;
+const MAX_UNDO_BYTES: u64 = 1 << 20;
+/// Lines shown when a preview is of a file that does not exist yet.
+const NEW_FILE_PREVIEW_LINES: usize = 40;
 
 impl Default for LocalFiles {
     fn default() -> Self {
@@ -67,8 +88,17 @@ impl Default for LocalFiles {
 }
 
 impl LocalFiles {
+    /// With undo entries kept in a folder of this process's own, which is gone after a restart.
+    /// The server uses [`Self::with_undo_dir`] so an undo survives one.
     #[must_use]
     pub fn new() -> Self {
+        Self::with_undo_dir(
+            std::env::temp_dir().join(format!("uggla-local-undo-{}", Uuid::new_v4())),
+        )
+    }
+
+    #[must_use]
+    pub fn with_undo_dir(dir: std::path::PathBuf) -> Self {
         // Paths are never written to the audit log, only their keyed digests. A key made fresh
         // at start keeps even those from being matched across restarts.
         let mut audit_key = [0u8; 32];
@@ -81,7 +111,171 @@ impl LocalFiles {
                 Arc::new(ApprovedByRunPolicy),
             ),
             audit_key,
+            previews: std::sync::Mutex::new(std::collections::VecDeque::new()),
+            undo: crate::undo_journal::UndoJournal::new(dir, 20),
+            workspaces: std::sync::Mutex::new(std::env::temp_dir().join("uggla-workspaces")),
         }
+    }
+
+    /// Tells it where the bots' workspaces live (one folder per bot id).
+    pub fn set_workspaces_root(&self, root: std::path::PathBuf) {
+        *self
+            .workspaces
+            .lock()
+            .unwrap_or_else(std::sync::PoisonError::into_inner) = root;
+    }
+
+    /// A file in a bot's workspace on this machine, if `rel` stays inside it.
+    fn workspace_file(&self, bot_id: Uuid, rel: &str) -> Option<std::path::PathBuf> {
+        let rel = clean_workspace_path(rel).ok()?;
+        let root = self
+            .workspaces
+            .lock()
+            .unwrap_or_else(std::sync::PoisonError::into_inner)
+            .join(bot_id.to_string());
+        let root = std::fs::canonicalize(root).ok()?;
+        let file = std::fs::canonicalize(root.join(rel)).ok()?;
+        (file.starts_with(&root) && file.is_file()).then_some(file)
+    }
+
+    /// Works out what a write or delete would do and keeps it for the approval to show. Anything
+    /// that cannot be worked out is left out: a missing preview never blocks the approval.
+    pub(crate) async fn remember_preview(
+        &self,
+        scope: &dyn OrgScope,
+        bot_id: Uuid,
+        tool: &str,
+        args_json: &str,
+        request_hash: [u8; 32],
+    ) {
+        if !matches!(tool, WRITE_TOOL | DELETE_TOOL | EXPORT_TOOL) {
+            return;
+        }
+        let args = serde_json::from_str::<Value>(args_json).unwrap_or(Value::Null);
+        let Ok(grants) = active_grants(scope, bot_id).await else {
+            return;
+        };
+        let Ok(grant) = pick_grant(&grants, str_arg(&args, "folder")) else {
+            return;
+        };
+        let rel = rel_path(&args);
+        let Ok(path) = resolve_confined_path(Path::new(&grant.canonical_root), &rel, false) else {
+            return;
+        };
+        let new_content = match tool {
+            WRITE_TOOL => Some(str_arg(&args, "content").unwrap_or_default().to_string()),
+            EXPORT_TOOL => {
+                let Some(file) = str_arg(&args, "workspace_path")
+                    .and_then(|from| self.workspace_file(bot_id, from))
+                else {
+                    return;
+                };
+                let Some(text) = std::fs::read(file)
+                    .ok()
+                    .and_then(|bytes| String::from_utf8(bytes).ok())
+                else {
+                    return;
+                };
+                Some(text)
+            }
+            _ => None,
+        };
+        let text = describe_change(&rel, &path, new_content.as_deref());
+        let mut previews = self
+            .previews
+            .lock()
+            .unwrap_or_else(std::sync::PoisonError::into_inner);
+        previews.retain(|(hash, _)| *hash != request_hash);
+        previews.push_back((request_hash, text));
+        while previews.len() > MAX_PREVIEWS {
+            previews.pop_front();
+        }
+    }
+
+    /// The preview kept for an approval, if any.
+    #[must_use]
+    pub fn preview(&self, request_hash: &[u8; 32]) -> Option<String> {
+        self.previews
+            .lock()
+            .unwrap_or_else(std::sync::PoisonError::into_inner)
+            .iter()
+            .find(|(hash, _)| hash == request_hash)
+            .map(|(_, text)| text.clone())
+    }
+
+    /// Puts back what an overwrite or delete replaced, or removes a file the bot created. Needs
+    /// the folder to still be shared with write access, and the surface to still be on.
+    pub(crate) async fn restore(
+        &self,
+        scope: &dyn OrgScope,
+        bot_id: Uuid,
+        undo_id: Uuid,
+        lock: EnterprisePolicyLock,
+    ) -> Result<(), String> {
+        let enabled = surface_enabled(scope, &lock)
+            .await
+            .map_err(|e| e.to_string())?;
+        self.engine.sync(lock, enabled).await;
+        let entry = self
+            .undo
+            .take(bot_id, undo_id)
+            .await
+            .ok_or("nothing to undo")?;
+        let result = self.apply_restore(scope, bot_id, &entry).await;
+        if result.is_err() {
+            // A failed attempt must not use up the person's one chance.
+            self.undo
+                .remember(bot_id, &entry.path, entry.previous.clone())
+                .await;
+        }
+        result
+    }
+
+    async fn apply_restore(
+        &self,
+        scope: &dyn OrgScope,
+        bot_id: Uuid,
+        entry: &crate::undo_journal::UndoEntry,
+    ) -> Result<(), String> {
+        let (grant_id, rel) = entry
+            .path
+            .split_once('/')
+            .and_then(|(id, rel)| Uuid::parse_str(id).ok().map(|id| (id, rel.to_string())))
+            .ok_or("that undo is not for a shared folder")?;
+        let grants = active_grants(scope, bot_id)
+            .await
+            .map_err(|e| e.to_string())?;
+        let grant = grants
+            .iter()
+            .find(|g| g.id == grant_id)
+            .ok_or("the folder is no longer shared")?;
+        if grant.mode != LocalPcGrantMode::ReadWrite {
+            return Err("the folder is shared read-only".into());
+        }
+        let root = RootGrant::new(
+            grant.id,
+            bot_id,
+            &grant.canonical_root,
+            GrantMode::ReadWrite,
+        )
+        .map_err(|e| format!("the folder is not available: {e}"))?;
+        self.engine.ensure_grant(root).await.map_err(explain)?;
+        let request = match &entry.previous {
+            Some(bytes) => LocalPcOpRequest::WriteFile {
+                rel_path: rel,
+                bytes: bytes.clone(),
+                requested_scope: None,
+            },
+            None => LocalPcOpRequest::DeleteFile {
+                rel_path: rel,
+                requested_scope: None,
+            },
+        };
+        self.engine
+            .execute(grant.id, request)
+            .await
+            .map(|_| ())
+            .map_err(explain)
     }
 
     /// The digest that stands in for a path in the audit log.
@@ -97,6 +291,89 @@ impl LocalFiles {
 
     pub async fn sync(&self, lock: EnterprisePolicyLock, enabled: bool) {
         self.engine.sync(lock, enabled).await;
+    }
+}
+
+/// A path inside a bot's workspace: relative, no `..`, nothing hidden.
+fn clean_workspace_path(path: &str) -> Result<std::path::PathBuf, String> {
+    let mut out = std::path::PathBuf::new();
+    for part in Path::new(path.trim()).components() {
+        match part {
+            std::path::Component::Normal(p) if !p.to_string_lossy().starts_with('.') => {
+                out.push(p);
+            }
+            _ => return Err("`workspace_path` must be a plain path inside your workspace".into()),
+        }
+    }
+    if out.as_os_str().is_empty() {
+        return Err("give the `workspace_path`".into());
+    }
+    Ok(out)
+}
+
+/// A short account of what a write or delete would do to the file at `path`.
+fn describe_change(rel: &str, path: &Path, new_content: Option<&str>) -> String {
+    let existing = std::fs::symlink_metadata(path)
+        .ok()
+        .filter(|m| m.is_file())
+        .map(|m| m.len());
+    match (existing, new_content) {
+        (None, None) => format!("{rel} does not exist."),
+        (None, Some(new)) => {
+            let shown: Vec<String> = new
+                .lines()
+                .take(NEW_FILE_PREVIEW_LINES)
+                .map(|l| format!("+{l}"))
+                .collect();
+            let more = new.lines().count().saturating_sub(NEW_FILE_PREVIEW_LINES);
+            let tail = if more > 0 {
+                format!("\n… {more} more lines")
+            } else {
+                String::new()
+            };
+            format!(
+                "Creates {rel} ({} bytes):\n{}{tail}",
+                new.len(),
+                shown.join("\n")
+            )
+        }
+        (Some(size), None) => {
+            format!("Deletes {rel} ({size} bytes). It can be restored afterwards.")
+        }
+        (Some(size), Some(new)) => {
+            if size > MAX_READ_BYTES as u64 {
+                return format!(
+                    "Replaces {rel} ({size} bytes, too large to compare) with {} bytes.",
+                    new.len()
+                );
+            }
+            match std::fs::read(path)
+                .ok()
+                .and_then(|b| String::from_utf8(b).ok())
+            {
+                Some(old) => format!(
+                    "Changes {rel}:\n{}",
+                    crate::text_diff::preview_change(&old, new)
+                ),
+                None => format!(
+                    "Replaces {rel}, which is not plain text ({size} bytes), with {} bytes.",
+                    new.len()
+                ),
+            }
+        }
+    }
+}
+
+/// What a write or delete is about to replace, kept so it can be undone. `Some(None)` means the
+/// file does not exist yet; `None` means it cannot be kept (too large or unreadable), so the
+/// change goes ahead without an undo rather than pretending the file was new.
+fn previous_content(path: &Path) -> Option<Option<Vec<u8>>> {
+    match std::fs::symlink_metadata(path) {
+        Err(err) if err.kind() == std::io::ErrorKind::NotFound => Some(None),
+        Ok(meta) if meta.is_file() && meta.len() <= MAX_UNDO_BYTES => {
+            std::fs::read(path).ok().map(Some)
+        }
+        _ => None,
     }
 }
 
@@ -202,9 +479,9 @@ pub(crate) async fn classify(
     args: &Value,
 ) -> RiskClass {
     match tool {
-        LIST_TOOL | READ_TOOL => RiskClass::Read,
+        LIST_TOOL | READ_TOOL | IMPORT_TOOL => RiskClass::Read,
         DELETE_TOOL => RiskClass::Irreversible,
-        WRITE_TOOL => {
+        WRITE_TOOL | EXPORT_TOOL => {
             let Ok(grants) = active_grants(scope, bot_id).await else {
                 return RiskClass::Irreversible;
             };
@@ -249,7 +526,7 @@ pub(crate) fn require_asking(tool: &str, dec: PolicyDecision) -> PolicyDecision 
 #[must_use]
 pub(crate) fn one_at_a_time(summary: &str, risk_class: &str) -> bool {
     risk_class == RiskClass::Irreversible.as_db_str()
-        && [WRITE_TOOL, DELETE_TOOL]
+        && [WRITE_TOOL, DELETE_TOOL, EXPORT_TOOL]
             .iter()
             .any(|t| summary.contains(&format!("`{t}`")))
 }
@@ -315,6 +592,87 @@ impl LocalFilesTools {
             .join("\n")
     }
 
+    /// The text of the workspace file an export names: read from this machine when the workspace
+    /// is here, else through the bot's own `read_file`.
+    async fn workspace_text(&self, args: &Value, call: &ToolCall) -> Result<String, String> {
+        let from = str_arg(args, "workspace_path").ok_or("Give the `workspace_path` to copy.")?;
+        let rel = clean_workspace_path(from)?;
+        if let Some(file) = self.files.workspace_file(self.bot_id, from) {
+            let bytes = std::fs::read(file).map_err(|e| format!("Could not read {from}: {e}"))?;
+            return String::from_utf8(bytes)
+                .map_err(|_| format!("{from} is not plain text; only text files can be copied."));
+        }
+        let read = ToolCall {
+            id: format!("{}-read", call.id),
+            name: "read_file".into(),
+            arguments_json: json!({ "path": rel.to_string_lossy() }).to_string(),
+        };
+        self.inner
+            .execute(&read, &format!("export-read-{}", call.id))
+            .await
+            .map(|out| out.summary)
+            .map_err(|e| format!("Could not read {from}: {e}"))
+    }
+
+    /// Copies one text file from a shared folder into the bot's workspace.
+    async fn import(
+        &self,
+        grant: &LocalPcGrantRecord,
+        rel: &str,
+        args: &Value,
+        call: &ToolCall,
+    ) -> Result<String, String> {
+        let bytes = match self
+            .files
+            .engine
+            .execute(
+                grant.id,
+                LocalPcOpRequest::ReadFile {
+                    rel_path: rel.to_string(),
+                    max_bytes: MAX_WRITE_BYTES + 1,
+                },
+            )
+            .await
+            .map_err(explain)?
+        {
+            uggla_localpc::LocalPcOpResult::Bytes(b) => b,
+            _ => return Err("That is not a file.".into()),
+        };
+        if bytes.len() > MAX_WRITE_BYTES {
+            return Err(format!(
+                "That is more than {} MiB; copy a smaller file.",
+                MAX_WRITE_BYTES >> 20
+            ));
+        }
+        let text = String::from_utf8(bytes)
+            .map_err(|_| "That is not plain text; only text files can be copied.".to_string())?;
+        let dest = match str_arg(args, "workspace_path") {
+            Some(given) => clean_workspace_path(given)?,
+            None => clean_workspace_path(
+                Path::new(rel)
+                    .file_name()
+                    .and_then(|n| n.to_str())
+                    .ok_or("Name the `workspace_path` to copy to.")?,
+            )?,
+        };
+        let dest = dest.to_string_lossy().into_owned();
+        let write = ToolCall {
+            id: format!("{}-write", call.id),
+            name: "write_file".into(),
+            arguments_json: json!({ "path": dest, "content": text }).to_string(),
+        };
+        self.inner
+            .execute(&write, &format!("import-write-{}", call.id))
+            .await
+            .map_err(|e| format!("Could not save it in your workspace: {e}"))?;
+        Ok(format!(
+            "Copied {}/{rel} into your workspace as {dest} ({} bytes). Your copy is separate: \
+             changes to it do not reach the original until you export it.",
+            grant.canonical_root,
+            text.len()
+        ))
+    }
+
     async fn run(&self, call: &ToolCall) -> Result<String, String> {
         let args = serde_json::from_str::<Value>(&call.arguments_json).unwrap_or(Value::Null);
         let scope = self
@@ -351,6 +709,9 @@ impl LocalFilesTools {
             .await
             .map_err(explain)?;
         let rel = rel_path(&args);
+        if call.name == IMPORT_TOOL {
+            return self.import(grant, &rel, &args, call).await;
+        }
         let request = match call.name.as_str() {
             LIST_TOOL => LocalPcOpRequest::ListDir {
                 rel_path: rel.clone(),
@@ -359,8 +720,14 @@ impl LocalFilesTools {
                 rel_path: rel.clone(),
                 max_bytes: MAX_READ_BYTES + 1,
             },
-            WRITE_TOOL => {
-                let content = str_arg(&args, "content").ok_or("Give the file's `content`.")?;
+            WRITE_TOOL | EXPORT_TOOL => {
+                let content = if call.name == EXPORT_TOOL {
+                    self.workspace_text(&args, call).await?
+                } else {
+                    str_arg(&args, "content")
+                        .ok_or("Give the file's `content`.")?
+                        .to_string()
+                };
                 if content.len() > MAX_WRITE_BYTES {
                     return Err(format!(
                         "That is more than {} MiB; write it in parts.",
@@ -369,7 +736,7 @@ impl LocalFilesTools {
                 }
                 LocalPcOpRequest::WriteFile {
                     rel_path: rel.clone(),
-                    bytes: content.as_bytes().to_vec(),
+                    bytes: content.into_bytes(),
                     requested_scope: None,
                 }
             }
@@ -379,13 +746,29 @@ impl LocalFilesTools {
             },
             other => return Err(format!("unknown tool `{other}`")),
         };
+        let previous = matches!(call.name.as_str(), WRITE_TOOL | DELETE_TOOL | EXPORT_TOOL)
+            .then(|| {
+                resolve_confined_path(Path::new(&grant.canonical_root), &rel, false)
+                    .ok()
+                    .and_then(|p| previous_content(&p))
+            })
+            .flatten();
         let result = self
             .files
             .engine
             .execute(grant.id, request)
             .await
             .map_err(explain)?;
-        Ok(render(&grant.canonical_root, &rel, result))
+        let mut text = render(&grant.canonical_root, &rel, result);
+        if let Some(previous) = previous {
+            let undo_id = self
+                .files
+                .undo
+                .remember(self.bot_id, &format!("{}/{rel}", grant.id), previous)
+                .await;
+            text.push_str(&format!("\nundo_id: {undo_id}"));
+        }
+        Ok(text)
     }
 }
 
@@ -489,11 +872,40 @@ impl ToolExecutor for LocalFilesTools {
             ),
             input_schema: json!({ "type": "object", "properties": { "folder": folder, "path": path }, "required": ["path"] }),
         });
+        let workspace_path = json!({
+            "type": "string",
+            "description": "Path inside your own workspace."
+        });
+        defs.push(ToolDefinition {
+            name: IMPORT_TOOL.into(),
+            description: format!(
+                "Copy a text file from a folder the person shared into your own workspace, to \
+                 work on it there without touching their copy. `workspace_path` defaults to the \
+                 file's name. Shared folders:\n{folders}"
+            ),
+            input_schema: json!({
+                "type": "object",
+                "properties": { "folder": folder, "path": path, "workspace_path": workspace_path },
+                "required": ["path"]
+            }),
+        });
         if self
             .grants
             .iter()
             .any(|g| g.mode == LocalPcGrantMode::ReadWrite)
         {
+            defs.push(ToolDefinition {
+                name: EXPORT_TOOL.into(),
+                description: "Copy a text file from your own workspace into a folder the person \
+                              shared for writing, for example a finished draft. They see what \
+                              would change and approve it, and can undo it afterwards."
+                    .into(),
+                input_schema: json!({
+                    "type": "object",
+                    "properties": { "folder": folder, "path": path, "workspace_path": workspace_path },
+                    "required": ["path", "workspace_path"]
+                }),
+            });
             defs.push(ToolDefinition {
                 name: WRITE_TOOL.into(),
                 description: "Create or replace a file in a folder the person shared with you for \
@@ -562,6 +974,33 @@ mod tests {
             revoked_at: None,
             created_at: Utc::now(),
         }
+    }
+
+    #[test]
+    fn workspace_paths_stay_inside_the_workspace() {
+        for bad in [
+            "",
+            "/etc/passwd",
+            "../x",
+            "a/../../x",
+            ".secret",
+            "a/.hidden/b",
+        ] {
+            assert!(clean_workspace_path(bad).is_err(), "{bad:?}");
+        }
+        assert_eq!(
+            clean_workspace_path(" work/report.txt ").unwrap(),
+            std::path::PathBuf::from("work/report.txt")
+        );
+    }
+
+    #[test]
+    fn copying_in_is_a_read_and_copying_out_is_held_like_a_write() {
+        assert!(is_local_files_tool(IMPORT_TOOL) && is_local_files_tool(EXPORT_TOOL));
+        let s = "Execute tool `local_files_export` (risk=irreversible)";
+        assert!(one_at_a_time(s, "irreversible"));
+        let s = "Execute tool `local_files_import` (risk=read)";
+        assert!(!one_at_a_time(s, "irreversible"));
     }
 
     #[test]

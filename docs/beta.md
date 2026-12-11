@@ -161,10 +161,10 @@ address in [SECURITY.md](../SECURITY.md), not a public issue.
 - **One owner account.** There are no other users or roles in the local edition.
 - **Bot computers use containers**, which suit your own use, not untrusted users. The system
   service supports Docker; Podman only when you run the server as your own user.
-- **No screens yet for** creating memories or skills, or reviewing taught skills; use the API
-  (`/v1/memories`, `/v1/skills`, `/v1/proposals`).
-- **OAuth tokens for connectors** are not refreshed automatically; press Connect again when one
-  expires.
+- **Taught skills** are recorded from Live View through the API (`/v1/bots/{id}/teach`); the
+  **Skills** screen then shows them for approval. Memory, Skills and Files each have a screen.
+- **OAuth tokens for connectors** are refreshed automatically when the provider issued a refresh
+  token. Press Connect again if the provider revokes it, or for tokens you pasted in by hand.
 - **English only.**
 - **Web search** without a search-provider key uses DuckDuckGo's instant answers, which return
   little for general questions. Set e.g. `UGGLA_TAVILY_API_KEY`.

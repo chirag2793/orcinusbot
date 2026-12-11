@@ -257,3 +257,90 @@ export interface LocalBrowserStatus {
   readonly expires_at: string | null;
   readonly browser: string | null;
 }
+
+/** What a bot remembers. `pending` memories came from untrusted content and wait for approval. */
+export type MemoryStatus = "active" | "pending" | "superseded" | "deleted";
+export interface MemoryItem {
+  readonly id: string;
+  readonly bot_id: string;
+  readonly content: string;
+  readonly status: MemoryStatus;
+  readonly tainted_source: boolean;
+  readonly source_run: string | null;
+  readonly created_at: string;
+}
+
+export interface SkillVersionSummary {
+  readonly id: string;
+  readonly version: number;
+  readonly digest_hex: string;
+  readonly created_at: string;
+}
+export interface SkillSummary {
+  readonly id: string;
+  readonly name: string;
+  readonly versions: readonly SkillVersionSummary[];
+}
+/** A skill a bot may use, pinned to one version. */
+export interface BotSkill {
+  readonly skill_id: string;
+  readonly name: string | null;
+  readonly version_id: string;
+}
+/** A skill the bot learned from being shown a task, waiting for a person to approve it. */
+export interface SkillProposal {
+  readonly id: string;
+  readonly kind: string;
+  readonly bot_id: string;
+  readonly tainted: boolean;
+  readonly state: string;
+  readonly created_at: string;
+  readonly bundle: {
+    readonly manifest?: { readonly name?: string; readonly description?: string };
+    readonly instructions?: string;
+  } | null;
+}
+
+/** Whether a newer release exists. The server only informs; it never installs. */
+export interface UpdateStatus {
+  readonly enabled: boolean;
+  readonly current: string;
+  readonly available: boolean;
+  readonly latest: string | null;
+  readonly notes: string | null;
+  readonly url: string | null;
+  readonly check_failed: boolean;
+}
+
+export type ArtifactKind =
+  | "document"
+  | "spreadsheet"
+  | "presentation"
+  | "pdf"
+  | "image"
+  | "markdown"
+  | "text"
+  | "code"
+  | "archive"
+  | "other";
+/** A file a bot produced in its workspace. */
+export interface Artifact {
+  readonly path: string;
+  readonly name: string;
+  readonly kind: ArtifactKind;
+  readonly size: number;
+  readonly modified_at: string;
+  readonly previewable: boolean;
+}
+export interface ArtifactPreview {
+  readonly path: string;
+  readonly text: string;
+  readonly truncated: boolean;
+}
+/** An earlier version of a file that can be restored. */
+export interface ArtifactVersion {
+  readonly id: string;
+  readonly saved_at: string;
+  readonly existed: boolean;
+  readonly size: number;
+}

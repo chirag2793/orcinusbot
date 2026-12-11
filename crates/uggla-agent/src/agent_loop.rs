@@ -86,6 +86,9 @@ pub struct GovernanceContext {
     /// The visible browser on the person's own machine, when this server can drive one. Browser
     /// actions there act as the person, so they are held to stricter approval rules.
     pub local_browser: Option<Arc<crate::local_browser::LocalBrowserManager>>,
+    /// The person's shared folders, so an approval to change or delete one of their files can
+    /// show what the change would do.
+    pub local_files: Option<Arc<crate::local_files::LocalFiles>>,
 }
 
 impl GovernanceContext {
@@ -104,6 +107,7 @@ impl GovernanceContext {
             local_llm_egress: false,
             connector_dispatch: None,
             local_browser: None,
+            local_files: None,
         }
     }
 
@@ -202,6 +206,11 @@ async fn check_or_request_approval(
             } else {
                 900
             };
+            if let Some(files) = &gov.local_files {
+                files
+                    .remember_preview(scope, bot_id, &tc.name, &tc.arguments_json, req_hash)
+                    .await;
+            }
             ApprovalService::request_approval(
                 scope,
                 ApprovalRequestInput {
@@ -978,6 +987,7 @@ pub async fn execute_or_resume_run_governed(
                     || tc.name == crate::plan::UPDATE_PLAN_TOOL
                     || tc.name == crate::session_memory::UPDATE_NOTES_TOOL
                     || tc.name == crate::pages::PUBLISH_PAGE_TOOL
+                    || tc.name == crate::background_calls::TASK_RESULT_TOOL
                 {
                     Some(RiskClass::Read)
                 } else if let Some(risk) = crate::tasks::tool_risk_for(&tc.name, &args) {

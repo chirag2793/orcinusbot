@@ -19,6 +19,16 @@ pub struct UndoEntry {
     pub previous: Option<Vec<u8>>,
 }
 
+/// One earlier version of a file. `existed` is false when the write created the file, so
+/// restoring it removes the file.
+#[derive(Debug, Clone, PartialEq, Eq, serde::Serialize)]
+pub struct VersionInfo {
+    pub id: Uuid,
+    pub saved_at: chrono::DateTime<chrono::Utc>,
+    pub existed: bool,
+    pub size: usize,
+}
+
 #[derive(serde::Serialize, serde::Deserialize)]
 struct Header {
     path: String,
@@ -129,6 +139,42 @@ impl UndoJournal {
         self.names(bot_id).await.len()
     }
 
+    /// The kept versions of one file, newest first: what each write replaced. Reads headers and
+    /// sizes only; nothing is removed.
+    pub async fn history(&self, bot_id: Uuid, path: &str) -> Vec<VersionInfo> {
+        let mut out = Vec::new();
+        for name in self.names(bot_id).await.into_iter().rev() {
+            let Ok(bytes) = tokio::fs::read(self.bot_dir(bot_id).join(&name)).await else {
+                continue;
+            };
+            let Some(split) = bytes.iter().position(|b| *b == b'\n') else {
+                continue;
+            };
+            let Ok(header) = serde_json::from_slice::<Header>(&bytes[..split]) else {
+                continue;
+            };
+            let id = name
+                .strip_suffix(SUFFIX)
+                .and_then(|n| n.split_once('-'))
+                .and_then(|(_, id)| Uuid::parse_str(id).ok());
+            let saved_at = name
+                .split_once('-')
+                .and_then(|(stamp, _)| stamp.parse::<i64>().ok())
+                .map(chrono::DateTime::from_timestamp_nanos);
+            if header.path == path
+                && let (Some(id), Some(saved_at)) = (id, saved_at)
+            {
+                out.push(VersionInfo {
+                    id,
+                    saved_at,
+                    existed: header.existed,
+                    size: bytes.len() - split - 1,
+                });
+            }
+        }
+        out
+    }
+
     /// Removes and returns the entry, so each undo works once. `None` when it is not this
     /// bot's, was dropped as too old, or was already used.
     pub async fn take(&self, bot_id: Uuid, undo_id: Uuid) -> Option<UndoEntry> {
@@ -166,6 +212,29 @@ mod tests {
         let dir = tempfile::tempdir().unwrap();
         let j = UndoJournal::new(dir.path().join(".undo"), keep);
         (dir, j)
+    }
+
+    #[tokio::test]
+    async fn history_lists_one_files_versions_newest_first_without_consuming_them() {
+        let (_d, j) = journal(20);
+        let bot = Uuid::new_v4();
+        let first = j.remember(bot, "a.md", None).await;
+        let other = j.remember(bot, "b.md", Some(b"b".to_vec())).await;
+        let second = j.remember(bot, "a.md", Some(b"v1".to_vec())).await;
+        let history = j.history(bot, "a.md").await;
+        assert_eq!(
+            history.iter().map(|v| v.id).collect::<Vec<_>>(),
+            [second, first]
+        );
+        assert_eq!((history[0].existed, history[0].size), (true, 2));
+        assert!(!history[1].existed);
+        assert!(history[0].saved_at >= history[1].saved_at);
+        assert!(j.history(bot, "c.md").await.is_empty());
+        assert!(
+            j.take(bot, other).await.is_some(),
+            "listing consumed nothing else"
+        );
+        assert_eq!(j.history(bot, "a.md").await.len(), 2);
     }
 
     #[tokio::test]

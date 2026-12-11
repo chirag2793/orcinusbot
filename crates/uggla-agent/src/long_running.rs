@@ -332,7 +332,7 @@ pub(crate) struct JobOutput {
 pub(crate) fn output_of(tool: &str, args_json: &str) -> Option<JobOutput> {
     let args: serde_json::Value = serde_json::from_str(args_json).ok()?;
     let (kind, key) = match tool {
-        "write_file" => ("file", "path"),
+        "write_file" | "edit_file" => ("file", "path"),
         "publish_page" => ("page", "slug"),
         _ => return None,
     };

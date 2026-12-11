@@ -330,6 +330,19 @@ jobs:
             echo
             echo "Guest image: \`$IMAGE\` ($(cat guest/chromium-version.txt))"
           } >> notes.md
+      - name: Update manifest for the in-app "update available" banner
+        env:
+          VERSION: ${{ needs.verify-gates.outputs.version }}
+        run: |
+          # Read by the server (UGGLA_UPDATE_CHECK=on). GitHub's `releases/latest` skips
+          # pre-releases, so while every release is a beta, point UGGLA_UPDATE_URL at this
+          # file on a specific tag instead.
+          jq -n \
+            --arg version "$VERSION" \
+            --arg url "https://github.com/${{ github.repository }}/releases/tag/v$VERSION" \
+            --rawfile notes notes.md \
+            '{version: $version, url: $url, notes: $notes}' > dist/latest.json
+          jq -e '.version and .url' dist/latest.json
       - name: Create GitHub Release
         uses: softprops/action-gh-release@v2
         with:

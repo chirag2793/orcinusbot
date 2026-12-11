@@ -39,6 +39,7 @@ Settings come from the environment (or /etc/uggla/uggla.env under systemd):
                          (or choose it in the app under Settings > Models)
   UGGLA_ORG_RESIDENCY    eu (default) or other
   UGGLA_SANDBOX          docker or podman: give each bot its own computer
+  UGGLA_UPDATE_CHECK     on: tell you when a newer release exists (default off)
   UGGLA_LOG_FORMAT       text or json (default: text on a terminal, json otherwise)
   RUST_LOG               Log level, e.g. info or debug (default info)
 Any secret can instead be read from a file named by <NAME>_FILE.

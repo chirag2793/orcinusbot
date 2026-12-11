@@ -216,6 +216,7 @@ pub fn classify_browser_tool_risk(tool_name: &str, args: &Value) -> RiskClass {
 #[must_use]
 pub fn is_computer_tool(tool_name: &str) -> bool {
     matches!(tool_name, "shell_exec" | "read_file" | "write_file")
+        || crate::workspace_tools::is_workspace_tool(tool_name)
         || crate::desktop::is_desktop_tool(tool_name)
 }
 
@@ -434,6 +435,15 @@ impl SandboxManager {
 
     /// Puts a file back as it was before a write, or removes it if the write created it. Starts
     /// the bot's computer if it has gone idle. Each undo works once.
+    /// The kept earlier versions of one file, newest first.
+    pub async fn file_versions(
+        &self,
+        bot_id: Uuid,
+        path: &str,
+    ) -> Vec<crate::undo_journal::VersionInfo> {
+        self.undo.history(bot_id, path).await
+    }
+
     pub async fn undo_write(&self, bot_id: Uuid, undo_id: Uuid) -> Result<String, String> {
         let entry = self
             .undo
@@ -745,6 +755,36 @@ impl SandboxTools {
         ]
     }
 
+    /// Changes part of a file in the bot's computer and records what it held, so it can be undone.
+    async fn edit_file(
+        &self,
+        driver: &ContainerDriver,
+        id: SandboxId,
+        args: &Value,
+    ) -> Result<String, String> {
+        let edit = crate::workspace_tools::parse_edit(args)?;
+        let before = driver
+            .get_file(id, edit.path)
+            .await
+            .map_err(|e| e.to_string())?;
+        let before_text = String::from_utf8(before.clone())
+            .map_err(|_| "the file is not text; use write_file".to_string())?;
+        let (after, count) = crate::workspace_tools::apply_edit(&before_text, &edit)?;
+        driver
+            .put_file(id, edit.path, after.as_bytes())
+            .await
+            .map_err(|e| e.to_string())?;
+        let mut note = format!("replaced {count} occurrence(s) in {}", edit.path);
+        if before.len() <= MAX_UNDO_BYTES {
+            let undo_id = self
+                .manager
+                .remember_write(self.bot_id, edit.path, Some(before))
+                .await;
+            note.push_str(&format!("\nundo_id: {undo_id}"));
+        }
+        Ok(note)
+    }
+
     async fn run(&self, name: &str, args: &Value) -> Result<String, String> {
         let text = |key: &str| {
             args.get(key)
@@ -814,6 +854,37 @@ impl SandboxTools {
                     Ok(text)
                 } else {
                     Err(format!("exit code {}\n{text}", out.exit_code))
+                }
+            }
+            n if crate::workspace_tools::is_workspace_tool(n) => {
+                self.manager.touch(self.bot_id).await;
+                if n == crate::workspace_tools::EDIT_FILE {
+                    return self.edit_file(driver, id, args).await;
+                }
+                let script = crate::workspace_tools::script_for(n, args)?;
+                let out = driver
+                    .exec(
+                        id,
+                        "/bin/sh",
+                        &["-c".to_string(), script],
+                        BTreeMap::new(),
+                        None,
+                        COMMAND_TIMEOUT_MS,
+                        None,
+                    )
+                    .await
+                    .map_err(|e| e.to_string())?;
+                let text = format!(
+                    "{}{}",
+                    String::from_utf8_lossy(&out.stdout),
+                    String::from_utf8_lossy(&out.stderr)
+                );
+                if out.exit_code != 0 {
+                    Err(text)
+                } else if text.trim().is_empty() {
+                    Ok("no matches".into())
+                } else {
+                    Ok(text)
                 }
             }
             "shell_exec" => {
@@ -1150,12 +1221,14 @@ impl ToolExecutor for SandboxTools {
                 &["reason"],
             ),
         ];
+        defs.extend(crate::workspace_tools::definitions());
         defs.extend(crate::desktop::definitions());
         defs
     }
 
     fn is_idempotent(&self, tool_name: &str) -> bool {
         crate::desktop::is_idempotent(tool_name)
+            || crate::workspace_tools::is_idempotent(tool_name)
             || matches!(
                 tool_name,
                 "read_file" | "browser_snapshot" | "browser_back" | "browser_read" | ASK_HUMAN_TOOL
@@ -1463,6 +1536,10 @@ mod approval_tests {
             "shell_exec",
             "read_file",
             "write_file",
+            "list_dir",
+            "find_files",
+            "search_files",
+            "edit_file",
             "desktop_run",
             "desktop_screenshot",
             "desktop_windows",

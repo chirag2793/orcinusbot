@@ -37,6 +37,7 @@ const SAMPLE_ICU_VALUES: Readonly<Record<string, string | number>> = {
   organization: "Acme Corp",
   role: "admin",
   count: 2,
+  n: 2,
   botName: "Researcher",
   connectorId: "github",
   name: "GitHub",

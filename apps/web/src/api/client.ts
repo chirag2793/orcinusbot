@@ -9,7 +9,15 @@ import type {
   TimelineEntry,
   ApprovalView,
   BackgroundTask,
+  Artifact,
+  ArtifactPreview,
+  ArtifactVersion,
+  BotSkill,
+  MemoryItem,
   PageSummary,
+  SkillProposal,
+  SkillSummary,
+  UpdateStatus,
   PageView,
   RunActivity,
   BotEgressRuleRecord,
@@ -436,6 +444,100 @@ export class UgglaApiClient {
     return this.requestNoContent("DELETE", `/v1/pages/${encodeSegment(id)}`);
   }
 
+  listArtifacts(botId: string): Promise<Artifact[]> {
+    return this.request<Artifact[]>("GET", `/v1/bots/${encodeSegment(botId)}/artifacts`);
+  }
+
+  previewArtifact(botId: string, path: string): Promise<ArtifactPreview> {
+    return this.request<ArtifactPreview>(
+      "GET",
+      `/v1/bots/${encodeSegment(botId)}/artifacts/preview`,
+      { query: { path } },
+    );
+  }
+
+  /** A link that downloads the file with the signed-in session; the server sends it as an
+   *  attachment, never as a page. */
+  artifactDownloadUrl(botId: string, path: string): string {
+    return this.buildUrl(`/v1/bots/${encodeSegment(botId)}/artifacts/file`, { path });
+  }
+
+  artifactHistory(botId: string, path: string): Promise<ArtifactVersion[]> {
+    return this.request<ArtifactVersion[]>(
+      "GET",
+      `/v1/bots/${encodeSegment(botId)}/artifacts/history`,
+      { query: { path } },
+    );
+  }
+
+  restoreArtifactVersion(botId: string, versionId: string): Promise<void> {
+    return this.requestNoContent(
+      "POST",
+      `/v1/bots/${encodeSegment(botId)}/undo/${encodeSegment(versionId)}`,
+    );
+  }
+
+  getUpdates(): Promise<UpdateStatus> {
+    return this.request<UpdateStatus>("GET", "/v1/updates");
+  }
+
+  listMemories(botId: string): Promise<MemoryItem[]> {
+    return this.request<MemoryItem[]>("GET", `/v1/bots/${encodeSegment(botId)}/memories`);
+  }
+
+  addMemory(botId: string, content: string): Promise<MemoryItem> {
+    return this.request<MemoryItem>("POST", `/v1/bots/${encodeSegment(botId)}/memories`, {
+      body: { content },
+    });
+  }
+
+  editMemory(id: string, content: string): Promise<MemoryItem> {
+    return this.request<MemoryItem>("PATCH", `/v1/memories/${encodeSegment(id)}`, {
+      body: { content },
+    });
+  }
+
+  deleteMemory(id: string): Promise<void> {
+    return this.requestNoContent("DELETE", `/v1/memories/${encodeSegment(id)}`);
+  }
+
+  approveMemory(id: string): Promise<MemoryItem> {
+    return this.request<MemoryItem>("POST", `/v1/memories/${encodeSegment(id)}/promote`, {
+      body: {},
+    });
+  }
+
+  listSkills(): Promise<SkillSummary[]> {
+    return this.request<SkillSummary[]>("GET", "/v1/skills");
+  }
+
+  listBotSkills(botId: string): Promise<BotSkill[]> {
+    return this.request<BotSkill[]>("GET", `/v1/bots/${encodeSegment(botId)}/skills`);
+  }
+
+  allowBotSkill(botId: string, skillId: string, versionId: string): Promise<void> {
+    return this.requestNoContent("POST", `/v1/bots/${encodeSegment(botId)}/skills`, {
+      body: { skill_id: skillId, version_id: versionId },
+    });
+  }
+
+  revokeBotSkill(botId: string, skillId: string): Promise<void> {
+    return this.requestNoContent(
+      "DELETE",
+      `/v1/bots/${encodeSegment(botId)}/skills/${encodeSegment(skillId)}`,
+    );
+  }
+
+  listSkillProposals(): Promise<SkillProposal[]> {
+    return this.request<SkillProposal[]>("GET", "/v1/proposals");
+  }
+
+  decideSkillProposal(id: string, approve: boolean): Promise<void> {
+    return this.requestNoContent("POST", `/v1/proposals/${encodeSegment(id)}/decide`, {
+      body: { approve },
+    });
+  }
+
   listSessionTasks(sessionId: string): Promise<BackgroundTask[]> {
     return this.request<BackgroundTask[]>("GET", `/v1/sessions/${encodeSegment(sessionId)}/tasks`);
   }
@@ -537,6 +639,14 @@ export class UgglaApiClient {
 
   listApprovals(): Promise<ApprovalView[]> {
     return this.request<ApprovalView[]>("GET", "/v1/approvals");
+  }
+
+  /** What approving would do to one of the person's own files, as a diff; null when none. */
+  getApprovalPreview(approvalId: string): Promise<{ preview: string | null }> {
+    return this.request<{ preview: string | null }>(
+      "GET",
+      `/v1/approvals/${encodeSegment(approvalId)}/preview`,
+    );
   }
 
   getApproval(approvalId: string): Promise<ApprovalView> {

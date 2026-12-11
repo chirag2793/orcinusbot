@@ -31,6 +31,14 @@ const STEP_MESSAGES = defineMessages({
   localReadDone: { id: "activity.localReadDone", defaultMessage: "Read your files" },
   localWrite: { id: "activity.localWrite", defaultMessage: "Changing your files" },
   localWriteDone: { id: "activity.localWriteDone", defaultMessage: "Changed your files" },
+  localImport: {
+    id: "activity.localImport",
+    defaultMessage: "Copying a file of yours into its workspace",
+  },
+  localImportDone: {
+    id: "activity.localImportDone",
+    defaultMessage: "Copied a file of yours into its workspace",
+  },
   localDelete: { id: "activity.localDelete", defaultMessage: "Deleting a file of yours" },
   localDeleteDone: { id: "activity.localDeleteDone", defaultMessage: "Deleted a file of yours" },
   search: { id: "activity.search", defaultMessage: "Searching the web" },
@@ -65,6 +73,8 @@ const STEP_KEYS: Readonly<Record<string, StepMessage>> = {
   local_files_read: "localRead",
   local_files_write: "localWrite",
   local_files_delete: "localDelete",
+  local_files_import: "localImport",
+  local_files_export: "localWrite",
   web_search: "search",
   memory_remember: "remember",
   update_plan: "plan",

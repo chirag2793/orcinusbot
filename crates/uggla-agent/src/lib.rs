@@ -1,6 +1,8 @@
 pub mod agent_loop;
 pub mod api;
+pub(crate) mod artifacts;
 pub mod automation;
+pub mod background_calls;
 pub mod checkpoint;
 pub(crate) mod computer_api;
 pub mod connector_dispatch;
@@ -14,6 +16,7 @@ pub mod local_browser;
 pub mod local_files;
 pub(crate) mod long_running;
 pub mod loops;
+pub(crate) mod model_routing;
 pub mod model_settings;
 pub mod oauth_flow;
 pub(crate) mod pages;
@@ -24,8 +27,11 @@ pub mod scheduler_hooks;
 pub(crate) mod session_memory;
 pub(crate) mod steer;
 pub(crate) mod tasks;
+pub(crate) mod text_diff;
 pub(crate) mod undo_journal;
+pub mod update_check;
 pub mod web;
+pub(crate) mod workspace_tools;
 pub mod ws;
 
 pub use agent_loop::{

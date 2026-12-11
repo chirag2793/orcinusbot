@@ -11,7 +11,7 @@ use uggla_llm::{ToolCall, ToolDefinition};
 use uggla_mcp::{
     AuthKind, ClassifiedToolRisk, Connector, ConnectorContext, ConnectorManifest,
     ConnectorRateLimiter, McpError, RateLimitKey, authorize_and_audit_tool_call,
-    classify_tool_risk, load_oauth_tokens, sanitize_tool_description,
+    classify_tool_risk, load_oauth_tokens, refresh_oauth_token, sanitize_tool_description,
 };
 use uggla_search::{SearchQuery, SwappableSearchRegistry};
 use uggla_store::{
@@ -23,6 +23,40 @@ use uuid::Uuid;
 
 use crate::agent_loop::{ToolExecutor, ToolOutput};
 use crate::error::AgentError;
+
+/// What to do with a connector's token before a call.
+#[derive(Debug, PartialEq, Eq)]
+enum TokenAction {
+    /// Still good, or one that never expires.
+    Use,
+    /// Expired or about to, and it can be renewed without asking the person.
+    Refresh,
+    /// Expired and there is nothing to renew it with.
+    Reconnect,
+}
+
+fn token_action(bundle: &uggla_mcp::OAuthTokenBundle, now: DateTime<Utc>) -> TokenAction {
+    if !bundle.expires_within(now, chrono::Duration::seconds(REFRESH_MARGIN_SECS)) {
+        TokenAction::Use
+    } else if bundle.app.is_some() && bundle.refresh_token.is_some() {
+        TokenAction::Refresh
+    } else if bundle.expires_at.is_some_and(|at| at <= now) {
+        // Nothing to refresh with. A token only about to expire may still work for this call, so
+        // that case goes ahead and the provider decides.
+        TokenAction::Reconnect
+    } else {
+        TokenAction::Use
+    }
+}
+
+fn reconnect_needed() -> AgentError {
+    AgentError::ToolFailed(
+        "the connector's sign-in expired; ask the person to press Connect again".into(),
+    )
+}
+
+/// A token this close to expiring is refreshed before the call rather than during it.
+const REFRESH_MARGIN_SECS: i64 = 60;
 
 /// Resolved execution target for a tool call.
 pub enum DispatchTarget {
@@ -65,6 +99,8 @@ pub struct ConnectorDispatchContext {
     pub vault: Option<Arc<VaultService>>,
     pub edition: Edition,
     pub search_registry: Option<Arc<SwappableSearchRegistry>>,
+    /// Calls that ran past the wait and carry on in the background.
+    pub background: Arc<crate::background_calls::BackgroundCalls>,
 }
 
 impl ConnectorDispatchContext {
@@ -76,6 +112,7 @@ impl ConnectorDispatchContext {
             vault: None,
             edition,
             search_registry: None,
+            background: Arc::new(crate::background_calls::BackgroundCalls::from_env()),
         }
     }
 
@@ -386,6 +423,53 @@ impl ConnectorDispatchContext {
         )))
     }
 
+    /// Gets a new access token for a connector whose token has expired or is about to. A
+    /// connector that cannot be refreshed (hand-pasted token, no refresh token) is marked as
+    /// needing the person to connect again, which is also what the person is told.
+    async fn refresh_expiring(
+        vault: &VaultService,
+        scope: &dyn OrgScope,
+        prepared: &PreparedConnectorCall,
+        stale: uggla_mcp::OAuthTokenBundle,
+        actor: SubjectId,
+        now: DateTime<Utc>,
+    ) -> Result<uggla_mcp::OAuthTokenBundle, AgentError> {
+        let reconnect = reconnect_needed;
+        let Some(app) = stale.app.clone() else {
+            return Err(reconnect());
+        };
+        let manifest: ConnectorManifest = serde_json::from_value(prepared.listing.manifest.clone())
+            .map_err(|e| {
+                AgentError::ToolFailed(format!("stored connector manifest invalid: {e}"))
+            })?;
+        let token_url = manifest.auth.token_url.clone().ok_or_else(reconnect)?;
+        let origin = crate::api::derive_origin_pattern(&manifest);
+        let key_scope = if app.org_wide {
+            uggla_vault::DekScope::Org
+        } else {
+            uggla_vault::DekScope::Subject(actor)
+        };
+        let egress = uggla_mcp::ConnectorEgressGuard::from_manifest(&manifest);
+        let http = uggla_llm::adapters::tls13_http_client().map_err(|_| reconnect())?;
+        refresh_oauth_token(
+            vault,
+            scope,
+            &http,
+            &egress,
+            &prepared.install,
+            &prepared.connector_id,
+            &origin,
+            &token_url,
+            &app.client_id,
+            app.client_secret_id,
+            key_scope,
+            actor,
+            now,
+        )
+        .await
+        .map_err(|_| reconnect())
+    }
+
     /// Executes an already-authorized connector call, loading any Vault OAuth token
     /// into [`ConnectorContext`] and enforcing `tainted = true` on the returned [`ToolOutput`].
     pub async fn execute_prepared_call(
@@ -403,9 +487,17 @@ impl ConnectorDispatchContext {
                     "vault service unavailable for connector token decryption".into(),
                 )
             })?;
-            let bundle = load_oauth_tokens(vault, scope, &prepared.install, actor, now)
+            let mut bundle = load_oauth_tokens(vault, scope, &prepared.install, actor, now)
                 .await
                 .map_err(map_mcp_err)?;
+            match token_action(&bundle, now) {
+                TokenAction::Use => {}
+                TokenAction::Refresh => {
+                    bundle =
+                        Self::refresh_expiring(vault, scope, &prepared, bundle, actor, now).await?;
+                }
+                TokenAction::Reconnect => return Err(reconnect_needed()),
+            }
             Some(SecretBytes::from_vec(
                 bundle.access_token.clone().into_bytes(),
             ))
@@ -435,26 +527,32 @@ impl ConnectorDispatchContext {
             prepared.tool_name.clone(),
         );
 
-        match prepared
-            .connector
-            .call(&ctx, &prepared.tool_name, args_val)
-            .await
-        {
-            Ok(out) => {
-                self.rate_limiter.record_success(&rl_key);
-                Ok(ToolOutput {
-                    summary: out.content,
-                    raw_json: out.raw_json,
-                    idempotent: prepared.classified.idempotent && out.idempotent,
-                    tainted: true,
-                })
+        // A call that is slow moves to the background instead of holding the run; see
+        // [`BackgroundCalls`]. Everything below runs the same either way.
+        let connector = Arc::clone(&prepared.connector);
+        let limiter = Arc::clone(&self.rate_limiter);
+        let tool_name = prepared.tool_name.clone();
+        let label = format!("{}:{}", prepared.connector_id, prepared.tool_name);
+        let tool_idempotent = prepared.classified.idempotent;
+        let work = async move {
+            match connector.call(&ctx, &tool_name, args_val).await {
+                Ok(out) => {
+                    limiter.record_success(&rl_key);
+                    Ok(ToolOutput {
+                        summary: out.content,
+                        raw_json: out.raw_json,
+                        idempotent: tool_idempotent && out.idempotent,
+                        tainted: true,
+                    })
+                }
+                Err(err @ (McpError::Transport(_) | McpError::RateLimited { .. })) => {
+                    limiter.record_failure(&rl_key, Utc::now());
+                    Err(map_mcp_err(err))
+                }
+                Err(err) => Err(map_mcp_err(err)),
             }
-            Err(err @ (McpError::Transport(_) | McpError::RateLimited { .. })) => {
-                self.rate_limiter.record_failure(&rl_key, Utc::now());
-                Err(map_mcp_err(err))
-            }
-            Err(err) => Err(map_mcp_err(err)),
-        }
+        };
+        self.background.run(run.bot_id, label, work).await
     }
 
     /// Executes a governed web search via `uggla-search` (`SwappableSearchRegistry`),
@@ -868,5 +966,65 @@ mod batch_query_tests {
         assert!(search_queries(&json!({"queries": ["1","2","3","4","5","6"]})).is_err());
         assert!(search_queries(&json!({"queries": []})).is_err());
         assert!(search_queries(&json!({})).is_err());
+    }
+}
+
+#[cfg(test)]
+mod token_tests {
+    use super::*;
+    use uggla_mcp::{OAuthAppRef, OAuthTokenBundle};
+
+    fn bundle(
+        expires_in_secs: Option<i64>,
+        refreshable: bool,
+        now: DateTime<Utc>,
+    ) -> OAuthTokenBundle {
+        OAuthTokenBundle {
+            access_token: "a".into(),
+            refresh_token: refreshable.then(|| "r".into()),
+            expires_at: expires_in_secs.map(|s| now + chrono::Duration::seconds(s)),
+            scope: vec![],
+            app: refreshable.then(|| OAuthAppRef {
+                client_id: "c".into(),
+                client_secret_id: None,
+                org_wide: true,
+            }),
+        }
+    }
+
+    #[test]
+    fn a_token_is_renewed_only_when_it_is_expiring_and_can_be() {
+        let now = Utc::now();
+        assert_eq!(
+            token_action(&bundle(None, true, now), now),
+            TokenAction::Use
+        );
+        assert_eq!(
+            token_action(&bundle(Some(3600), true, now), now),
+            TokenAction::Use
+        );
+        assert_eq!(
+            token_action(&bundle(Some(30), true, now), now),
+            TokenAction::Refresh
+        );
+        assert_eq!(
+            token_action(&bundle(Some(-5), true, now), now),
+            TokenAction::Refresh
+        );
+    }
+
+    #[test]
+    fn an_expired_token_that_cannot_be_renewed_asks_the_person_to_reconnect() {
+        let now = Utc::now();
+        assert_eq!(
+            token_action(&bundle(Some(-5), false, now), now),
+            TokenAction::Reconnect
+        );
+        // About to expire but not yet: the call goes ahead and the provider decides.
+        assert_eq!(
+            token_action(&bundle(Some(30), false, now), now),
+            TokenAction::Use
+        );
+        assert!(reconnect_needed().to_string().contains("Connect again"));
     }
 }

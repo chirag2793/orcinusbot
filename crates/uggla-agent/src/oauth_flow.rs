@@ -12,8 +12,8 @@ use serde::{Deserialize, Serialize};
 use std::sync::Arc;
 use uggla_core::SubjectId;
 use uggla_mcp::{
-    AuthKind, ConnectorEgressGuard, ConnectorManifest, OAuthCallback, OAuthPendingAuth,
-    build_authorization_url, exchange_authorization_code, store_oauth_tokens,
+    AuthKind, ConnectorEgressGuard, ConnectorManifest, OAuthAppRef, OAuthCallback,
+    OAuthPendingAuth, build_authorization_url, exchange_authorization_code, store_oauth_tokens,
 };
 use uggla_store::ConnectorInstallState;
 use uggla_vault::{DekScope, SecretBytes};
@@ -285,6 +285,12 @@ async fn finish(
     )
     .await
     .map_err(map_mcp_api_err)?;
+    let mut bundle = bundle;
+    bundle.app = Some(OAuthAppRef {
+        client_id: pending.client_id.clone(),
+        client_secret_id: secret_id,
+        org_wide: pending.org_wide,
+    });
 
     store_oauth_tokens(
         &gov.vault,

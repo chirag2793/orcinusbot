@@ -15,10 +15,10 @@ use serde_json::{Value, json};
 use uggla_forecast::RoutineCostForecaster;
 use uggla_memory::{ExtractionSource, MemoryPipeline};
 use uggla_receipts::{SignedReceipt, verify_signed_receipt};
-use uggla_scheduler::CronSchedule;
 use uggla_scheduler::events::summarize_away_activity;
 use uggla_scheduler::triggers::cron::enqueue_fire_at;
 use uggla_scheduler::triggers::webhook::{accept_webhook, verify_webhook_signature};
+use uggla_scheduler::{CronSchedule, parse_schedule};
 use uggla_skills::bundle::SkillBundle;
 use uggla_skills::loader::SkillStoreService;
 use uggla_store::{
@@ -48,6 +48,7 @@ type Gov = Extension<Arc<GovernanceHandles>>;
 pub(crate) fn routes() -> Router<ApiState> {
     Router::new()
         .route("/v1/routines", get(list_routines).post(create_routine))
+        .route("/v1/routines/schedule-preview", post(schedule_preview))
         .route("/v1/routines/{id}/toggle", post(toggle_routine))
         .route("/v1/routines/{id}/trigger", post(trigger_routine))
         .route("/v1/routines/{id}/runs", get(list_runs))
@@ -282,11 +283,19 @@ fn parse_trigger(
     let mut subscription = None;
     let mut stored = match text("kind") {
         Some("cron") => {
-            let expr = text("expr")
-                .or_else(|| text("cron"))
-                .ok_or_else(|| invalid("a cron trigger needs `expr`"))?;
-            CronSchedule::parse(expr, tz).map_err(invalid)?;
-            json!({ "kind": "cron", "expr": expr })
+            // `when` is a sentence ("every Monday at 8am"); `expr` is cron. A sentence is turned
+            // into cron here, so everything downstream only ever sees cron.
+            if let Some(when) = text("when") {
+                let parsed = parse_schedule(when).map_err(invalid)?;
+                CronSchedule::parse(&parsed.cron, tz).map_err(invalid)?;
+                json!({ "kind": "cron", "expr": parsed.cron, "when": parsed.description })
+            } else {
+                let expr = text("expr")
+                    .or_else(|| text("cron"))
+                    .ok_or_else(|| invalid("a cron trigger needs `when` or `expr`"))?;
+                CronSchedule::parse(expr, tz).map_err(invalid)?;
+                json!({ "kind": "cron", "expr": expr })
+            }
         }
         Some("webhook") => json!({ "kind": "webhook" }),
         Some("manual") => json!({ "kind": "manual" }),
@@ -327,6 +336,39 @@ fn parse_trigger(
         stored["when_full"] = json!("skip");
     }
     Ok((stored, subscription))
+}
+
+#[derive(Debug, Deserialize)]
+struct SchedulePreviewReq {
+    when: String,
+    tz: Option<String>,
+}
+
+/// Shows how a sentence was understood and when it would next run, before a routine is saved.
+async fn schedule_preview(
+    State(state): State<ApiState>,
+    headers: HeaderMap,
+    Json(req): Json<SchedulePreviewReq>,
+) -> Result<Json<Value>, ApiError> {
+    authenticate(&state, &headers).await?;
+    let tz = req.tz.unwrap_or_else(|| "UTC".into());
+    let parsed = parse_schedule(&req.when).map_err(invalid)?;
+    let schedule = CronSchedule::parse(&parsed.cron, &tz).map_err(invalid)?;
+    let mut next_runs = Vec::new();
+    let mut after = Utc::now();
+    while next_runs.len() < 3 {
+        let Some(due) = schedule.next_due(after).map_err(invalid)? else {
+            break;
+        };
+        next_runs.push(due.to_rfc3339());
+        after = due;
+    }
+    Ok(Json(json!({
+        "cron": parsed.cron,
+        "description": parsed.description,
+        "tz": tz,
+        "next_runs": next_runs,
+    })))
 }
 
 async fn create_routine(

@@ -979,6 +979,77 @@ async fn oauth_pkce_discovery_cimd_vault_storage_and_needs_reauth() {
         .expect("load tokens from vault");
     assert_eq!(reopened.access_token, access_canary);
 
+    // Refresh success -> a new access token is sealed in the vault, the OAuth app is kept so the
+    // next refresh works too, and the install stays connected.
+    let mut with_app = reopened.clone();
+    with_app.app = Some(uggla_mcp::OAuthAppRef {
+        client_id: byo.client_id.clone(),
+        client_secret_id: byo.client_secret_id,
+        org_wide: true,
+    });
+    with_app.expires_at = Some(now - chrono::Duration::seconds(5));
+    assert!(with_app.expires_within(now, chrono::Duration::seconds(60)));
+    store_oauth_tokens(
+        &vault,
+        scope.as_ref(),
+        install.id,
+        "github",
+        &issuer,
+        &with_app,
+        DekScope::Org,
+        actor,
+        now,
+    )
+    .await
+    .unwrap();
+    let expired_install = scope
+        .connector_installs()
+        .get_install(install.id)
+        .await
+        .unwrap()
+        .unwrap();
+    let refreshed = refresh_oauth_token(
+        &vault,
+        scope.as_ref(),
+        &http,
+        &egress,
+        &expired_install,
+        "github",
+        &issuer,
+        &as_meta.token_endpoint,
+        &byo.client_id,
+        byo.client_secret_id,
+        DekScope::Org,
+        actor,
+        now,
+    )
+    .await
+    .expect("refresh succeeds");
+    assert_eq!(refreshed.access_token, "refreshed_access_tok");
+    assert!(!refreshed.expires_within(now, chrono::Duration::seconds(60)));
+    assert_eq!(refreshed.app, with_app.app, "the app survives a refresh");
+    let after_refresh = scope
+        .connector_installs()
+        .get_install(install.id)
+        .await
+        .unwrap()
+        .unwrap();
+    assert_eq!(after_refresh.state, ConnectorInstallState::Connected);
+    let stored = load_oauth_tokens(&vault, scope.as_ref(), &after_refresh, actor, now)
+        .await
+        .unwrap();
+    assert_eq!(stored.access_token, "refreshed_access_tok");
+    assert_eq!(
+        stored.refresh_token.as_deref(),
+        Some("refreshed_refresh_tok")
+    );
+    assert_eq!(
+        state
+            .refresh_calls
+            .load(std::sync::atomic::Ordering::SeqCst),
+        1
+    );
+
     // Refresh failure -> single attempt, transitions install to NeedsReauth, returns NeedsReauth
     state
         .fail_refresh
@@ -988,7 +1059,7 @@ async fn oauth_pkce_discovery_cimd_vault_storage_and_needs_reauth() {
         scope.as_ref(),
         &http,
         &egress,
-        &updated_install,
+        &after_refresh,
         "github",
         &issuer,
         &as_meta.token_endpoint,
@@ -1005,8 +1076,8 @@ async fn oauth_pkce_discovery_cimd_vault_storage_and_needs_reauth() {
         state
             .refresh_calls
             .load(std::sync::atomic::Ordering::SeqCst),
-        1,
-        "refresh must not loop infinitely"
+        2,
+        "a failed refresh is tried once, never in a loop"
     );
     let err_msg = format!("{err} {err:?}");
     assert!(!err_msg.contains(&access_canary));

@@ -448,6 +448,16 @@ pub(crate) async fn summarise_quietly(
         waiver: crate::model_settings::stored_waiver(scope.as_ref(), state.provider.kind()).await,
         now: Utc::now(),
     };
+    let bot_fast = match scope.sessions().get(session_id).await {
+        Ok(Some(session)) => match scope.bots().get(session.bot_id).await {
+            Ok(Some(bot)) => crate::model_routing::bot_fast_model(&bot.config),
+            _ => None,
+        },
+        _ => None,
+    };
+    let server_fast = crate::model_routing::fast_model_from_env();
+    let model =
+        crate::model_routing::summary_model(model, bot_fast.as_deref(), server_fast.as_deref());
     if let Err(err) = maybe_summarise(
         scope.as_ref(),
         state.provider.as_ref(),

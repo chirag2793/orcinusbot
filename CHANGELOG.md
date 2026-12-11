@@ -13,6 +13,25 @@ what does not yet, and how to report a problem.
 
 ### Added
 
+- Bots can edit part of a file (`edit_file`, undoable), list folders, find files by name and search
+  inside files.
+- The bot computer image includes Word, Excel, PowerPoint and PDF tooling and LibreOffice.
+- Bots can read a web page as text (`fetch_url`), download a file, read a spreadsheet
+  (`spreadsheet_read`), and change Word text as a tracked change (`docx_tracked_edit`).
+- Each release publishes `latest.json` for the update banner; a bot can have its own `fast_model`.
+- Routines can be scheduled in words ("every Monday at 8am"), with a preview of the next runs.
+- Connector OAuth tokens are refreshed automatically before they expire.
+- **Files**, **Memory** and **Skills** screens: what each bot made (preview, download, restore an
+  earlier version), what it remembers (edit, delete, approve what came from untrusted content), and
+  its skills (allow a version, remove, approve skills learned by watching).
+- Approvals to change or delete a file in a shared folder show a diff first, and the change can be
+  undone.
+- Bots can copy text files between a shared folder and their workspace (`local_files_import`,
+  `local_files_export`); exporting shows a diff, needs approval, and can be undone.
+- An update banner when a newer release exists (`UGGLA_UPDATE_CHECK=on`, off by default).
+- Connector calls that run long move to the background; the bot collects the result later with
+  `connector_task_result` (`UGGLA_CONNECTOR_DETACH_SECS`).
+- `UGGLA_FAST_MODEL` picks a cheaper model for conversation summaries.
 - `uggla` Debian package: the server, the web app with sign-in, a hardened systemd unit, and
   maintainer scripts that create the service user and its secrets. `apt remove` keeps your data;
   `apt purge` deletes it.

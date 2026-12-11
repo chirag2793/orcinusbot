@@ -17,6 +17,56 @@ import {
 export * from "./decision";
 import { useUgglaApp } from "../../state/sessionStore";
 
+/** What approving would do to one of the person's own files, as the lines it changes. Shown only
+ *  for actions on their folders, and as plain text: it is the content of their files. */
+function ChangePreview({ approval }: { approval: ApprovalView }): React.ReactElement | null {
+  const { api } = useUgglaApp();
+  const intl = useIntl();
+  const [preview, setPreview] = React.useState<string | null>(null);
+  const forFiles =
+    approval.summary.includes("`local_files_write`") ||
+    approval.summary.includes("`local_files_delete`") ||
+    approval.summary.includes("`local_files_export`");
+
+  React.useEffect(() => {
+    setPreview(null);
+    if (!forFiles) {
+      return;
+    }
+    let stopped = false;
+    api
+      .getApprovalPreview(approval.id)
+      .then((result) => {
+        if (!stopped) {
+          setPreview(result.preview);
+        }
+      })
+      .catch(() => {
+        // No preview: the approval still works without one.
+      });
+    return () => {
+      stopped = true;
+    };
+  }, [api, approval.id, forFiles]);
+
+  if (preview === null) {
+    return null;
+  }
+  return (
+    <div>
+      <h3 style={{ margin: "0 0 var(--space-1)", fontSize: "var(--text-sm)" }}>
+        {intl.formatMessage({
+          id: "approvals.changePreview",
+          defaultMessage: "What this would change",
+        })}
+      </h3>
+      <pre className="skills__steps" data-testid="change-preview">
+        {preview}
+      </pre>
+    </div>
+  );
+}
+
 function getEffectiveState(approval: ApprovalView): string {
   if (approval.state === "pending" && isApprovalExpired(approval)) {
     return "expired";
@@ -593,6 +643,8 @@ export function ApprovalsView(): React.ReactElement {
                     })}
                   />
                 </div>
+
+                <ChangePreview approval={selectedApproval} />
 
                 <dl
                   style={{

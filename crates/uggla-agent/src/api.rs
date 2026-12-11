@@ -153,6 +153,8 @@ pub struct GovernanceHandles {
     /// Folders on the person's computer shared with bots (spec 011). One for the server, so a
     /// revoke stops every call in flight.
     pub local_files: Arc<crate::local_files::LocalFiles>,
+    /// Tells the person when a newer release exists. Off unless turned on.
+    pub updates: Arc<crate::update_check::UpdateChecker>,
 }
 
 impl GovernanceHandles {
@@ -186,7 +188,14 @@ impl GovernanceHandles {
             oauth_pending: Arc::new(Mutex::new(HashMap::new())),
             model_cache: Arc::new(Mutex::new(None)),
             local_files: Arc::new(crate::local_files::LocalFiles::new()),
+            updates: Arc::new(crate::update_check::UpdateChecker::disabled()),
         }
+    }
+
+    #[must_use]
+    pub fn with_update_checker(mut self, checker: crate::update_check::UpdateChecker) -> Self {
+        self.updates = Arc::new(checker);
+        self
     }
 
     #[must_use]
@@ -875,15 +884,28 @@ fn build_api_router_with_gov(state: ApiState, gov: Arc<GovernanceHandles>) -> Ro
         .route("/v1/models", get(list_models_handler))
         .route("/v1/bots/{id}/undo/{undo_id}", post(undo_write_handler))
         .route("/v1/policy/lock", get(get_policy_lock))
+        .route("/v1/updates", get(get_updates))
+        .route("/v1/approvals/{id}/preview", get(get_approval_preview))
         .route("/v1/ws", get(ws_upgrade))
         .merge(crate::automation::api::routes())
         .merge(tasks::routes())
         .merge(crate::pages::routes())
+        .merge(crate::artifacts::routes())
         .merge(crate::oauth_flow::routes())
         .merge(crate::extra_surfaces_api::routes())
         .merge(crate::loops::routes::routes())
         .layer(Extension(gov))
         .with_state(state)
+}
+
+/// Whether a newer release exists. Informs only; see [`crate::update_check`].
+async fn get_updates(
+    State(state): State<ApiState>,
+    Extension(gov): Extension<Arc<GovernanceHandles>>,
+    headers: HeaderMap,
+) -> Result<Json<crate::update_check::UpdateStatus>, ApiError> {
+    authenticate(&state, &headers).await?;
+    Ok(Json(gov.updates.status().await))
 }
 
 pub(crate) struct FailClosedProvider;
@@ -1042,6 +1064,7 @@ fn runtime(
             }
         };
     let mut gov = GovernanceHandles::new(true);
+    gov.updates = Arc::new(crate::update_check::UpdateChecker::from_env());
     // Local edition: the web app can set the provider and key, which win over the environment.
     let provider: Arc<dyn LlmProvider> = if edition == Edition::Local
         && let Some(file) = keys.model_file.clone()
@@ -1066,7 +1089,17 @@ fn runtime(
     if edition == Edition::Local
         && let Some(dir) = keys.sandbox_dir
     {
+        // Undo entries for the person's own files, kept beside the bot workspaces so an undo
+        // survives a restart.
+        gov.local_files = Arc::new(crate::local_files::LocalFiles::with_undo_dir(
+            dir.join(".undo-local"),
+        ));
         gov.sandboxes = SandboxManager::from_env(dir)?;
+        if let Some(manager) = gov.sandboxes.as_ref()
+            && let Some(root) = manager.workspace_dir_for(Uuid::nil()).parent()
+        {
+            gov.local_files.set_workspaces_root(root.to_path_buf());
+        }
     }
     let org_id = token_org_id(edition);
     gov.tombstone_store = match edition {
@@ -1735,6 +1768,15 @@ pub(crate) async fn spawn_run_execution(
                     )
                     .await;
                 }
+                if let Some(dispatch) = gov.connector_dispatch.as_ref()
+                    && let Some(session) = &session
+                {
+                    tools = Arc::new(crate::background_calls::BackgroundTools {
+                        inner: tools,
+                        calls: Arc::clone(&dispatch.background),
+                        bot_id: session.bot_id,
+                    });
+                }
                 tools = Arc::new(crate::plan::PlanTools { inner: tools });
                 tools = Arc::new(crate::session_memory::NotesTools {
                     inner: tools,
@@ -1827,6 +1869,7 @@ pub(crate) async fn spawn_run_execution(
                     gov_ctx = gov_ctx.with_connector_dispatch(cd);
                 }
                 gov_ctx.local_browser = local_browser;
+                gov_ctx.local_files = Some(Arc::clone(&gov.local_files));
                 if unattended {
                     gov_ctx.approval_ttl_secs = run_context::ROUTINE_APPROVAL_TTL_SECS;
                 }
@@ -2000,7 +2043,7 @@ pub(crate) const WORKING_METHOD: &str = "\
 Working method:
 1. For anything needing more than two or three tool calls, first write a short plan with update_plan (one line per step), then keep it current: one step in_progress, finished steps done.
 2. Batch independent lookups: pass several queries to web_search in `queries`, and several files to read_file in `paths`, instead of one call per item.
-3. A page may be longer than one snapshot. When a snapshot looks cut off, call browser_read and follow its `offset` until you have what you need.
+3. To change part of an existing file use edit_file rather than rewriting it, and look around with list_dir, find_files and search_files. A page may be longer than one snapshot. When a snapshot looks cut off, call browser_read and follow its `offset` until you have what you need.
 4. For programs with a window rather than a web page, use the desktop_* tools (desktop_run, desktop_windows, desktop_screenshot, desktop_click, desktop_type, desktop_key, desktop_focus). You cannot see the screen, so use desktop_windows to find where things are and check results from files or the shell.
 5. If you have list_bots and delegate_to_bot, split work that suits other bots: call list_bots, hand each independent piece to the bot whose role fits (delegate_to_bot, with complete instructions), and tell the user who has what. Their results are posted back here; summarise them when they arrive. For follow-ups and questions use message_bot: that bot remembers the conversation, its reply arrives here, and you get a turn to answer it. Use create_bot only when no existing bot fits.
 6. For a report people will come back to, write it with publish_page (Markdown, one slug per report) and update the same page next time instead of pasting it into chat.
@@ -2596,6 +2639,24 @@ async fn get_approval(
     Ok(Json(views.remove(0)))
 }
 
+/// What approving would do to one of the person's own files: the lines it would change. Kept in
+/// memory only, so it is gone after a restart (and the approval then shows no preview).
+async fn get_approval_preview(
+    State(state): State<ApiState>,
+    Extension(gov): Extension<Arc<GovernanceHandles>>,
+    headers: HeaderMap,
+    Path(approval_id): Path<Uuid>,
+) -> Result<Json<serde_json::Value>, ApiError> {
+    let (_principal, scope) = authenticate(&state, &headers).await?;
+    let row = scope
+        .approvals()
+        .get(approval_id)
+        .await?
+        .ok_or_else(|| ApiError::not_found("approval not found"))?;
+    let preview = gov.local_files.preview(&row.request_hash);
+    Ok(Json(serde_json::json!({ "preview": preview })))
+}
+
 async fn decide_approval(
     State(state): State<ApiState>,
     Extension(gov): Extension<Arc<GovernanceHandles>>,
@@ -3038,6 +3099,7 @@ async fn connect_connector_handler(
             refresh_token,
             expires_at: req.expires_at,
             scope: scopes,
+            app: None,
         };
         let key_scope = match req.scope.as_deref() {
             Some("subject") => DekScope::Subject(principal.subject_id),
@@ -3254,13 +3316,25 @@ async fn undo_write_handler(
     if scope.bots().get(bot_id).await?.is_none() {
         return Err(ApiError::not_found("bot not found"));
     }
-    let Some(manager) = gov.sandboxes.as_ref() else {
-        return Err(ApiError::not_found("this server has no bot computers"));
+    // One Undo for both kinds of write: a file in the bot's own workspace, or one in a folder the
+    // person shared. The id says which; the one that does not know it answers "nothing to undo".
+    let in_workspace = match gov.sandboxes.as_ref() {
+        Some(manager) => manager.undo_write(bot_id, undo_id).await.is_ok(),
+        None => false,
     };
-    manager
-        .undo_write(bot_id, undo_id)
-        .await
-        .map_err(|_| ApiError::not_found("nothing to undo"))?;
+    if !in_workspace {
+        let lock = *gov.policy_lock.lock().await;
+        gov.local_files
+            .restore(&*scope, bot_id, undo_id, lock)
+            .await
+            .map_err(|e| {
+                if e == "nothing to undo" {
+                    ApiError::not_found(e)
+                } else {
+                    ApiError::new(StatusCode::CONFLICT, e)
+                }
+            })?;
+    }
     append_audit(&*scope, &principal, "file.undo", &bot_id.to_string()).await?;
     Ok(StatusCode::NO_CONTENT)
 }
